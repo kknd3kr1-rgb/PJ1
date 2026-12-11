@@ -1,0 +1,9 @@
+# Godot
+.godot/
+export/
+
+# .NET
+bin/
+obj/
+*.user
+.vs/

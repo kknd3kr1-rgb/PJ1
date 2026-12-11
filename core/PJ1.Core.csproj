@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 게임 규칙 전용 라이브러리: Godot API 를 참조하지 않는다 (엔진 이전 대비) -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>PJ1.Core</RootNamespace>
+  </PropertyGroup>
+</Project>
