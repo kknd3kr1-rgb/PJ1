@@ -4,16 +4,19 @@ namespace PJ1.Core;
 
 /// <summary>
 /// 게임 세계의 유닛 하나. 좌표는 지면 평면 기준 (X, Y) 이며
-/// 엔진 쪽에서 3D 의 (X, 0, Z) 로 옮겨 그린다.
+/// 엔진 쪽에서 3D 의 (X, 높이, Z) 로 옮겨 그린다.
 /// </summary>
 public sealed class Unit
 {
-    internal Unit(int id, int team, UnitStats stats, Vector2 position)
+    internal Unit(int id, int team, int teamIndex, UnitStats stats, Vector2 position, Vector2 facing)
     {
         Id = id;
         Team = team;
+        TeamIndex = teamIndex;
+        TickStartPosition = position;
         Stats = stats;
         Position = position;
+        Facing = facing.LengthSquared() > 1e-6f ? Vector2.Normalize(facing) : Vector2.UnitY;
         Hp = stats.MaxHp;
     }
 
@@ -22,20 +25,71 @@ public sealed class Unit
     /// <summary>소속 진영. 0 = 플레이어.</summary>
     public int Team { get; }
 
+    /// <summary>같은 팀 안에서 몇 번째로 생성됐는지 (0부터). 동점 판정에 써서 팀 간 대칭을 유지한다.</summary>
+    public int TeamIndex { get; }
+
     public UnitStats Stats { get; }
 
     public Vector2 Position { get; internal set; }
 
-    /// <summary>바라보는 방향 (단위 벡터). 기본은 +Y.</summary>
-    public Vector2 Facing { get; internal set; } = Vector2.UnitY;
+    /// <summary>바라보는 방향 (단위 벡터).</summary>
+    public Vector2 Facing { get; internal set; }
 
-    /// <summary>이동 목표 지점. null 이면 정지 상태.</summary>
+    public float Hp { get; internal set; }
+
+    public bool IsDead { get; internal set; }
+
+    /// <summary>이동 명령의 최종 목표 지점. null 이면 이동 명령 없음.</summary>
     public Vector2? MoveTarget { get; internal set; }
 
-    public int Hp { get; internal set; }
+    /// <summary>공격 대상 유닛 Id.</summary>
+    public int? AttackTargetId { get; internal set; }
+
+    /// <summary>이번 틱에 실제로 움직였는지 (걷기 애니메이션용).</summary>
+    public bool IsMoving { get; internal set; }
 
     /// <summary>지금까지 걸은 누적 거리. 걷기 애니메이션 위상 계산에 쓴다.</summary>
     public float DistanceTravelled { get; internal set; }
 
-    public bool IsMoving => MoveTarget.HasValue;
+    /// <summary>마지막 공격 후 지난 시간 (초). 공격 애니메이션용.</summary>
+    public float TimeSinceAttack { get; internal set; } = 999f;
+
+    // ── 내부 상태 ──
+
+    /// <summary>
+    /// 틱 시작 시점 위치. 한 틱 안에서 다른 유닛의 위치를 볼 때는 이 값을 써서,
+    /// 먼저 움직인 유닛의 새 위치가 뒤에 처리되는 유닛의 판단에 끼어들지 않게 한다.
+    /// </summary>
+    internal Vector2 TickStartPosition { get; set; }
+
+    internal List<Vector2> Path { get; set; } = new();
+    internal int PathIndex { get; set; }
+    internal bool HasPath => PathIndex < Path.Count;
+
+    /// <summary>플레이어가 직접 내린 이동 명령 중이면 도착할 때까지 적을 무시한다.</summary>
+    internal bool ManualMove { get; set; }
+
+    internal float Cooldown { get; set; }
+
+    /// <summary>멈추지 않고 달린 거리 (돌격 판정).</summary>
+    internal float RunDistance { get; set; }
+
+    internal float RepathTimer { get; set; }
+
+    /// <summary>플레이어가 직접 지정한 공격 대상이면 true (죽을 때까지 쫓는다).</summary>
+    internal bool TargetIsManual { get; set; }
+
+    internal float RetargetTimer { get; set; }
+
+    /// <summary>한 번이라도 싸웠거나 맞았으면 true. 시야 밖에 남은 적에게도 다가간다. 이동·정지 명령으로 초기화.</summary>
+    internal bool HasEngaged { get; set; }
+
+    /// <summary>공격 이동 목표. 가는 길에 시야 안의 적과 싸우고, 다 잡으면 다시 이 지점으로 간다.</summary>
+    internal Vector2? AttackMoveTarget { get; set; }
+
+    /// <summary>그룹 명령 시 맞춰 갈 속도 (가장 느린 유닛 기준). null 이면 자기 속도.</summary>
+    internal float? GroupSpeed { get; set; }
+
+    /// <summary>현재 Path 가 명령(이동·공격 이동) 경로이면 true, 추격 경로이면 false.</summary>
+    internal bool PathIsOrder { get; set; }
 }

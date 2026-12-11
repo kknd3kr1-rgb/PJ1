@@ -78,13 +78,30 @@ public partial class RtsCamera : Node3D
         }
     }
 
-    /// <summary>화면 좌표에 해당하는 지면(y=0) 위 지점. 지면을 가리키지 않으면 null.</summary>
+    /// <summary>지형 높이 조회 함수. 없으면 지면을 y=0 평면으로 본다.</summary>
+    public Func<Vector3, float>? HeightAt { get; set; }
+
+    /// <summary>화면 좌표가 가리키는 지형 위 지점. 지형을 가리키지 않으면 null.</summary>
     public Vector3? GroundPointFromScreen(Vector2 screen)
     {
         var origin = Camera.ProjectRayOrigin(screen);
         var normal = Camera.ProjectRayNormal(screen);
-        return new Plane(Vector3.Up, 0).IntersectsRay(origin, normal);
+        if (HeightAt is null) return new Plane(Vector3.Up, 0).IntersectsRay(origin, normal);
+
+        // 광선을 따라 조금씩 전진하며 처음 지형 아래로 들어가는 지점을 찾는다
+        // 가장 높은 지형(절벽 4m)보다 위 구간은 건너뛴다
+        const float step = 0.25f;
+        float tStart = normal.Y < -1e-4f ? Mathf.Max(0, (origin.Y - 5f) / -normal.Y) : 0f;
+        for (float t = tStart; t < Far(); t += step)
+        {
+            var p = origin + normal * t;
+            float h = HeightAt(p);
+            if (p.Y <= h) return new Vector3(p.X, h, p.Z);
+        }
+        return null;
     }
+
+    private float Far() => Camera.Far;
 
     private void SetZoom(float zoom)
     {

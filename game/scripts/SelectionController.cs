@@ -1,18 +1,17 @@
-using System.Linq;
 using Godot;
 using PJ1.Core;
 
 namespace PJ1.Game;
 
 /// <summary>
-/// 마우스 입력 처리: 좌클릭·드래그로 아군 선택, 우클릭으로 이동 명령.
-/// Shift 를 누른 채 선택하면 기존 선택에 추가한다.
+/// 마우스 입력 처리: 좌클릭·드래그로 아군 선택, 우클릭으로 이동 또는 공격 명령,
+/// Ctrl+우클릭으로 공격 이동 (A 는 카메라 이동 키와 겹쳐서 Ctrl 사용).
+/// Shift 를 누른 채 선택하면 기존 선택에 추가한다. H 키는 정지.
 /// </summary>
 public partial class SelectionController : Node
 {
     private const float DragThreshold = 6f;     // 이 이상 움직여야 드래그 선택으로 본다 (픽셀)
-    private const float ClickPickRadius = 28f;  // 단일 클릭 선택 허용 거리 (픽셀)
-    private const float PickHeight = 1.0f;      // 화면 판정에 쓰는 유닛 가슴 높이
+    private const float ClickPickRadius = 28f;  // 클릭으로 유닛을 고르는 허용 거리 (픽셀)
 
     private GameWorld _world = null!;
     private RtsCamera _camera = null!;
@@ -26,6 +25,8 @@ public partial class SelectionController : Node
 
     public int PlayerTeam { get; set; }
 
+    public IReadOnlyCollection<int> Selected => _selected;
+
     public int SelectedCount => _selected.Count;
 
     public void Init(GameWorld world, RtsCamera camera, SelectionOverlay overlay, Node3D markerParent, Dictionary<int, UnitView> views)
@@ -35,6 +36,12 @@ public partial class SelectionController : Node
         _overlay = overlay;
         _markerParent = markerParent;
         _views = views;
+    }
+
+    public override void _Process(double delta)
+    {
+        // 죽은 유닛은 선택에서 뺀다
+        _selected.RemoveWhere(id => _world.Find(id) is null);
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -61,28 +68,68 @@ public partial class SelectionController : Node
                 break;
 
             case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } mb:
-                CommandMove(mb.Position);
+                if (mb.CtrlPressed) CommandAttackMove(mb.Position);
+                else Command(mb.Position);
+                break;
+
+            case InputEventKey { Pressed: true, Echo: false, Keycode: Key.H }:
+                _world.Stop(_selected);
                 break;
         }
     }
 
     private void FinishSelection(Vector2 start, Vector2 end, bool additive)
     {
-        if (!additive) SetSelection(Enumerable.Empty<int>());
+        if (!additive) _selected.Clear();
 
-        var picked = start.DistanceTo(end) < DragThreshold
-            ? PickNearest(end)
-            : PickInRect(new Rect2(start, Vector2.Zero).Expand(end));
+        IEnumerable<int> picked;
+        if (start.DistanceTo(end) < DragThreshold)
+        {
+            var nearest = PickNearest(end, PlayerViews());
+            picked = nearest is null ? Enumerable.Empty<int>() : new[] { nearest.Unit.Id };
+        }
+        else
+        {
+            var rect = new Rect2(start, Vector2.Zero).Expand(end);
+            picked = PlayerViews().Where(v => rect.HasPoint(ScreenPos(v))).Select(v => v.Unit.Id).ToList();
+        }
 
         foreach (var id in picked) _selected.Add(id);
         RefreshSelectionVisuals();
     }
 
-    private IEnumerable<int> PickNearest(Vector2 screen)
+    /// <summary>적을 우클릭하면 공격, 땅을 우클릭하면 이동.</summary>
+    private void Command(Vector2 screen)
+    {
+        if (_selected.Count == 0) return;
+
+        var enemy = PickNearest(screen, AliveViews().Where(v => v.Unit.Team != PlayerTeam));
+        if (enemy is not null)
+        {
+            _world.IssueAttack(_selected, enemy.Unit.Id);
+            _markerParent.AddChild(ClickMarker.Create(enemy.GlobalPosition, attack: true));
+            return;
+        }
+
+        if (_camera.GroundPointFromScreen(screen) is not { } ground) return;
+        _world.IssueMove(_selected, Conv.ToCore(ground));
+        _markerParent.AddChild(ClickMarker.Create(ground, attack: false));
+    }
+
+    /// <summary>Ctrl+우클릭: 공격 이동 (가는 길의 적과 싸우며 이동).</summary>
+    private void CommandAttackMove(Vector2 screen)
+    {
+        if (_selected.Count == 0) return;
+        if (_camera.GroundPointFromScreen(screen) is not { } ground) return;
+        _world.IssueAttackMove(_selected, Conv.ToCore(ground));
+        _markerParent.AddChild(ClickMarker.Create(ground, attack: true));
+    }
+
+    private UnitView? PickNearest(Vector2 screen, IEnumerable<UnitView> candidates)
     {
         UnitView? best = null;
         float bestDist = ClickPickRadius;
-        foreach (var view in PlayerViews())
+        foreach (var view in candidates)
         {
             float d = ScreenPos(view).DistanceTo(screen);
             if (d < bestDist)
@@ -91,36 +138,18 @@ public partial class SelectionController : Node
                 best = view;
             }
         }
-        return best is null ? Enumerable.Empty<int>() : new[] { best.Unit.Id };
+        return best;
     }
 
-    private IEnumerable<int> PickInRect(Rect2 rect)
-        => PlayerViews().Where(v => rect.HasPoint(ScreenPos(v))).Select(v => v.Unit.Id).ToList();
-
-    private void CommandMove(Vector2 screen)
-    {
-        if (_selected.Count == 0) return;
-        if (_camera.GroundPointFromScreen(screen) is not { } ground) return;
-
-        _world.IssueMove(_selected, Conv.ToCore(ground));
-        _markerParent.AddChild(ClickMarker.Create(ground));
-    }
-
-    private void SetSelection(IEnumerable<int> ids)
-    {
-        _selected.Clear();
-        foreach (var id in ids) _selected.Add(id);
-        RefreshSelectionVisuals();
-    }
-
-    private void RefreshSelectionVisuals()
+    public void RefreshSelectionVisuals()
     {
         foreach (var (id, view) in _views)
             view.Selected = _selected.Contains(id);
     }
 
-    private IEnumerable<UnitView> PlayerViews() => _views.Values.Where(v => v.Unit.Team == PlayerTeam);
+    private IEnumerable<UnitView> AliveViews() => _views.Values.Where(v => !v.Unit.IsDead);
 
-    private Vector2 ScreenPos(UnitView view)
-        => _camera.Camera.UnprojectPosition(Conv.ToGodot(view.Unit.Position, PickHeight));
+    private IEnumerable<UnitView> PlayerViews() => AliveViews().Where(v => v.Unit.Team == PlayerTeam);
+
+    private Vector2 ScreenPos(UnitView view) => _camera.Camera.UnprojectPosition(view.BodyPosition);
 }
