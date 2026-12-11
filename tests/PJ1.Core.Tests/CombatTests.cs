@@ -29,7 +29,7 @@ public class CombatTests
     {
         // 공격자 키, 상대 키, 기대 승자 키, 시작 거리
         { "spearman", "lancer", "spearman", 3f },
-        { "spearman", "sword_cav", "spearman", 3f },
+        { "spearman", "horse_archer", "spearman", 3f },   // ×2.2 이후 기병(검)과는 1:1 에서 진다 (2026-12-12 사용자 결정)
         { "swordsman", "spearman", "swordsman", 3f },
         { "hammer", "heavy_cav", "hammer", 3f },
         { "heavy_cav", "swordsman", "heavy_cav", 3f },
@@ -85,10 +85,47 @@ public class CombatTests
     {
         float flat = CombatRules.ComputeDamage(UnitCatalog.Archer, UnitCatalog.Spearman, Field, Field, false);
         float high = CombatRules.ComputeDamage(UnitCatalog.Archer, UnitCatalog.Spearman, Mountain, Field, false);
-        Assert.Equal(flat * CombatRules.HighGroundBonus, high, 3);
+        Assert.Equal(flat * 1.1f, high, 3);   // 산 1단계 - 들판 = 1단계 차
 
         Assert.True(CombatRules.EffectiveRange(UnitCatalog.Longbowman, Mountain, Field) > UnitCatalog.Longbowman.AttackRange);
         Assert.Equal(UnitCatalog.Spearman.AttackRange, CombatRules.EffectiveRange(UnitCatalog.Spearman, Mountain, Field));
+    }
+
+    [Theory]
+    [InlineData(1, 1.1f)]
+    [InlineData(3, 1.3f)]
+    [InlineData(5, 1.5f)]
+    [InlineData(6, 1.5f)]    // 상한 5단계
+    [InlineData(-1, 0.92f)]
+    [InlineData(-5, 0.6f)]
+    [InlineData(-6, 0.6f)]
+    [InlineData(0, 1f)]
+    public void 높이_차_1단계당_높은_쪽_10퍼센트_낮은_쪽_8퍼센트(int diff, float expected)
+        => Assert.Equal(expected, CombatRules.HeightMultiplier(diff), 3);
+
+    [Fact]
+    public void 높은_산일수록_피해가_커지고_낮은_쪽은_근접_원거리_모두_줄어든다()
+    {
+        var level5 = TerrainInfo.Mountain(5);
+        float flat = CombatRules.ComputeDamage(UnitCatalog.Swordsman, UnitCatalog.Swordsman, Field, Field, false);
+        Assert.Equal(flat * 1.5f, CombatRules.ComputeDamage(UnitCatalog.Swordsman, UnitCatalog.Swordsman, level5, Field, false), 3);
+        Assert.Equal(flat * 0.6f, CombatRules.ComputeDamage(UnitCatalog.Swordsman, UnitCatalog.Swordsman, Field, level5, false), 3);
+
+        float shot = CombatRules.ComputeDamage(UnitCatalog.Archer, UnitCatalog.Swordsman, Field, Field, false);
+        Assert.Equal(shot * 0.6f * level5.RangedDamageTaken, CombatRules.ComputeDamage(UnitCatalog.Archer, UnitCatalog.Swordsman, Field, level5, false), 3);   // 산은 원거리 피해도 줄인다
+    }
+
+    [Fact]
+    public void 고지대_사거리_보너스는_4단계까지만_붙는다()
+    {
+        var level5 = TerrainInfo.Mountain(5);
+        var level2 = TerrainInfo.Mountain(2);
+        var archer = UnitCatalog.Archer;
+        var longbow = UnitCatalog.Longbowman;
+        Assert.Equal(archer.AttackRange + 4f, CombatRules.EffectiveRange(archer, level2, Field), 3);
+        Assert.Equal(archer.AttackRange + 8f, CombatRules.EffectiveRange(archer, level5, Field), 3);
+        Assert.Equal(longbow.AttackRange + 12f, CombatRules.EffectiveRange(longbow, level5, Field), 3);
+        Assert.Equal(archer.AttackRange, CombatRules.EffectiveRange(archer, Field, level5), 3);   // 아래에서 위로는 보너스 없음
     }
 
     [Fact]

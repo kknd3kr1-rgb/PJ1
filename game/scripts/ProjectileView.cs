@@ -35,6 +35,9 @@ public partial class ProjectileView : MultiMeshInstance3D
         CustomAabb = new Aabb(new Vector3(-2000, -100, -2000), new Vector3(4000, 200, 4000));
     }
 
+    /// <summary>전장의 안개 (없으면 모두 그림).</summary>
+    public PlayerSight? Sight { get; set; }
+
     public override void _Process(double delta)
     {
         var visible = _camera.VisibleGroundRect(4f);
@@ -51,6 +54,7 @@ public partial class ProjectileView : MultiMeshInstance3D
         foreach (var p in projectiles)
         {
             if (!visible.HasPoint(new Vector2(p.Position.X, p.Position.Y))) continue;
+            if (Sight is not null && !Sight.IsShown(p.Position)) continue;
 
             float t = p.Progress;
             float startY = _terrain.HeightAt(p.Start) + LaunchHeight;

@@ -16,66 +16,79 @@ public sealed record MapGenOptions
     /// </summary>
     public IReadOnlyList<(Vector2 Center, float Radius)> FlatZones { get; init; } = Array.Empty<(Vector2, float)>();
 
-    /// <summary>높이 노이즈에서 이 값 이상이면 산 (0~1).</summary>
-    public float MountainLevel { get; init; } = 0.75f;
+    /// <summary>맵에서 산이 차지하는 비율 (0~1). 산맥 노이즈의 상위 이 비율이 산이 된다.</summary>
+    public float MountainShare { get; init; } = 0.16f;
 
-    /// <summary>높이 노이즈에서 이 값 이하이면 계곡 (0~1).</summary>
-    public float ValleyLevel { get; init; } = 0.22f;
+    /// <summary>산 높이 한 단계의 폭 (칸). 산 가장자리에서 이만큼 들어갈 때마다 한 단계 높아진다.</summary>
+    public int MountainStepCells { get; init; } = 1;
 
     /// <summary>습도 노이즈에서 이 값 이상인 들판은 숲 (0~1).</summary>
     public float ForestLevel { get; init; } = 0.62f;
 
-    /// <summary>절벽 능선 개수 범위.</summary>
-    public int MinRidges { get; init; } = 1;
-    public int MaxRidges { get; init; } = 3;
+    /// <summary>협곡·강 개수 범위 (맵당 보통 1개, 많아도 3개).</summary>
+    public int MinWaterways { get; init; } = 1;
+    public int MaxWaterways { get; init; } = 3;
+
+    /// <summary>절벽 줄기 하나당 맵 넓이 (칸 수). 절벽은 드물어야 하므로 크게 잡는다. 최소 1줄기.</summary>
+    public int CellsPerCliffRun { get; init; } = 30000;
 }
 
 /// <summary>
 /// 시드 기반 랜덤 맵 생성. 같은 시드면 항상 같은 맵이 나온다.
-/// 단계: ① 높이·습도 노이즈로 산·계곡·숲 ② 절벽 능선과 그 사이 협곡 ③ 도로
-///       ④ 평지 강제 영역 ⑤ 고립된 지역을 협곡으로 이어 모든 통행 가능 칸이 연결되게 보장.
+/// 단계: ① 산맥 노이즈로 산, 습도 노이즈로 숲 ② 산 높이: 가장자리 1단계에서 안쪽으로 한 단계씩 높아짐
+///       ③ 강(계곡 띠)·협곡(산을 꿰뚫는 좁은 통로) 1~3개 ④ 산 경사면을 따라 드문 절벽 줄기 ⑤ 도로
+///       ⑥ 평지 강제 영역 ⑦ 고립된 지역을 협곡으로 이어 모든 통행 가능 칸이 연결되게 보장.
 /// </summary>
 public static class MapGenerator
 {
     private static readonly (int Dx, int Dy)[] Dirs4 = { (1, 0), (-1, 0), (0, 1), (0, -1) };
+    private static readonly (int Dx, int Dy)[] Dirs8 = { (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1) };
 
     public static TerrainMap Generate(MapGenOptions o)
     {
         var rng = new Random(o.Seed);
         var map = new TerrainMap(o.Width, o.Height, o.CellSize, TerrainType.Field);
 
-        // 노이즈 크기는 맵 크기에 비례 (60칸 맵에서 14칸·9칸 간격)
-        var elevation = FractalNoise(rng, o.Width, o.Height, cellsPerLattice: MathF.Max(8f, o.Width / 4.3f), octaves: 3);
+        // 노이즈 크기는 맵 크기에 비례
+        var broad = FractalNoise(rng, o.Width, o.Height, cellsPerLattice: MathF.Max(10f, o.Width / 3.5f), octaves: 2);
+        var ridge = FractalNoise(rng, o.Width, o.Height, cellsPerLattice: MathF.Max(8f, o.Width / 5f), octaves: 3);
         var moisture = FractalNoise(rng, o.Width, o.Height, cellsPerLattice: MathF.Max(6f, o.Width / 6.7f), octaves: 2);
 
-        // ① 산·계곡·숲
+        // ① 산맥: 능선형 노이즈(값이 중간인 등고선을 따라 높음)에 넓은 노이즈를 곱해 산이 몰리는 지역을 만든다
+        var score = new float[o.Width, o.Height];
         for (int y = 0; y < o.Height; y++)
-        {
             for (int x = 0; x < o.Width; x++)
             {
-                float e = elevation[x, y];
-                if (e >= o.MountainLevel) map[x, y] = TerrainType.Mountain;
-                else if (e <= o.ValleyLevel) map[x, y] = TerrainType.Valley;
+                float r = 1f - MathF.Abs(ridge[x, y] * 2f - 1f);
+                score[x, y] = r * r * (0.35f + 0.65f * broad[x, y]);
+            }
+        float mountainCut = Quantile(score, 1f - o.MountainShare);
+        for (int y = 0; y < o.Height; y++)
+            for (int x = 0; x < o.Width; x++)
+            {
+                if (score[x, y] >= mountainCut) map[x, y] = TerrainType.Mountain;
                 else if (moisture[x, y] >= o.ForestLevel) map[x, y] = TerrainType.Forest;
             }
+
+        // ② 산 높이 단계
+        AssignMountainLevels(map, o.MountainStepCells);
+
+        // ③ 강·협곡: 1개가 가장 흔하고 3개는 드물다
+        int waterways = Math.Clamp(rng.NextDouble() switch { < 0.6 => 1, < 0.9 => 2, _ => 3 }, o.MinWaterways, o.MaxWaterways);
+        bool canyonFirst = rng.Next(2) == 0;
+        for (int i = 0; i < waterways; i++)
+        {
+            if ((i % 2 == 0) == canyonFirst) AddCanyon(map, rng);
+            else AddRiver(map, rng);
         }
 
-        // 산 높이 단계: 산 경계(1단계)에서 이 맵의 가장 높은 봉우리(5단계)까지 고르게 나눈다
-        float peak = o.MountainLevel;
-        for (int y = 0; y < o.Height; y++)
-            for (int x = 0; x < o.Width; x++)
-                if (map[x, y] == TerrainType.Mountain) peak = MathF.Max(peak, elevation[x, y]);
-        float span = MathF.Max(1e-4f, peak - o.MountainLevel);
-        for (int y = 0; y < o.Height; y++)
-            for (int x = 0; x < o.Width; x++)
-                if (map[x, y] == TerrainType.Mountain)
-                    map.SetMountainLevel(x, y, 1 + (int)((elevation[x, y] - o.MountainLevel) / span * TerrainMap.MaxMountainLevel));
+        AssignMountainLevels(map, o.MountainStepCells);   // 강이 가른 산의 높이를 다시 매김
 
-        // ② 절벽 능선 + 협곡 틈
-        int ridges = rng.Next(o.MinRidges, o.MaxRidges + 1);
-        for (int i = 0; i < ridges; i++) AddRidgeWithCanyon(map, rng);
+        // ④ 절벽: 산 경사면을 따라 짧은 줄기로, 드물게
+        int runs = Math.Max(1, (int)MathF.Round(o.Width * o.Height / (float)Math.Max(1, o.CellsPerCliffRun)));
+        for (int i = 0; i < runs; i++) AddCliffRun(map, rng, rng.Next(6, 7 + Math.Min(o.Width, o.Height) / 12));
 
-        // ③ 도로: 동서를 잇는 포장도로 하나, 남북 가장자리에서 들어오는 흙도로 둘
+        // ⑤ 도로: 동서를 잇는 포장도로 하나, 남북 가장자리에서 들어오는 흙도로 둘
         var pavedFrom = map.CenterOf(0, rng.Next(o.Height / 4, o.Height * 3 / 4));
         var pavedTo = map.CenterOf(o.Width - 1, rng.Next(o.Height / 4, o.Height * 3 / 4));
         var pavedCells = PaintRoad(map, pavedFrom, pavedTo, TerrainType.PavedRoad, width: 2);
@@ -88,7 +101,7 @@ public static class MapGenerator
             PaintRoad(map, from, join, TerrainType.DirtRoad, width: 1);
         }
 
-        // ④ 평지 강제 영역 (도로는 남긴다)
+        // ⑥ 평지 강제 영역 (도로는 남긴다)
         foreach (var (center, radius) in o.FlatZones)
         {
             for (int y = 0; y < o.Height; y++)
@@ -102,49 +115,167 @@ public static class MapGenerator
             }
         }
 
-        // ⑤ 연결 보장
+        // 평지 영역·도로가 산을 잘라낸 뒤 단계가 끊기지 않게 높이를 다시 매긴다
+        AssignMountainLevels(map, o.MountainStepCells);
+
+        // ⑦ 연결 보장
         ConnectRegions(map);
         return map;
     }
 
     /// <summary>
-    /// 무작위로 꺾이는 두 칸 두께의 절벽 능선을 긋고, 능선을 가로지르는 좁은 협곡 틈을 1~2개 낸다.
+    /// 산 칸의 높이 단계 = 1 + (산 밖까지의 거리 / 단계 폭), 최대 5.
+    /// 그래서 어느 산이든 가장자리 1단계에서 봉우리 쪽으로 한 단계씩 높아지고, 이웃 칸끼리 두 단계 이상 차이 나지 않는다.
+    /// 협곡·절벽은 산 밖으로 치지 않는다 (협곡 양옆은 가파른 벽).
     /// </summary>
-    private static void AddRidgeWithCanyon(TerrainMap map, Random rng)
+    private static void AssignMountainLevels(TerrainMap map, int stepCells)
     {
-        int length = rng.Next(map.Width / 5, map.Width * 2 / 5);   // 짧게: 긴 능선은 우회가 너무 길어진다
-        float x = rng.Next(map.Width / 6, map.Width * 5 / 6);
-        float y = rng.Next(map.Height / 6, map.Height * 5 / 6);
-        float angle = (float)(rng.NextDouble() * Math.PI * 2);
+        int w = map.Width, h = map.Height;
+        var dist = new int[w, h];
+        var queue = new Queue<(int X, int Y)>();
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                if (map[x, y] != TerrainType.Mountain) { dist[x, y] = -1; continue; }
+                bool edge = false;
+                foreach (var (dx, dy) in Dirs8)
+                {
+                    int nx = x + dx, ny = y + dy;
+                    if (!map.InBounds(nx, ny)) continue;   // 맵 끝은 산이 이어진다고 본다
+                    if (map[nx, ny] is not (TerrainType.Mountain or TerrainType.Canyon or TerrainType.Cliff)) { edge = true; break; }
+                }
+                dist[x, y] = edge ? 0 : int.MaxValue;
+                if (edge) queue.Enqueue((x, y));
+            }
 
-        var cells = new List<(int X, int Y)>();
+        while (queue.Count > 0)
+        {
+            var (x, y) = queue.Dequeue();
+            foreach (var (dx, dy) in Dirs8)
+            {
+                int nx = x + dx, ny = y + dy;
+                if (!map.InBounds(nx, ny) || dist[nx, ny] != int.MaxValue) continue;
+                dist[nx, ny] = dist[x, y] + 1;
+                queue.Enqueue((nx, ny));
+            }
+        }
+
+        int step = Math.Max(1, stepCells);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                if (dist[x, y] >= 0)
+                    map.SetMountainLevel(x, y, dist[x, y] == int.MaxValue ? TerrainMap.MaxMountainLevel : 1 + dist[x, y] / step);
+    }
+
+    /// <summary>
+    /// 강: 맵 한쪽 가장자리에서 맞은편까지 굽이치는 계곡 띠 (폭은 맵 크기에 비례, 최소 3칸). 산을 만나면 산을 가르고 지나간다.
+    /// </summary>
+    private static void AddRiver(TerrainMap map, Random rng)
+    {
+        bool horizontal = rng.Next(2) == 0;
+        int across = horizontal ? map.Height : map.Width;
+        int along = horizontal ? map.Width : map.Height;
+        float pos = rng.Next(across / 5, across * 4 / 5);
+        float heading = 0f;   // 진행 방향에 대한 기울기 (라디안)
+        int width = rng.Next(Math.Max(3, across / 80), Math.Max(5, across / 45) + 1);   // 512칸 맵: 6~11칸
+        for (int t = 0; t < along; t++)
+        {
+            heading = Math.Clamp(heading + (float)(rng.NextDouble() - 0.5) * 0.35f, -0.9f, 0.9f);
+            pos = Math.Clamp(pos + MathF.Sin(heading), 2, across - 3);
+            for (int k = -width / 2; k < width - width / 2; k++)
+            {
+                int c = (int)MathF.Round(pos) + k;
+                var (x, y) = horizontal ? (t, c) : (c, t);
+                if (map.InBounds(x, y)) map[x, y] = TerrainType.Valley;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 협곡: 높은 산 한가운데에서 양쪽으로 산 밖까지 뚫는 폭 2칸 통로.
+    /// 산이 없으면 맵 중앙 부근에 짧은 협곡을 낸다.
+    /// </summary>
+    private static void AddCanyon(TerrainMap map, Random rng)
+    {
+        // 맵 안쪽 80% 범위의 높은 산 칸 중 하나에서 시작
+        int mx = map.Width / 10, my = map.Height / 10;
+        int best = 0;
+        for (int y = my; y < map.Height - my; y++)
+            for (int x = mx; x < map.Width - mx; x++)
+                best = Math.Max(best, map.MountainLevelAt(x, y));
+        var starts = new List<(int X, int Y)>();
+        for (int y = my; y < map.Height - my; y++)
+            for (int x = mx; x < map.Width - mx; x++)
+                if (best > 0 && map.MountainLevelAt(x, y) >= Math.Max(1, best - 1)) starts.Add((x, y));
+
+        var (sx, sy) = starts.Count > 0 ? starts[rng.Next(starts.Count)] : (map.Width / 2, map.Height / 2);
+        float angle = (float)(rng.NextDouble() * Math.PI * 2);
+        int minHalf = Math.Max(6, Math.Min(map.Width, map.Height) / 20);   // 산이 얇아도 이만큼은 판다
+        const int Tail = 3;                                                // 산을 빠져나온 뒤 더 파는 칸
+        foreach (float dir in new[] { 0f, MathF.PI })
+        {
+            float x = sx, y = sy, a = angle + dir;
+            int outside = 0;
+            for (int i = 0; i < map.Width + map.Height; i++)
+            {
+                int cx = (int)MathF.Round(x), cy = (int)MathF.Round(y);
+                if (!map.InBounds(cx, cy)) break;
+                bool inMountain = map[cx, cy] is TerrainType.Mountain or TerrainType.Canyon or TerrainType.Cliff;
+                if (!inMountain && i >= minHalf && ++outside > Tail) break;
+                int px = (int)MathF.Round(-MathF.Sin(a)), py = (int)MathF.Round(MathF.Cos(a));
+                foreach (var (ax, ay) in new[] { (cx, cy), (cx + px, cy + py) })
+                    if (map.InBounds(ax, ay)) map[ax, ay] = TerrainType.Canyon;
+                a += (float)(rng.NextDouble() - 0.5) * 0.4f;
+                x += MathF.Cos(a);
+                y += MathF.Sin(a);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 절벽 줄기: 산 가장자리(1단계 칸)를 따라 length 칸 이어지는 두 칸 두께의 벽. 들판에 홀로 선 절벽은 만들지 않는다.
+    /// </summary>
+    private static void AddCliffRun(TerrainMap map, Random rng, int length)
+    {
+        var edges = new List<(int X, int Y)>();
+        for (int y = 1; y < map.Height - 1; y++)
+            for (int x = 1; x < map.Width - 1; x++)
+                if (map[x, y] == TerrainType.Mountain && map.MountainLevelAt(x, y) == 1) edges.Add((x, y));
+        if (edges.Count == 0) return;
+
+        var cur = edges[rng.Next(edges.Count)];
+        var used = new HashSet<(int, int)>();
         for (int i = 0; i < length; i++)
         {
-            int cx = (int)MathF.Round(x), cy = (int)MathF.Round(y);
-            // 진행 방향에 수직으로 두 칸 두께
-            int px = (int)MathF.Round(-MathF.Sin(angle)), py = (int)MathF.Round(MathF.Cos(angle));
-            foreach (var c in new[] { (cx, cy), (cx + px, cy + py) })
+            used.Add(cur);
+            map[cur.X, cur.Y] = TerrainType.Cliff;
+            // 안쪽(2단계) 이웃 하나도 절벽으로 해 두 칸 두께를 만든다
+            foreach (var (dx, dy) in Dirs4)
             {
-                if (!map.InBounds(c.Item1, c.Item2)) continue;
-                map[c.Item1, c.Item2] = TerrainType.Cliff;
-                cells.Add(c);
+                int nx = cur.X + dx, ny = cur.Y + dy;
+                if (map.MountainLevelAt(nx, ny) == 2) { map[nx, ny] = TerrainType.Cliff; break; }
             }
-            angle += (float)(rng.NextDouble() - 0.5) * 0.5f;
-            x += MathF.Cos(angle);
-            y += MathF.Sin(angle);
-        }
-        if (cells.Count == 0) return;
 
-        // 협곡 틈: 능선 위 임의 지점에서 반경 1.5칸 안의 절벽을 협곡으로
-        int gaps = rng.Next(1, 3);
-        for (int g = 0; g < gaps; g++)
-        {
-            var (gx, gy) = cells[rng.Next(cells.Count)];
-            for (int dy = -2; dy <= 2; dy++)
-                for (int dx = -2; dx <= 2; dx++)
-                    if (dx * dx + dy * dy <= 2 && map[gx + dx, gy + dy] == TerrainType.Cliff)
-                        map[gx + dx, gy + dy] = TerrainType.Canyon;
+            // 다음 칸: 아직 안 쓴 1단계 산 칸 중 무작위
+            var next = new List<(int X, int Y)>();
+            foreach (var (dx, dy) in Dirs8)
+            {
+                var n = (X: cur.X + dx, Y: cur.Y + dy);
+                if (!used.Contains(n) && map.MountainLevelAt(n.X, n.Y) == 1) next.Add(n);
+            }
+            if (next.Count == 0) break;
+            cur = next[rng.Next(next.Count)];
         }
+    }
+
+    /// <summary>격자 값 중 q 분위수 (0~1).</summary>
+    private static float Quantile(float[,] values, float q)
+    {
+        var flat = new float[values.Length];
+        int i = 0;
+        foreach (float v in values) flat[i++] = v;
+        Array.Sort(flat);
+        return flat[Math.Clamp((int)(q * (flat.Length - 1)), 0, flat.Length - 1)];
     }
 
     /// <summary>길찾기 경로를 따라 도로를 칠한다. 절벽은 피하고, 칠한 칸 중심 목록을 돌려준다.</summary>

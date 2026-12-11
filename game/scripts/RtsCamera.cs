@@ -12,8 +12,8 @@ public partial class RtsCamera : Node3D
 {
     private const float Pitch = 35f;        // 내려다보는 각도 (도)
     private const float Distance = 100f;    // 초점에서 카메라까지 거리
-    private const float ViewSize = 36f;     // 화면 세로에 보이는 크기 (m, 고정)
-    private const float PanSpeed = 45f;     // 이동 속도 (m/초)
+    private const float ViewSize = 54f;     // 화면 세로에 보이는 크기 (m, 고정)
+    private const float PanSpeed = 68f;     // 이동 속도 (m/초)
     private const int EdgeMargin = 8;       // 가장자리 스크롤 감지 폭 (픽셀)
     private const float DefaultYaw = -45f;  // 기본 수평 각도 (도). 화면 위가 북동쪽(+X, -Z)
     private const float YawStep = 45f;      // Q/E 한 번에 도는 각도

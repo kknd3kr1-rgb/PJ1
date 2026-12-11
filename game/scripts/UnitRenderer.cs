@@ -10,12 +10,11 @@ public partial class UnitRenderer : Node3D
 {
     /// <summary>화면 밖 여유 (m). 키 큰 유닛·말이 가장자리에서 잘리지 않게.</summary>
     private const float VisibleMargin = 6f;
-    private const int Stride = 16;   // 인스턴스당 float 수: 변환 12 + 색 4
+    private const int Stride = PartSink.Stride;   // 인스턴스당 float 수: 변환 12 + 색 4
 
     private readonly List<UnitView> _views = new();
     private readonly PartSink _sink = new();
     private MultiMeshInstance3D[] _instances = null!;
-    private float[][] _buffers = null!;
     private RtsCamera _camera = null!;
 
     /// <summary>지난 프레임에 그린 유닛 수 (성능 확인용).</summary>
@@ -41,7 +40,6 @@ public partial class UnitRenderer : Node3D
         };
 
         _instances = new MultiMeshInstance3D[PartSink.KindCount];
-        _buffers = new float[PartSink.KindCount][];
         for (int k = 0; k < PartSink.KindCount; k++)
         {
             var multiMesh = new MultiMesh
@@ -59,16 +57,28 @@ public partial class UnitRenderer : Node3D
                 CustomAabb = new Aabb(new Vector3(-2000, -100, -2000), new Vector3(4000, 200, 4000)),
             };
             AddChild(_instances[k]);
-            _buffers[k] = Array.Empty<float>();
         }
     }
 
+    /// <summary>자세(걷기·공격 동작)를 다시 계산하는 간격 (프레임).</summary>
+    private const int PoseInterval = 3;
+
+    /// <summary>전장의 안개 (없으면 모두 그림).</summary>
+    public PlayerSight? Sight { get; set; }
+    private long _frame;
+
     public void Add(UnitView view) => _views.Add(view);
+
+    /// <summary>마지막 프레임의 자세 계산·부품 생성 시간, 버퍼 올리기 시간 (ms), 부품 수.</summary>
+    public double PoseMs { get; private set; }
+    public double UploadMs { get; private set; }
+    public int PartCount { get; private set; }
 
     public override void _Process(double delta)
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        float dt = (float)delta;
+        _frame++;
+        float dt = (float)delta * Main.GameSpeed;   // 걷기·사망 연출도 게임 속도에 맞춘다
         var visible = _camera.VisibleRegion(VisibleMargin);
         _sink.Clear();
         int drawn = 0;
@@ -87,50 +97,42 @@ public partial class UnitRenderer : Node3D
 
             // 화면 밖은 자세 계산·부품 생성을 건너뛴다
             var p = view.Unit.Position;
-            if (!visible.Contains(p.X, p.Y))
+            if (!visible.Contains(p.X, p.Y) || (Sight is not null && !Sight.IsShown(view.Unit)))
             {
                 view.MarkHidden();
                 continue;
             }
             if (!view.Unit.IsDead) view.Update(dt);
-            view.Emit(_sink);
+            // 자세는 유닛마다 돌아가며 PoseInterval 프레임에 한 번만 다시 계산한다 (위치·방향은 매 프레임)
+            view.Emit(_sink, repose: (_frame + view.Unit.Id) % PoseInterval == 0);
             drawn++;
         }
         VisibleUnits = drawn;
+        long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
 
-        for (int k = 0; k < PartSink.KindCount; k++) Upload(k, _sink.Get((PartMesh)k));
-        LastMs = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        for (int k = 0; k < PartSink.KindCount; k++) Upload(k);
+        long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
+        double f = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        PoseMs = (t1 - t0) * f;
+        UploadMs = (t2 - t1) * f;
+        LastMs = (t2 - t0) * f;
+        PartCount = 0;
+        for (int k = 0; k < PartSink.KindCount; k++) PartCount += _sink.Count((PartMesh)k);
     }
 
-    private void Upload(int kind, List<PartSink.Instance> parts)
+    private void Upload(int kind)
     {
         var multiMesh = _instances[kind].Multimesh;
-        int count = parts.Count;
+        var buffer = _sink.Buffer((PartMesh)kind);
+        int count = _sink.Count((PartMesh)kind);
 
-        // 버퍼는 용량 전체를 매 프레임 올려야 하므로(크기가 InstanceCount 와 같아야 함) 용량을 쓰는 만큼에 가깝게 둔다.
-        // 늘릴 때는 2배, 쓰는 양이 용량의 1/4 아래로 떨어지면 절반으로 (InstanceCount 변경은 재할당이라 자주 하지 않음)
-        int current = multiMesh.InstanceCount;
-        if (count > current || (current > 256 && count < current / 4))
-        {
-            int capacity = Math.Max(256, count > current ? Math.Max(count, current * 2) : current / 2);
-            multiMesh.InstanceCount = capacity;
-            _buffers[kind] = new float[capacity * Stride];
-        }
-
-        var buffer = _buffers[kind];
-        for (int i = 0; i < count; i++)
-        {
-            var t = parts[i].Transform;
-            var c = parts[i].Color;
-            int o = i * Stride;
-            // MultiMesh 버퍼 형식: 행 우선 3x4 변환 (basis 의 행 + origin) 다음 색
-            buffer[o + 0] = t.Basis.X.X; buffer[o + 1] = t.Basis.Y.X; buffer[o + 2] = t.Basis.Z.X; buffer[o + 3] = t.Origin.X;
-            buffer[o + 4] = t.Basis.X.Y; buffer[o + 5] = t.Basis.Y.Y; buffer[o + 6] = t.Basis.Z.Y; buffer[o + 7] = t.Origin.Y;
-            buffer[o + 8] = t.Basis.X.Z; buffer[o + 9] = t.Basis.Y.Z; buffer[o + 10] = t.Basis.Z.Z; buffer[o + 11] = t.Origin.Z;
-            buffer[o + 12] = c.R; buffer[o + 13] = c.G; buffer[o + 14] = c.B; buffer[o + 15] = c.A;
-        }
-
-        if (multiMesh.InstanceCount > 0) RenderingServer.MultimeshSetBuffer(multiMesh.GetRid(), buffer);
+        // 버퍼 길이는 InstanceCount × Stride 와 같아야 한다. 부품 버퍼 용량이 바뀔 때만 InstanceCount 를 바꾼다 (재할당).
+        int capacity = buffer.Length / Stride;
+        if (multiMesh.InstanceCount != capacity) multiMesh.InstanceCount = capacity;
+        RenderingServer.MultimeshSetBuffer(multiMesh.GetRid(), buffer);
         multiMesh.VisibleInstanceCount = count;
+
+        // 쓰는 양이 용량의 1/4 아래면 다음 프레임부터 절반 용량 (GPU 로 올리는 양을 줄인다)
+        _sink.ShrinkIfSparse((PartMesh)kind);
     }
 }

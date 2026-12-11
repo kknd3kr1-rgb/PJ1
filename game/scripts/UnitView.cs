@@ -38,9 +38,12 @@ public sealed class UnitView
     private Quaternion _rotation;
     private bool _snap = true;   // 화면 밖에 있다 들어오면 높이·방향을 바로 맞춘다
 
-    // Emit 중에 쓰는 임시 값
-    private PartSink _sink = null!;
-    private Transform3D _root;
+    // 자세 캐시: 유닛 기준(로컬) 부품 목록. 몇 프레임에 한 번만 다시 계산하고, 매 프레임에는 위치·방향(root)만 곱한다.
+    private PartMesh[] _kinds = new PartMesh[24];
+    private Color[] _colors = new Color[24];
+    private float[] _locals = new float[24 * 12];   // 부품마다 행 우선 3x4
+    private int _partCount = -1;   // -1 = 아직 계산 안 함
+    private static readonly float[] RootRows = new float[12];   // 그리기는 메인 스레드 하나에서만
 
     public UnitView(Unit unit, Color teamColor, TerrainView terrain)
     {
@@ -102,10 +105,14 @@ public sealed class UnitView
         _swingAmount = Mathf.MoveToward(_swingAmount, Unit.IsMoving ? 1f : 0f, dt * 6f);
     }
 
-    /// <summary>현재 자세의 부품들을 sink 에 넣는다 (화면 안일 때만 호출).</summary>
-    public void Emit(PartSink sink)
+    /// <summary>
+    /// 현재 자세의 부품들을 sink 에 넣는다 (화면 안일 때만 호출).
+    /// repose 가 false 면 지난번에 계산한 자세를 그대로 쓰고 위치·방향만 새로 맞춘다.
+    /// </summary>
+    public void Emit(PartSink sink, bool repose)
     {
-        _sink = sink;
+        if (repose || _partCount < 0) RebuildPose();
+
         var basis = new Basis(_rotation);
         if (IsDying)
         {
@@ -113,11 +120,20 @@ public sealed class UnitView
             float fall = Mathf.Min(1f, _deathTime / DeathFallTime);
             basis = new Basis(FacingRotation()) * new Basis(Vector3.Back, fall * Mathf.Pi / 2f);
         }
-        _root = new Transform3D(basis * Basis.FromScale(Vector3.One * VisualScale), WorldPosition);
+        var root = new Transform3D(basis * Basis.FromScale(Vector3.One * VisualScale), WorldPosition);
 
         if (Selected && !IsDying)
-            Add(PartMesh.Ring, new Transform3D(Basis.FromScale(Vector3.One * (Unit.Stats.Radius / (0.45f * VisualScale))), new Vector3(0, 0.03f, 0)), RingColor);
+            sink.Add(PartMesh.Ring, root * new Transform3D(Basis.FromScale(Vector3.One * (Unit.Stats.Radius / (0.45f * VisualScale))), new Vector3(0, 0.03f, 0)), RingColor);
 
+        PartSink.ToRows(root, RootRows, 0);
+        for (int i = 0; i < _partCount; i++)
+            sink.AddProduct(_kinds[i], RootRows, _locals, i * 12, _colors[i]);
+    }
+
+    /// <summary>걷기·공격 자세를 다시 계산해 로컬 부품 목록을 채운다.</summary>
+    private void RebuildPose()
+    {
+        _partCount = 0;
         EmitBody();
     }
 
@@ -354,5 +370,17 @@ public sealed class UnitView
     private void Box(Vector3 center, Basis rotation, Vector3 size, Color color)
         => Add(PartMesh.Box, new Transform3D(rotation * Basis.FromScale(size), center), color);
 
-    private void Add(PartMesh kind, Transform3D local, Color color) => _sink.Add(kind, _root * local, color);
+    private void Add(PartMesh kind, Transform3D local, Color color)
+    {
+        if (_partCount == _kinds.Length)
+        {
+            Array.Resize(ref _kinds, _kinds.Length * 2);
+            Array.Resize(ref _colors, _colors.Length * 2);
+            Array.Resize(ref _locals, _locals.Length * 2);
+        }
+        _kinds[_partCount] = kind;
+        _colors[_partCount] = color;
+        PartSink.ToRows(local, _locals, _partCount * 12);
+        _partCount++;
+    }
 }

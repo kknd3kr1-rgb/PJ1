@@ -25,6 +25,9 @@ public partial class HpBarOverlay : Control
         MouseFilter = MouseFilterEnum.Ignore;
     }
 
+    /// <summary>전장의 안개 (없으면 모두 그림).</summary>
+    public PlayerSight? Sight { get; set; }
+
     public override void _Process(double delta) => QueueRedraw();
 
     public override void _Draw()
@@ -36,6 +39,7 @@ public partial class HpBarOverlay : Control
             var unit = view.Unit;
             if (unit.IsDead || (unit.Hp >= unit.Stats.MaxHp && !view.Selected)) continue;
             if (!visibleGround.Contains(unit.Position.X, unit.Position.Y)) continue;
+            if (Sight is not null && !Sight.IsShown(unit)) continue;
 
             var center = _camera.Camera.UnprojectPosition(view.TopPosition);
             if (!screen.HasPoint(center)) continue;

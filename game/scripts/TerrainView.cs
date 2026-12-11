@@ -5,12 +5,25 @@ using NVec2 = System.Numerics.Vector2;
 namespace PJ1.Game;
 
 /// <summary>
-/// 지형 격자를 단색 블록으로 그린다 (테스트 버전 최소 디자인).
-/// 높이가 다른 칸 사이에는 옆면 벽을 세운다.
+/// 지형을 매끈한 면 + 등고선으로 그린다 (사용자 선택 스타일 "부드러운 등고선").
+/// 칸 중심은 그 칸의 높이 그대로, 칸 모서리는 이웃 4칸의 평균 높이라서 단계 사이가 경사로 이어진다.
+/// 등고선은 산 단계 경계 높이(0.6m + 1.2m × k)마다 셰이더로 긋는다.
+/// 넓은 맵을 화면 밖에서 잘라낼 수 있게 32×32칸 조각 메시로 나눈다. 숲 나무는 <see cref="ForestView"/>.
 /// </summary>
 public partial class TerrainView : MeshInstance3D
 {
     private TerrainMap _map = null!;
+
+    /// <summary>조각 메시 한 변의 칸 수.</summary>
+    private const int ChunkCells = 32;
+
+    /// <summary>맵 가장자리 단면이 내려가는 깊이 (m).</summary>
+    private const float EdgeBottom = -3f;
+
+    private float[] _center = Array.Empty<float>();       // 칸 중심 높이 (W×H)
+    private float[] _corner = Array.Empty<float>();       // 칸 모서리 높이 ((W+1)×(H+1)), 이웃 칸 평균
+    private Color[] _cellColor = Array.Empty<Color>();
+    private Color[] _cornerColor = Array.Empty<Color>();
 
     /// <summary>산 1단계당 화면 높이 (m). 5단계 = 6m.</summary>
     public const float MountainStepHeight = 1.2f;
@@ -28,96 +41,236 @@ public partial class TerrainView : MeshInstance3D
         _ => 0f,
     };
 
-    /// <summary>칸의 색. 산은 높을수록 밝게 (4단계부터는 기병 통행 불가라 더 밝은 회색).</summary>
+    /// <summary>산 단계별 색 (1~5). 높을수록 흙 → 바위 → 흰 봉우리, 4단계부터(기병 통행 불가) 회색빛.</summary>
+    private static readonly Color[] MountainColors =
+    {
+        new("#d3d69a"), new("#dcc893"), new("#d9b58c"), new("#c4ad9c"), new("#ebe5dc"),
+    };
+
+    /// <summary>칸의 색 (미니맵도 같은 색을 쓴다).</summary>
     public static Color ColorOf(TerrainMap map, int x, int y)
     {
         var type = map[x, y];
         if (type != TerrainType.Mountain) return ColorOf(type);
-        int level = map.MountainLevelAt(x, y);
-        var color = ColorOf(type).Lightened((level - 1) * 0.08f);
-        return level > TerrainInfo.MaxCavalryMountainLevel ? color.Lerp(new Color(0.82f, 0.82f, 0.82f), 0.35f) : color;
+        return MountainColors[Math.Clamp(map.MountainLevelAt(x, y), 1, MountainColors.Length) - 1];
     }
 
     public static Color ColorOf(TerrainType type) => type switch
     {
-        TerrainType.Field => new Color(0.55f, 0.63f, 0.42f),
-        TerrainType.DirtRoad => new Color(0.62f, 0.5f, 0.34f),
-        TerrainType.PavedRoad => new Color(0.66f, 0.65f, 0.62f),
-        TerrainType.Forest => new Color(0.22f, 0.4f, 0.2f),
-        TerrainType.Mountain => new Color(0.52f, 0.47f, 0.41f),
-        TerrainType.Cliff => new Color(0.33f, 0.3f, 0.28f),
-        TerrainType.Valley => new Color(0.47f, 0.6f, 0.45f),
-        TerrainType.Canyon => new Color(0.6f, 0.45f, 0.33f),
+        TerrainType.Field => new Color("#bcd897"),
+        TerrainType.DirtRoad => new Color("#d2bb8e"),
+        TerrainType.PavedRoad => new Color("#c9c6bf"),
+        TerrainType.Forest => new Color("#8fbd73"),
+        TerrainType.Mountain => MountainColors[0],
+        TerrainType.Cliff => new Color("#a39a8e"),
+        TerrainType.Valley => new Color("#a6cc95"),
+        TerrainType.Canyon => new Color("#c9a582"),
         _ => Colors.Magenta,
     };
 
     public void Init(TerrainMap map)
     {
         _map = map;
-        Mesh = BuildMesh();
-        MaterialOverride = new StandardMaterial3D
-        {
-            VertexColorUseAsAlbedo = true,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,   // 조명 없이 지정한 색 그대로
-        };
+        BuildHeights();
+        // 조명 없이 지정한 색 그대로. 전장의 안개: 미탐색 검정, 탐색됨 회색 음영, 보임 원래 색 (fog 텍스처 한 칸 = 지형 한 칸)
+        _fogImage = Image.CreateEmpty(map.Width, map.Height, false, Image.Format.L8);
+        _fogImage.Fill(Colors.White);
+        _fogTexture = ImageTexture.CreateFromImage(_fogImage);
+        _material = new ShaderMaterial { Shader = new Shader { Code = FogShader } };
+        _material.SetShaderParameter("fog", _fogTexture);
+        _material.SetShaderParameter("map_half", new Vector2(map.HalfWidth, map.HalfHeight));
+        _material.SetShaderParameter("step_h", MountainStepHeight);
+        Mesh = null;
+        BuildChunks();
+
+        var forest = new ForestView { Name = "Forest" };
+        AddChild(forest);
+        forest.Init(map, this, _fogTexture);
     }
 
-    /// <summary>지면 좌표의 화면 높이.</summary>
+    private const string FogShader = @"
+shader_type spatial;
+render_mode unshaded, cull_disabled;
+uniform sampler2D fog : filter_linear;
+uniform vec2 map_half;
+uniform float step_h = 1.2;
+varying vec3 world_pos;
+void vertex() { world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+    // 면 기울기에 따른 약한 명암 (빛은 북서쪽 위에서)
+    vec3 n = normalize(cross(dFdx(world_pos), dFdy(world_pos)));
+    if (n.y < 0.0) n = -n;
+    float lit = 0.84 + 0.2 * max(dot(n, normalize(vec3(-0.45, 0.8, -0.4))), 0.0);
+    vec3 c = COLOR.rgb * lit;
+    // 등고선: 산 단계 경계 높이 (0.6 + 1.2k). 평지에서는 높이 변화가 없어 그려지지 않는다
+    float v = (world_pos.y - step_h * 0.5) / step_h;
+    float w = fwidth(v);
+    float d = abs(fract(v + 0.5) - 0.5) / max(w, 1e-4);
+    float line = (1.0 - smoothstep(0.6, 1.5, d)) * step(1e-4, w);
+    c = mix(c, c * vec3(0.55, 0.47, 0.36), line * 0.85);
+    float f = texture(fog, (world_pos.xz + map_half) / (map_half * 2.0)).r;   // 0 미탐색, 0.5 탐색됨, 1 보임
+    vec3 explored = vec3(dot(c, vec3(0.3, 0.59, 0.11)) * 0.55);
+    vec3 dark = mix(vec3(0.0), explored, clamp(f * 2.0, 0.0, 1.0));
+    ALBEDO = mix(dark, c, clamp(f * 2.0 - 1.0, 0.0, 1.0));
+}";
+
+    private ShaderMaterial _material = null!;
+    private Image _fogImage = null!;
+    private ImageTexture _fogTexture = null!;
+    private byte[] _fogBytes = Array.Empty<byte>();
+
+    /// <summary>시야 격자를 안개 텍스처로 올린다 (0 미탐색 → 0, 1 탐색됨 → 128, 2 보임 → 255).</summary>
+    public void UpdateFog(ReadOnlySpan<byte> states)
+    {
+        if (_fogBytes.Length != states.Length) _fogBytes = new byte[states.Length];
+        for (int i = 0; i < states.Length; i++) _fogBytes[i] = states[i] switch { 0 => 0, 1 => 128, _ => 255 };
+        _fogImage.SetData(_map.Width, _map.Height, false, Image.Format.L8, _fogBytes);
+        _fogTexture.Update(_fogImage);
+    }
+
+    /// <summary>
+    /// 지면 좌표의 화면 높이. 메시와 똑같이 칸을 중심-모서리 삼각형 4개로 나눠 보간하므로 유닛이 지면에 붙는다.
+    /// </summary>
     public float HeightAt(NVec2 p)
     {
-        var (x, y) = _map.CellOf(p);
-        return HeightOf(_map, x, y);
+        int w = _map.Width, h = _map.Height;
+        float gx = (p.X + _map.HalfWidth) / _map.CellSize, gz = (p.Y + _map.HalfHeight) / _map.CellSize;
+        int x = Math.Clamp((int)MathF.Floor(gx), 0, w - 1), z = Math.Clamp((int)MathF.Floor(gz), 0, h - 1);
+        float fx = Math.Clamp(gx - x, 0f, 1f), fz = Math.Clamp(gz - z, 0f, 1f);
+        float center = _center[z * w + x];
+        float a = Corner(x, z), b = Corner(x + 1, z), d = Corner(x + 1, z + 1), e = Corner(x, z + 1);
+
+        // 어느 변 쪽 삼각형인지: s = 중심 쪽 가중치 (중심 1, 변 0), along = 변을 따라간 위치
+        float u = fx - 0.5f, v = fz - 0.5f, s, along, p0, p1;
+        if (MathF.Abs(u) >= MathF.Abs(v))
+        {
+            if (u >= 0) { s = 2f * (1f - fx); along = fz; p0 = b; p1 = d; }
+            else { s = 2f * fx; along = fz; p0 = a; p1 = e; }
+        }
+        else
+        {
+            if (v >= 0) { s = 2f * (1f - fz); along = fx; p0 = e; p1 = d; }
+            else { s = 2f * fz; along = fx; p0 = a; p1 = b; }
+        }
+        if (s >= 0.9999f) return center;
+        float t = Math.Clamp((along - 0.5f * s) / (1f - s), 0f, 1f);
+        return s * center + (1f - s) * (p0 + (p1 - p0) * t);
     }
 
     /// <summary>3D 좌표 (x, z) 위치의 화면 높이.</summary>
     public float HeightAt(Vector3 p) => HeightAt(new NVec2(p.X, p.Z));
 
-    private ArrayMesh BuildMesh()
+    private float Corner(int cx, int cz) => _corner[cz * (_map.Width + 1) + cx];
+
+    /// <summary>칸 중심·모서리 높이와 색을 미리 계산한다.</summary>
+    private void BuildHeights()
     {
-        var st = new SurfaceTool();
-        st.Begin(Mesh.PrimitiveType.Triangles);
-        float cs = _map.CellSize;
-        const float bottom = -3f;   // 맵 가장자리 옆면이 내려가는 깊이
-
-        for (int y = 0; y < _map.Height; y++)
-        {
-            for (int x = 0; x < _map.Width; x++)
+        int w = _map.Width, h = _map.Height;
+        _center = new float[w * h];
+        _cellColor = new Color[w * h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
             {
-                float h = HeightOf(_map, x, y);
-                var color = ColorOf(_map, x, y);
-                float x0 = x * cs - _map.HalfWidth, x1 = x0 + cs;
-                float z0 = y * cs - _map.HalfHeight, z1 = z0 + cs;
+                _center[y * w + x] = HeightOf(_map, x, y);
+                _cellColor[y * w + x] = ColorOf(_map, x, y);
+            }
 
-                // 윗면
-                Quad(st, new Vector3(x0, h, z0), new Vector3(x1, h, z0), new Vector3(x1, h, z1), new Vector3(x0, h, z1), Vector3.Up, color);
+        _corner = new float[(w + 1) * (h + 1)];
+        _cornerColor = new Color[(w + 1) * (h + 1)];
+        for (int cy = 0; cy <= h; cy++)
+            for (int cx = 0; cx <= w; cx++)
+            {
+                float sum = 0, r = 0, g = 0, b = 0;
+                int n = 0;
+                for (int y = cy - 1; y <= cy; y++)
+                    for (int x = cx - 1; x <= cx; x++)
+                    {
+                        if (!_map.InBounds(x, y)) continue;
+                        int i = y * w + x;
+                        sum += _center[i];
+                        r += _cellColor[i].R; g += _cellColor[i].G; b += _cellColor[i].B;
+                        n++;
+                    }
+                _corner[cy * (w + 1) + cx] = sum / n;
+                _cornerColor[cy * (w + 1) + cx] = new Color(r / n, g / n, b / n);
+            }
+    }
 
-                // 옆면: 이웃이 더 낮은 쪽에만
-                var wall = color.Darkened(0.35f);
-                Side(st, x, y - 1, h, bottom, wall, new Vector3(x0, 0, z0), new Vector3(x1, 0, z0), Vector3.Forward);
-                Side(st, x, y + 1, h, bottom, wall, new Vector3(x1, 0, z1), new Vector3(x0, 0, z1), Vector3.Back);
-                Side(st, x - 1, y, h, bottom, wall, new Vector3(x0, 0, z1), new Vector3(x0, 0, z0), Vector3.Left);
-                Side(st, x + 1, y, h, bottom, wall, new Vector3(x1, 0, z0), new Vector3(x1, 0, z1), Vector3.Right);
+    /// <summary>32×32칸씩 조각 메시를 만들어 자식으로 붙인다 (화면 밖 조각은 Godot 가 그리지 않는다).</summary>
+    private void BuildChunks()
+    {
+        int w = _map.Width, h = _map.Height;
+        float cs = _map.CellSize;
+        var skirt = new Color("#b8a78c");
+
+        for (int y0 = 0; y0 < h; y0 += ChunkCells)
+        {
+            for (int x0 = 0; x0 < w; x0 += ChunkCells)
+            {
+                int cw = Math.Min(ChunkCells, w - x0), ch = Math.Min(ChunkCells, h - y0);
+                var verts = new List<Vector3>((cw + 1) * (ch + 1) + cw * ch);
+                var colors = new List<Color>(verts.Capacity);
+                var indices = new List<int>(cw * ch * 12);
+
+                // 모서리 꼭짓점 → 중심 꼭짓점 순서
+                for (int cy = 0; cy <= ch; cy++)
+                    for (int cx = 0; cx <= cw; cx++)
+                    {
+                        int gx = x0 + cx, gy = y0 + cy;
+                        verts.Add(new Vector3(gx * cs - _map.HalfWidth, Corner(gx, gy), gy * cs - _map.HalfHeight));
+                        colors.Add(_cornerColor[gy * (w + 1) + gx]);
+                    }
+                int centerBase = verts.Count;
+                for (int cy = 0; cy < ch; cy++)
+                    for (int cx = 0; cx < cw; cx++)
+                    {
+                        int gx = x0 + cx, gy = y0 + cy;
+                        verts.Add(new Vector3((gx + 0.5f) * cs - _map.HalfWidth, _center[gy * w + gx], (gy + 0.5f) * cs - _map.HalfHeight));
+                        colors.Add(_cellColor[gy * w + gx]);
+                    }
+
+                // 칸마다 중심을 꼭짓점으로 하는 삼각형 4개
+                for (int cy = 0; cy < ch; cy++)
+                    for (int cx = 0; cx < cw; cx++)
+                    {
+                        int a = cy * (cw + 1) + cx, b = a + 1, e = a + cw + 1, d = e + 1;
+                        int c = centerBase + cy * cw + cx;
+                        indices.AddRange(new[] { c, a, b, c, b, d, c, d, e, c, e, a });
+                    }
+
+                // 맵 가장자리 단면
+                if (y0 == 0) for (int cx = 0; cx < cw; cx++) AddSkirt(verts, colors, indices, x0 + cx, 0, x0 + cx + 1, 0, skirt);
+                if (y0 + ch == h) for (int cx = 0; cx < cw; cx++) AddSkirt(verts, colors, indices, x0 + cx, h, x0 + cx + 1, h, skirt);
+                if (x0 == 0) for (int cy = 0; cy < ch; cy++) AddSkirt(verts, colors, indices, 0, y0 + cy, 0, y0 + cy + 1, skirt);
+                if (x0 + cw == w) for (int cy = 0; cy < ch; cy++) AddSkirt(verts, colors, indices, w, y0 + cy, w, y0 + cy + 1, skirt);
+
+                var arrays = new Godot.Collections.Array();
+                arrays.Resize((int)Mesh.ArrayType.Max);
+                arrays[(int)Mesh.ArrayType.Vertex] = verts.ToArray();
+                arrays[(int)Mesh.ArrayType.Color] = colors.ToArray();
+                arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
+                var mesh = new ArrayMesh();
+                mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+                AddChild(new MeshInstance3D
+                {
+                    Name = $"Chunk_{x0 / ChunkCells}_{y0 / ChunkCells}",
+                    Mesh = mesh,
+                    MaterialOverride = _material,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                });
             }
         }
-
-        return st.Commit();
     }
 
-    private void Side(SurfaceTool st, int nx, int ny, float h, float bottom, Color color, Vector3 a, Vector3 b, Vector3 normal)
+    /// <summary>모서리 (ax,ay)-(bx,by) 사이 가장자리 단면을 바닥까지 내린다.</summary>
+    private void AddSkirt(List<Vector3> verts, List<Color> colors, List<int> indices, int ax, int ay, int bx, int by, Color color)
     {
-        float hn = _map.InBounds(nx, ny) ? HeightOf(_map, nx, ny) : bottom;
-        if (hn >= h) return;
-        Quad(st, new Vector3(a.X, h, a.Z), new Vector3(b.X, h, b.Z), new Vector3(b.X, hn, b.Z), new Vector3(a.X, hn, a.Z), normal, color);
-    }
-
-    private static void Quad(SurfaceTool st, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 normal, Color color)
-    {
-        foreach (var v in new[] { a, b, c, a, c, d })
-        {
-            st.SetColor(color);
-            st.SetNormal(normal);
-            st.AddVertex(v);
-        }
+        float cs = _map.CellSize;
+        var pa = new Vector3(ax * cs - _map.HalfWidth, Corner(ax, ay), ay * cs - _map.HalfHeight);
+        var pb = new Vector3(bx * cs - _map.HalfWidth, Corner(bx, by), by * cs - _map.HalfHeight);
+        int i = verts.Count;
+        verts.Add(pa); verts.Add(pb); verts.Add(new Vector3(pb.X, EdgeBottom, pb.Z)); verts.Add(new Vector3(pa.X, EdgeBottom, pa.Z));
+        for (int k = 0; k < 4; k++) colors.Add(color);
+        indices.AddRange(new[] { i, i + 1, i + 2, i, i + 2, i + 3 });
     }
 }

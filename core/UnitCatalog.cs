@@ -15,9 +15,9 @@ public static class UnitCatalog
         Key = "spearman", Name = "창병", Class = UnitClass.Infantry, Weapon = WeaponKind.Spear,
         Armor = ArmorType.Medium, MaxHp = 110, MoveSpeed = 3.6f,
         Damage = 11, DamageType = DamageType.Pierce, AttackRange = 1.8f, AttackCooldown = 1.4f,
-        ClassBonus = new Dictionary<UnitClass, float> { [UnitClass.Cavalry] = 3.0f },
+        ClassBonus = new Dictionary<UnitClass, float> { [UnitClass.Cavalry] = 2.2f },
         BracesAgainstCharge = true,
-        Strength = "기병에 3배 피해, 돌격 무효", Weakness = "검병, 궁병",
+        Strength = "기병에 2.2배 피해, 돌격 무효", Weakness = "검병, 궁병",
     };
 
     public static readonly UnitStats Swordsman = new()
@@ -48,6 +48,16 @@ public static class UnitCatalog
         Strength = "둔기: 중갑에 1.6배", Weakness = "궁병, 경갑 상대로 약함",
     };
 
+    /// <summary>보병 정찰병: 보병 중 가장 빠르고(그래도 어떤 기병보다 느림) 시야가 넓다. 숲에서 덜 느려진다.</summary>
+    public static readonly UnitStats Scout = new()
+    {
+        Key = "scout", Name = "정찰병", Class = UnitClass.Infantry, Weapon = WeaponKind.Dagger,
+        Armor = ArmorType.Light, MaxHp = 60, MoveSpeed = 5.5f,
+        Damage = 5, DamageType = DamageType.Slash, AttackRange = 1.0f, AttackCooldown = 1.0f,
+        SightRange = 28f, IsScout = true, ForestSpeed = 0.85f,
+        Strength = "보병 중 가장 빠름, 시야 28m, 숲에서 덜 느려짐, 정찰대에 1.5배", Weakness = "거의 모든 전투 병종",
+    };
+
     // ── 궁병 ──────────────────────────────────────────────
 
     public static readonly UnitStats Archer = new()
@@ -64,7 +74,7 @@ public static class UnitCatalog
         Key = "longbow", Name = "장궁병", Class = UnitClass.Archer, Weapon = WeaponKind.Longbow,
         Armor = ArmorType.Light, MaxHp = 75, MoveSpeed = 3.5f,
         Damage = 11, DamageType = DamageType.Pierce, AttackRange = 20f, AttackCooldown = 2.2f,
-        SightRange = 22f, ProjectileSpeed = 25f, HighGroundRangeBonus = 5f,
+        SightRange = 22f, ProjectileSpeed = 25f, HighGroundRangeBonus = 3f,
         Strength = "최장 사거리, 고지대 사거리 보너스 큼", Weakness = "근접전, 느린 연사",
     };
 
@@ -120,10 +130,21 @@ public static class UnitCatalog
         Strength = "최고 체력·중갑, 보병에 1.3배", Weakness = "망치병, 석궁병",
     };
 
+    /// <summary>기병 정찰대: 모든 병종 중 가장 빠르고 시야가 가장 넓다.</summary>
+    public static readonly UnitStats ScoutCavalry = new()
+    {
+        Key = "scout_cav", Name = "기병 정찰대", Class = UnitClass.Cavalry, Weapon = WeaponKind.Sword,
+        Armor = ArmorType.Light, Mounted = true, Radius = CavalryRadius,
+        MaxHp = 90, MoveSpeed = 10.0f,
+        Damage = 6, DamageType = DamageType.Slash, AttackRange = 1.5f, AttackCooldown = 1.0f,
+        SightRange = 32f, IsScout = true,
+        Strength = "가장 빠름, 시야 32m, 정찰대에 1.5배", Weakness = "창병, 궁병",
+    };
+
     public static readonly IReadOnlyList<UnitStats> All = new[]
     {
-        Spearman, Swordsman, Dagger, Hammerman,
+        Spearman, Swordsman, Dagger, Hammerman, Scout,
         Archer, Longbowman, Crossbowman,
-        SwordCavalry, Lancer, HorseArcher, HeavyCavalry,
+        SwordCavalry, Lancer, HorseArcher, HeavyCavalry, ScoutCavalry,
     };
 }

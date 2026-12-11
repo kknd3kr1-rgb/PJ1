@@ -19,6 +19,13 @@ public partial class Minimap : Control
     private SelectionController _selection = null!;
     private Func<int, Color> _teamColor = null!;
     private ImageTexture _terrainTexture = null!;
+    private Image _terrainImage = null!;
+    private byte[] _basePixels = Array.Empty<byte>();
+    private byte[] _fogPixels = Array.Empty<byte>();
+    private int _fogVersion = -1;
+
+    /// <summary>전장의 안개 (없으면 모두 보임).</summary>
+    public PlayerSight? Sight { get; set; }
     private int _dot = 2;
     private ImageTexture _unitTexture = null!;
     private Image _unitImage = null!;
@@ -47,7 +54,10 @@ public partial class Minimap : Control
                 pixels[o] = (byte)(c.R * 255); pixels[o + 1] = (byte)(c.G * 255); pixels[o + 2] = (byte)(c.B * 255); pixels[o + 3] = 255;
             }
         }
-        _terrainTexture = ImageTexture.CreateFromImage(Image.CreateFromData(map.Width, map.Height, false, Image.Format.Rgba8, pixels));
+        _basePixels = pixels;
+        _fogPixels = (byte[])pixels.Clone();
+        _terrainImage = Image.CreateFromData(map.Width, map.Height, false, Image.Format.Rgba8, pixels);
+        _terrainTexture = ImageTexture.CreateFromImage(_terrainImage);
 
         _unitPixels = new byte[map.Width * map.Height * 4];
         _dot = Math.Max(2, map.Width / 128);
@@ -89,9 +99,11 @@ public partial class Minimap : Control
     private void RefreshUnits()
     {
         var map = _world.Terrain;
+        RefreshFog();
         Array.Clear(_unitPixels);
         foreach (var unit in _world.Units)
         {
+            if (Sight is not null && !Sight.IsShown(unit)) continue;   // 시야 밖 적은 점도 숨긴다
             var c = _teamColor(unit.Team);
             var (cx, cy) = map.CellOf(unit.Position);
             // 맵 크기에 비례한 점 (화면에서 약 1.5픽셀 이상)
@@ -108,6 +120,34 @@ public partial class Minimap : Control
         }
         _unitImage.SetData(map.Width, map.Height, false, Image.Format.Rgba8, _unitPixels);
         _unitTexture.Update(_unitImage);
+    }
+
+    /// <summary>미탐색 = 검정, 탐색됨 = 회색 음영, 보임 = 원래 색. 시야가 바뀌었을 때만 다시 만든다.</summary>
+    private void RefreshFog()
+    {
+        if (Sight is not { FogEnabled: true } sight || sight.Vision.Version == _fogVersion) return;
+        _fogVersion = sight.Vision.Version;
+        var states = sight.Vision.States;
+        for (int c = 0; c < states.Length; c++)
+        {
+            int o = c * 4;
+            switch ((Visibility)states[c])
+            {
+                case Visibility.Unexplored:
+                    _fogPixels[o] = _fogPixels[o + 1] = _fogPixels[o + 2] = 0;
+                    break;
+                case Visibility.Explored:
+                    byte grey = (byte)((_basePixels[o] * 0.3f + _basePixels[o + 1] * 0.59f + _basePixels[o + 2] * 0.11f) * 0.55f);
+                    _fogPixels[o] = _fogPixels[o + 1] = _fogPixels[o + 2] = grey;
+                    break;
+                default:
+                    _fogPixels[o] = _basePixels[o]; _fogPixels[o + 1] = _basePixels[o + 1]; _fogPixels[o + 2] = _basePixels[o + 2];
+                    break;
+            }
+        }
+        var map = _world.Terrain;
+        _terrainImage.SetData(map.Width, map.Height, false, Image.Format.Rgba8, _fogPixels);
+        _terrainTexture.Update(_terrainImage);
     }
 
     public override void _Draw()

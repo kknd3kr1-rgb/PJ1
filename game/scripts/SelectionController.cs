@@ -12,6 +12,7 @@ public enum PendingCommand { None, Attack, Move, Patrol }
 /// 좌클릭·드래그: 화면 안 아군 선택 (Shift 추가) / F2: 전군 선택 /
 /// 우클릭: 이동, 적 우클릭: 공격 / Ctrl+우클릭: 공격 이동 /
 /// 단축키: A 공격 · M 이동 · P 순찰 (누른 뒤 좌클릭으로 지점 지정, 우클릭·Esc 취소) / S 정지.
+/// 부대 지정 (스타크래프트 방식): Ctrl+숫자 지정 · 숫자 선택 · Shift+숫자 추가 · 같은 숫자 두 번 → 그 부대로 화면 이동.
 /// 미니맵 명령은 <see cref="CommandAtMap"/> 으로 들어온다.
 /// </summary>
 public partial class SelectionController : Node
@@ -26,6 +27,13 @@ public partial class SelectionController : Node
     private Node3D _markerParent = null!;
     private Dictionary<int, UnitView> _views = null!;
     private readonly HashSet<int> _selected = new();
+
+    private const ulong DoubleTapMs = 350;       // 같은 숫자를 이 시간 안에 두 번 누르면 화면 이동
+
+    /// <summary>부대 번호(0~9) → 유닛 번호 목록.</summary>
+    private readonly Dictionary<int, List<int>> _groups = new();
+    private int _lastGroupKey = -1;
+    private ulong _lastGroupTime;
 
     private bool _dragging;
     private Vector2 _dragStart;
@@ -51,8 +59,9 @@ public partial class SelectionController : Node
 
     public override void _Process(double delta)
     {
-        // 죽은 유닛은 선택에서 뺀다
+        // 죽은 유닛은 선택과 부대에서 뺀다
         _selected.RemoveWhere(id => _world.Find(id) is null);
+        foreach (var group in _groups.Values) group.RemoveAll(id => _world.Find(id) is null);
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -107,9 +116,66 @@ public partial class SelectionController : Node
                 _world.Stop(_selected);
                 break;
 
+            case InputEventKey { Pressed: true, Echo: false } key when GroupNumber(key.Keycode) is int number:
+                if (key.CtrlPressed) AssignGroup(number);
+                else if (key.ShiftPressed) AddToGroup(number);
+                else RecallGroup(number);
+                break;
+
             case InputEventKey { Pressed: true, Echo: false, Keycode: Key.F2 }:
                 SelectAllArmy();
                 break;
+        }
+    }
+
+    /// <summary>숫자 키 → 부대 번호 (1~9, 0). 숫자 키가 아니면 null.</summary>
+    private static int? GroupNumber(Key key) => key switch
+    {
+        >= Key.Key0 and <= Key.Key9 => (int)(key - Key.Key0),
+        >= Key.Kp0 and <= Key.Kp9 => (int)(key - Key.Kp0),
+        _ => null,
+    };
+
+    /// <summary>부대에 든 살아 있는 유닛 수.</summary>
+    public int GroupCount(int number) => _groups.TryGetValue(number, out var g) ? g.Count : 0;
+
+    /// <summary>지정된 부대 번호들 (오름차순, 1~9 다음 0).</summary>
+    public IEnumerable<int> GroupNumbers => _groups.Where(kv => kv.Value.Count > 0).Select(kv => kv.Key).OrderBy(n => n == 0 ? 10 : n);
+
+    /// <summary>Ctrl+숫자: 지금 선택을 그 부대로 지정 (원래 구성은 바뀐다). 선택이 비어 있으면 그대로 둔다.</summary>
+    public void AssignGroup(int number)
+    {
+        if (_selected.Count == 0) return;
+        _groups[number] = _selected.ToList();
+    }
+
+    /// <summary>Shift+숫자: 지금 선택을 그 부대에 더한다.</summary>
+    public void AddToGroup(int number)
+    {
+        if (_selected.Count == 0) return;
+        if (!_groups.TryGetValue(number, out var group)) _groups[number] = group = new List<int>();
+        foreach (var id in _selected) if (!group.Contains(id)) group.Add(id);
+    }
+
+    /// <summary>숫자: 그 부대를 선택. 같은 숫자를 빠르게 두 번 누르면 부대가 있는 곳으로 화면 이동.</summary>
+    public void RecallGroup(int number)
+    {
+        if (!_groups.TryGetValue(number, out var group) || group.Count == 0) return;
+        ulong now = Time.GetTicksMsec();
+        bool doubleTap = _lastGroupKey == number && now - _lastGroupTime <= DoubleTapMs;
+        _lastGroupKey = number;
+        _lastGroupTime = now;
+
+        _selected.Clear();
+        foreach (var id in group) _selected.Add(id);
+        RefreshSelectionVisuals();
+
+        if (doubleTap)
+        {
+            var units = group.Select(_world.Find).OfType<Unit>().ToList();
+            if (units.Count == 0) return;
+            var center = units.Aggregate(NVec2.Zero, (sum, u) => sum + u.Position) / units.Count;
+            _camera.CenterOn(Conv.ToGodot(center));
         }
     }
 
@@ -243,7 +309,10 @@ public partial class SelectionController : Node
             view.Selected = _selected.Contains(id);
     }
 
-    private IEnumerable<UnitView> AliveViews() => _views.Values.Where(v => !v.Unit.IsDead);
+    /// <summary>전장의 안개 (없으면 모두 보임). 보이지 않는 적은 클릭으로 고를 수 없다.</summary>
+    public PlayerSight? Sight { get; set; }
+
+    private IEnumerable<UnitView> AliveViews() => _views.Values.Where(v => !v.Unit.IsDead && (Sight is null || Sight.IsShown(v.Unit)));
 
     private IEnumerable<UnitView> PlayerViews() => AliveViews().Where(v => v.Unit.Team == PlayerTeam);
 

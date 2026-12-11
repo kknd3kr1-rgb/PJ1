@@ -44,13 +44,19 @@ public sealed record UnitStats
     public float RangedDefense { get; init; } = 1f;
 
     /// <summary>고지대에서 쏠 때 높이 1단계당 추가 사거리 (m).</summary>
-    public float HighGroundRangeBonus { get; init; } = 3f;
+    public float HighGroundRangeBonus { get; init; } = 2f;
 
     /// <summary>true 면 적의 돌격 배율을 무효화한다 (창 버팀).</summary>
     public bool BracesAgainstCharge { get; init; }
 
     /// <summary>숲에서 공격할 때 피해 배율 (매복).</summary>
     public float ForestDamageBonus { get; init; } = 1f;
+
+    /// <summary>정찰대인지. 정찰대끼리는 서로 먼저 노리고 피해가 커진다 (<see cref="CombatRules.ScoutVsScoutBonus"/>).</summary>
+    public bool IsScout { get; init; }
+
+    /// <summary>숲 이동 속도 배율을 병종이 따로 정할 때 (null 이면 지형 기본값).</summary>
+    public float? ForestSpeed { get; init; }
 
     /// <summary>대상 병종별 추가 피해 배율.</summary>
     public IReadOnlyDictionary<UnitClass, float> ClassBonus { get; init; } = new Dictionary<UnitClass, float>();

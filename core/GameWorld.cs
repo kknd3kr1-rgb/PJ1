@@ -119,6 +119,21 @@ public sealed class GameWorld
 
     public int CountAlive(int team) => _aliveByTeam.GetValueOrDefault(team);
 
+    /// <summary>시야를 다시 계산하는 간격 (틱).</summary>
+    public const int VisionIntervalTicks = 10;
+    private readonly Dictionary<int, VisionMap> _visions = new();
+
+    /// <summary>팀의 시야 격자. 처음 요청할 때 만들고 바로 한 번 계산한다.</summary>
+    public VisionMap VisionOf(int team)
+    {
+        if (!_visions.TryGetValue(team, out var vision))
+        {
+            _visions[team] = vision = new VisionMap(Terrain, team);
+            vision.Update(_units);
+        }
+        return vision;
+    }
+
     /// <summary>한 번이라도 유닛이 있었던 팀 목록.</summary>
     public IEnumerable<int> Teams => _teamCounts.Keys.OrderBy(t => t);
 
@@ -307,6 +322,11 @@ public sealed class GameWorld
         _units.RemoveAll(u => u.IsDead);
         long t7 = TickProfile.Now();
 
+        // 팀별 시야는 몇 틱에 한 번만 (사람 눈에는 충분히 자주, 수천 기에서도 싸게)
+        if (_tickNumber % VisionIntervalTicks == 1)
+            foreach (var vision in _visions.Values) vision.Update(_units);
+        long t8 = TickProfile.Now();
+
         var p = Profile;
         p.Ticks++;
         p.GridMs += TickProfile.Ms(tStart, t1) + TickProfile.Ms(t4, t5);
@@ -315,7 +335,8 @@ public sealed class GameWorld
         p.DamageMs += TickProfile.Ms(t3, t4);
         p.SeparationMs += TickProfile.Ms(t5, t6);
         p.CleanupMs += TickProfile.Ms(t6, t7);
-        double total = TickProfile.Ms(tStart, t7);
+        p.VisionMs += TickProfile.Ms(t7, t8);
+        double total = TickProfile.Ms(tStart, t8);
         p.TotalMs += total;
         p.MaxTickMs = Math.Max(p.MaxTickMs, total);
         p.AStarExpansions += Pathfinder.TotalExpansions - aStarExpansionsBefore;
@@ -753,7 +774,8 @@ public sealed class GameWorld
         float speed = unit.Stats.MoveSpeed;
         if (useGroupSpeed && unit.GroupSpeed is { } groupSpeed) speed = MathF.Min(speed, groupSpeed);
         // 기병이 밀려서 못 가는 칸(높은 산)에 들어가 있으면 빠져나올 수 있게 산 1단계 속도로 움직인다
-        float terrain = Terrain.InfoAt(unit.Position).SpeedFor(unit.Stats.Mounted);
+        var info = Terrain.InfoAt(unit.Position);
+        float terrain = info.Type == TerrainType.Forest && unit.Stats.ForestSpeed is { } forest ? forest : info.SpeedFor(unit.Stats.Mounted);
         if (terrain <= 0f) terrain = TerrainInfo.Mountain(1).SpeedFor(unit.Stats.Mounted);
         return speed * terrain * dt;
     }
@@ -782,6 +804,14 @@ public sealed class GameWorld
 
     private Unit? FindNearestEnemy(Unit unit, float range)
     {
+        // 정찰대는 시야 안에 적 정찰대가 있으면 그쪽을 먼저 노린다 (상대 정찰 차단)
+        if (unit.Stats.IsScout)
+        {
+            int? skip = unit.IgnoredTargetId;
+            var scout = _grid.FindNearest(unit.TickStartPosition, range,
+                other => other.Team != unit.Team && !other.IsDead && other.Stats.IsScout && other.Id != skip);
+            if (scout is not null) return scout;
+        }
         if (unit.IgnoredTargetId is { } ignored)
             return _grid.FindNearest(unit.TickStartPosition, range, other => other.Team != unit.Team && !other.IsDead && other.Id != ignored);
         return _grid.FindNearestEnemy(unit.TickStartPosition, range, unit.Team);

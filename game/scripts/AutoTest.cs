@@ -29,6 +29,9 @@ public partial class AutoTest : Node
     private float _nextReport;
     private int _step;
     private bool _hotkeyStopPending;
+    private int _subStep;
+    private int _groupSize;
+    private NVec2 _minimapPoint;
     private bool _failed;
     private NVec2 _moveTarget;
     private List<int> _movedIds = new();
@@ -40,6 +43,7 @@ public partial class AutoTest : Node
     private double _battleGameStart;
     private float _nextReorder;
     private float _battleRealStart;
+    private double _battleDroppedStart;
     private int _minimapCommandsBefore;
     private bool _minimapChecked;
 
@@ -68,6 +72,23 @@ public partial class AutoTest : Node
             {
                 foreach (int t in Enumerable.Range(0, _main.TeamCount)) _startCounts[t] = World.CountAlive(t);
                 Log($"시작: 시드 {_main.Seed}, 팀 {_main.TeamCount}, 팀당 {_main.UnitsPerTeam}기, 전체 {World.Units.Count}기");
+
+                // 시야: 시작 시 자기 진영은 보이고 적 진영은 미탐색 (화면 공개 여부와 별개로 Core 시야 격자는 계산됨)
+                var vision = _main.Sight.Vision;
+                var enemyStart = _main.StartOf(1);
+                Log($"시야: 안개 {(_main.Sight.FogEnabled ? "켜짐" : "꺼짐")}, 자기 진영 {vision.At(_main.StartOf(Main.PlayerTeam))}, 적 진영 {vision.At(enemyStart)}");
+                Check(vision.At(_main.StartOf(Main.PlayerTeam)) == Visibility.Visible, "자기 진영은 시작부터 보여야 함");
+                Check(vision.At(enemyStart) == Visibility.Unexplored, "적 진영은 시작 시 미탐색이어야 함");
+                if (_main.Sight.FogEnabled)
+                {
+                    var enemy = World.Units.First(u => u.Team == 1);
+                    int shownEnemies = World.Units.Count(u => u.Team != Main.PlayerTeam && _main.Sight.IsShown(u));
+                    Log($"안개: 화면에 보이는 적 {shownEnemies}기 / 적 전체 {World.Units.Count(u => u.Team != Main.PlayerTeam)}기");
+                    Check(!_main.Sight.IsShown(enemy), "안개가 켜지면 시야 밖 적은 화면에 보이지 않아야 함");
+                }
+
+                // 지형 생성: 산 단계는 가장자리 1단계부터 이어지고, 절벽은 드물고, 강·협곡이 있다
+                CheckTerrain();
 
                 // 화면 가운데 영역을 드래그. 미니맵(입력을 가로채는 Control)과 겹치지 않게 오른쪽으로 비킨다.
                 var size = GetViewport().GetVisibleRect().Size;
@@ -137,6 +158,14 @@ public partial class AutoTest : Node
             case 3 when _time - _stepStart > 0.2f:
             {
                 Check(Selection.Pending == PendingCommand.Patrol, "P 를 누르면 순찰 지점 지정 대기여야 함");
+
+                // 하단 병종 카드: 선택한 유닛의 병종마다 한 장
+                var selectedTypes = Selection.Selected.Select(World.Find).OfType<Unit>().Select(u => u.Stats.Name).Distinct().OrderBy(n => n).ToList();
+                var cardNames = _main.UnitCards.CardNames.OrderBy(n => n).ToList();
+                Log($"병종 카드: {cardNames.Count}장 ({string.Join(", ", cardNames)}), 선택 병종 {selectedTypes.Count}종");
+                Check(selectedTypes.Count > 0 && cardNames.SequenceEqual(selectedTypes), "선택한 병종마다 하단 카드가 한 장씩 있어야 함");
+                var cardsRect = _main.UnitCards.GetGlobalRect();
+                Check(!cardsRect.Intersects(_main.Minimap.GetGlobalRect()), "병종 카드가 미니맵과 겹치면 안 됨");
                 var start = _main.StartOf(Main.PlayerTeam);
                 var patrolPoint = start + NVec2.Normalize(-start) * 20f;
                 var screen = Camera.Camera.UnprojectPosition(Conv.ToGodot(patrolPoint));
@@ -161,15 +190,10 @@ public partial class AutoTest : Node
             }
             case 5 when _time - _stepStart > 0.2f:
             {
-                if (_hotkeyStopPending)
+                // 단축키 S → 부대 지정 → 미니맵 좌클릭 확인을 단계별로 (매 단계 사이에 한 프레임 이상 둔다)
+                if (_subStep < 5)
                 {
-                    // S 처리 확인 후 F2 전군 선택
-                    var movers = _movedIds.Select(World.Find).OfType<Unit>().ToList();
-                    int patrolling = movers.Count(u => u.IsPatrolling);
-                    Log($"단축키 S 정지: 순찰 중 {patrolling}명");
-                    Check(patrolling == 0, "S 를 누르면 순찰이 끝나야 함");
-                    _hotkeyStopPending = false;
-                    Input.ParseInputEvent(new InputEventKey { Keycode = Key.F2, Pressed = true });
+                    RunHotkeySubStep();
                     _stepStart = _time;
                     break;
                 }
@@ -196,6 +220,7 @@ public partial class AutoTest : Node
                 _nextReorder = ReorderInterval;
                 _battleGameStart = _main.GameTime;
                 _battleRealStart = _time;
+                _battleDroppedStart = _main.DroppedRealTime;
                 World.Profile.Reset();
                 Next();
                 break;
@@ -238,7 +263,7 @@ public partial class AutoTest : Node
                 if (elapsed >= _nextReport)
                 {
                     _nextReport += ReportInterval;
-                    Log($"게임 {elapsed:F0}초 (실제 {realElapsed:F0}초): {Counts()} | 프레임당 Tick 평균 {_battleTickMs / Math.Max(1, _battleTicks):F2}ms 최대 {_battleMaxTickMs:F2}ms, 그리기 {_main.RenderMs:F1}ms, FPS {Engine.GetFramesPerSecond()}");
+                    Log($"게임 {elapsed:F0}초 (실제 {realElapsed:F0}초): {Counts()} | 프레임당 Tick 평균 {_battleTickMs / Math.Max(1, _battleTicks):F2}ms 최대 {_battleMaxTickMs:F2}ms, 그리기 {_main.RenderMs:F1}ms ({_main.RenderBreakdown}), FPS {Engine.GetFramesPerSecond()}");
                     Log($"  대기(대상 없음·정지): {Idle()}");
                     Log($"  단계별: {World.Profile.Report()}");
                     World.Profile.Reset();
@@ -253,6 +278,16 @@ public partial class AutoTest : Node
                 Log($"전투 결과 (게임 {_main.GameTime - _battleGameStart:F1}초, 실제 {_time - _battleRealStart:F1}초): {Counts()}");
                 foreach (int t in Enumerable.Range(0, _main.TeamCount))
                     Log($"생존 팀{t}: {Survivors(t)}");
+
+                // 게임 속도: 느린 프레임에서 따라잡기 상한 때문에 버린 실제 시간을 빼면 게임 시간은 정확히 실제 시간의 GameSpeed 배여야 한다.
+                // 버린 시간 비율은 성능 지표로 따로 남긴다 (CPU 경합·흐름장 생성 순간에 늘어남).
+                double real = _time - _battleRealStart;
+                double dropped = _main.DroppedRealTime - _battleDroppedStart;
+                double game = _main.GameTime - _battleGameStart;
+                double rawRatio = game / Math.Max(1e-3, real);
+                double speedRatio = game / Math.Max(1e-3, real - dropped);
+                Log($"게임 속도: 게임/실제 시간 = {rawRatio:F2}, 느린 프레임에서 버린 {dropped:F1}초({dropped / Math.Max(1e-3, real) * 100:F0}%)를 빼면 {speedRatio:F3} (설정 ×{Main.GameSpeed})");
+                Check(Math.Abs(speedRatio - Main.GameSpeed) < 0.02, "게임 시간이 설정한 게임 속도로 흘러야 함");
 
                 int teamsLeft = Enumerable.Range(0, _main.TeamCount).Count(t => World.CountAlive(t) > 0);
                 Check(teamsLeft <= 1, $"게임 시간 {BattleTimeLimit}초 안에 한 팀만 남거나 모두 전멸해야 함");
@@ -280,6 +315,71 @@ public partial class AutoTest : Node
                 GD.Print(_failed ? "[autotest] 실패" : "[autotest] 통과");
                 GetTree().Quit(_failed ? 1 : 0);
                 _step++;
+                break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 5단계 안의 작은 단계: S 정지 확인 → Ctrl+1 부대 지정 → F2 → 1 두 번(부대 선택·화면 이동) →
+    /// 미니맵 좌클릭(화면 이동, 뒤의 맵으로 클릭이 새지 않는지) → F2.
+    /// </summary>
+    private void RunHotkeySubStep()
+    {
+        switch (_subStep++)
+        {
+            case 0:
+            {
+                var movers = _movedIds.Select(World.Find).OfType<Unit>().ToList();
+                int patrolling = movers.Count(u => u.IsPatrolling);
+                Log($"단축키 S 정지: 순찰 중 {patrolling}명");
+                Check(patrolling == 0, "S 를 누르면 순찰이 끝나야 함");
+                _hotkeyStopPending = false;
+                _groupSize = Selection.SelectedCount;
+                Input.ParseInputEvent(new InputEventKey { Keycode = Key.Key1, Pressed = true, CtrlPressed = true });
+                break;
+            }
+            case 1:
+                Log($"Ctrl+1 부대 지정: 1번 부대 {Selection.GroupCount(1)}명 (선택 {_groupSize}명)");
+                Check(_groupSize > 0 && Selection.GroupCount(1) == _groupSize, "Ctrl+1 로 선택한 유닛이 1번 부대가 되어야 함");
+                Input.ParseInputEvent(new InputEventKey { Keycode = Key.F2, Pressed = true });
+                break;
+            case 2:
+            {
+                Check(Selection.SelectedCount == World.CountAlive(Main.PlayerTeam), "F2 로 전군이 선택되어야 함");
+                // 부대에서 먼 곳으로 화면을 옮겨 둔 뒤 1 을 두 번 → 부대 선택 + 부대로 화면 이동
+                Camera.CenterOn(Vector3.Zero);
+                Input.ParseInputEvent(new InputEventKey { Keycode = Key.Key1, Pressed = true });
+                Input.ParseInputEvent(new InputEventKey { Keycode = Key.Key1, Pressed = false });
+                Input.ParseInputEvent(new InputEventKey { Keycode = Key.Key1, Pressed = true });
+                break;
+            }
+            case 3:
+            {
+                var group = Selection.Selected.Select(World.Find).OfType<Unit>().ToList();
+                var center = group.Count == 0 ? NVec2.Zero : group.Aggregate(NVec2.Zero, (sum, u) => sum + u.Position) / group.Count;
+                float camDist = NVec2.Distance(new NVec2(Camera.Position.X, Camera.Position.Z), center);
+                Log($"1 두 번: 선택 {Selection.SelectedCount}명, 화면 중심과 부대 중심 거리 {camDist:F1}m");
+                Check(Selection.SelectedCount == _groupSize, "1 을 누르면 1번 부대가 선택되어야 함");
+                Check(camDist < 3f, "1 을 두 번 누르면 화면이 1번 부대로 이동해야 함");
+
+                // 미니맵 좌클릭 (명령 대기 없음) → 그 지점으로 화면 이동, 선택은 그대로
+                var start = _main.StartOf(Main.PlayerTeam);
+                _minimapPoint = start + NVec2.Normalize(-start) * 80f;
+                var screen = _main.Minimap.MapToScreen(_minimapPoint);
+                SendMouse(MouseButton.Left, true, screen);
+                SendMouse(MouseButton.Left, false, screen);
+                break;
+            }
+            case 4:
+            {
+                // 미니맵 한 칸(약 4.7m)만큼의 오차는 허용
+                float cell = World.Terrain.HalfWidth * 2 / _main.Minimap.Size.X;
+                float camDist = NVec2.Distance(new NVec2(Camera.Position.X, Camera.Position.Z), _minimapPoint);
+                Log($"미니맵 좌클릭: 화면 중심과 클릭 지점 거리 {camDist:F1}m (허용 {cell * 1.5f:F1}m), 선택 {Selection.SelectedCount}명");
+                Check(camDist <= cell * 1.5f, "미니맵을 좌클릭하면 그 위치로 화면이 이동해야 함");
+                Check(Selection.SelectedCount == _groupSize, "미니맵 좌클릭이 뒤의 맵으로 새어 선택이 바뀌면 안 됨");
+                Input.ParseInputEvent(new InputEventKey { Keycode = Key.F2, Pressed = true });
                 break;
             }
         }
@@ -328,6 +428,37 @@ public partial class AutoTest : Node
         var groups = World.Units.Where(u => u.Team == team).GroupBy(u => u.Stats.Name).Select(g => $"{g.Key} {g.Count()}");
         string text = string.Join(", ", groups);
         return text.Length > 0 ? text : "없음";
+    }
+
+    private void CheckTerrain()
+    {
+        var map = World.Terrain;
+        var counts = new int[System.Enum.GetValues<TerrainType>().Length];
+        var levels = new int[TerrainMap.MaxMountainLevel + 1];
+        int steepNeighbors = 0;
+        for (int y = 0; y < map.Height; y++)
+            for (int x = 0; x < map.Width; x++)
+            {
+                counts[(int)map[x, y]]++;
+                int level = map.MountainLevelAt(x, y);
+                levels[level]++;
+                if (level < 2) continue;
+                // 2단계 이상 산 옆에 (협곡·절벽이 아닌) 두 단계 이상 낮은 칸이 있으면 단계가 끊긴 것
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        if (!map.InBounds(x + dx, y + dy) || map[x + dx, y + dy] is TerrainType.Canyon or TerrainType.Cliff) continue;
+                        if (level - map.MountainLevelAt(x + dx, y + dy) > 1) steepNeighbors++;
+                    }
+            }
+        float total = map.Width * map.Height;
+        string Pct(TerrainType t) => $"{counts[(int)t] * 100f / total:F1}%";
+        Log($"지형: 산 {Pct(TerrainType.Mountain)} (단계별 {string.Join("/", levels.Skip(1))}), 숲 {Pct(TerrainType.Forest)}, "
+            + $"절벽 {Pct(TerrainType.Cliff)}, 강(계곡) {Pct(TerrainType.Valley)}, 협곡 {Pct(TerrainType.Canyon)}, 단계 끊김 {steepNeighbors}칸");
+        Check(levels[1] > 0 && levels[2] > 0 && levels[3] > 0, "산이 1~3단계 이상으로 나뉘어야 함");
+        Check(steepNeighbors == 0, "산 높이는 이웃 칸끼리 한 단계씩만 달라져야 함");
+        Check(counts[(int)TerrainType.Cliff] <= total * 0.005f, "절벽은 전체의 0.5% 이하로 드물어야 함");
+        Check(counts[(int)TerrainType.Valley] + counts[(int)TerrainType.Canyon] > 0, "강이나 협곡이 하나는 있어야 함");
     }
 
     private void Check(bool condition, string message)

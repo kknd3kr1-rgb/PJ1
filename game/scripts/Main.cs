@@ -22,7 +22,10 @@ public partial class Main : Node3D
     private const int AutoTestSeed = 12345;
     private const int DefaultUnits = 2000;
     private const int AutoTestDefaultUnits = 100;
-    private const float TickStep = 1f / 60f;       // 규칙 진행 고정 간격 (결정성·재현성)
+    private const float TickStep = 1f / 60f;       // 규칙 진행 고정 간격 (실제 시간, 결정성·재현성)
+
+    /// <summary>게임 속도 배율. 틱 수는 그대로 두고 틱마다 게임 시간을 이만큼 더 진행한다 (계산량은 같음).</summary>
+    public const float GameSpeed = 1.2f;
     private const int MaxTicksPerFrame = 4;        // 느린 프레임에서 따라잡는 최대 틱 수
 
     private static readonly Color[] TeamColors =
@@ -49,6 +52,9 @@ public partial class Main : Node3D
     public RtsCamera Camera { get; private set; } = null!;
     public SelectionController Selection { get; private set; } = null!;
     public Minimap Minimap { get; private set; } = null!;
+    public UnitCardBar UnitCards { get; private set; } = null!;
+    public PlayerSight Sight { get; private set; } = null!;
+    private int _fogVersion = -1;
     public IReadOnlyDictionary<int, UnitView> Views => _views;
     public int Seed { get; private set; }
     public int TeamCount { get; private set; }
@@ -64,8 +70,14 @@ public partial class Main : Node3D
     /// <summary>게임 안에서 흐른 시간 (초, 고정 스텝 누적). 느린 프레임에서는 실제 시간보다 느리게 흐른다.</summary>
     public double GameTime { get; private set; }
 
+    /// <summary>느린 프레임에서 따라잡기 상한(<see cref="MaxTicksPerFrame"/>)을 넘어 버린 실제 시간 (초). 그만큼 게임이 느려진다.</summary>
+    public double DroppedRealTime { get; private set; }
+
     /// <summary>유닛 그리기 시간 (ms, 마지막 프레임).</summary>
     public double RenderMs => _renderer.LastMs;
+
+    /// <summary>그리기 내역 (자세 ms, 올리기 ms, 화면 유닛 수, 부품 수).</summary>
+    public string RenderBreakdown => $"자세 {_renderer.PoseMs:F1} + 올리기 {_renderer.UploadMs:F1}ms, 화면 유닛 {_renderer.VisibleUnits}, 부품 {_renderer.PartCount}";
 
     public static Color TeamColor(int team) => TeamColors[team % TeamColors.Length];
 
@@ -87,8 +99,7 @@ public partial class Main : Node3D
             Width = MapCells,
             Height = MapCells,
             Seed = Seed,
-            MinRidges = 4,
-            MaxRidges = 8,    // 능선이 많으면 우회가 길어져 교전이 늦다
+            MountainStepCells = 3,   // 넓은 맵: 산 한 단계 폭 6m
             FlatZones = Enumerable.Range(0, TeamCount).Select(t => (StartOf(t), flatRadius)).ToArray(),
         });
         double mapMs = startWatch.Elapsed.TotalMilliseconds;
@@ -132,6 +143,18 @@ public partial class Main : Node3D
         ui.AddChild(Minimap);
         Minimap.Init(World, Camera, Selection, TeamColor);
 
+        UnitCards = new UnitCardBar { Name = "UnitCards" };
+        ui.AddChild(UnitCards);
+        UnitCards.Init(World, Selection, Minimap, TeamColor);
+
+        // 전장의 안개: 실제 게임은 맵 전체 미탐색에서 시작, 시뮬레이터(자동 테스트·--reveal)는 모두 공개.
+        // 자동 테스트에서도 --fog 를 주면 안개를 켠다.
+        bool reveal = HasArg("--reveal") || (AutoTest.Requested && !HasArg("--fog"));
+        Sight = new PlayerSight(World.VisionOf(PlayerTeam), PlayerTeam, fogEnabled: !reveal);
+        _renderer.Sight = projectiles.Sight = hpBars.Sight = Selection.Sight = Minimap.Sight = Sight;
+        if (Sight.FogEnabled) UpdateFog();
+        GD.Print($"전장의 안개: {(Sight.FogEnabled ? "켜짐 (실제 게임)" : "꺼짐 (시뮬레이터)")}");
+
         BuildLabels(ui);
 
         if (AutoTest.Requested)
@@ -149,6 +172,8 @@ public partial class Main : Node3D
     private void FitWindowToScreen()
     {
         if (DisplayServer.GetName() == "headless") return;
+        // 프레임 저장(--write-movie) 중에는 창 크기를 바꾸지 않는다 (저장 해상도와 화면 배치가 어긋남)
+        if (OS.GetCmdlineArgs().Any(a => a.StartsWith("--write-movie"))) return;
         var window = GetWindow();
         if (window.Mode != Window.ModeEnum.Windowed) return;
         var usable = DisplayServer.ScreenGetUsableRect(window.CurrentScreen);
@@ -184,6 +209,16 @@ public partial class Main : Node3D
         return IntArg("--seed=") ?? (AutoTest.Requested ? AutoTestSeed : (int)(GD.Randi() & 0x7fffffff));
     }
 
+    private static bool HasArg(string flag) => OS.GetCmdlineUserArgs().Contains(flag);
+
+    /// <summary>플레이어 시야가 바뀌었으면 지형 안개 텍스처를 갱신한다.</summary>
+    private void UpdateFog()
+    {
+        if (!Sight.FogEnabled || Sight.Vision.Version == _fogVersion) return;
+        _fogVersion = Sight.Vision.Version;
+        _terrainView.UpdateFog(Sight.Vision.States);
+    }
+
     private static int? IntArg(string prefix)
     {
         foreach (var arg in OS.GetCmdlineUserArgs())
@@ -204,14 +239,16 @@ public partial class Main : Node3D
 
     public override void _Process(double delta)
     {
-        // 프레임 시간과 상관없이 1/60초 단위로 규칙을 진행한다 (같은 입력이면 같은 결과)
-        _tickAccumulator = Mathf.Min(_tickAccumulator + (float)delta, TickStep * MaxTicksPerFrame);
+        // 프레임 시간과 상관없이 실제 1/60초마다 한 틱, 틱마다 게임 시간 1/60 × 게임 속도만큼 진행 (같은 입력이면 같은 결과)
+        float pending = _tickAccumulator + (float)delta;
+        _tickAccumulator = Mathf.Min(pending, TickStep * MaxTicksPerFrame);
+        DroppedRealTime += pending - _tickAccumulator;
         _tickWatch.Restart();
         while (_tickAccumulator >= TickStep)
         {
-            World.Tick(TickStep);
+            World.Tick(TickStep * GameSpeed);
             _tickAccumulator -= TickStep;
-            GameTime += TickStep;
+            GameTime += TickStep * GameSpeed;
         }
         _tickWatch.Stop();
         LastTickMs = _tickWatch.Elapsed.TotalMilliseconds;
@@ -223,6 +260,7 @@ public partial class Main : Node3D
         foreach (var id in _views.Where(kv => kv.Value.Unit.IsDead).Select(kv => kv.Key).ToList())
             _views.Remove(id);
 
+        UpdateFog();
         UpdateHud();
     }
 
@@ -272,10 +310,11 @@ public partial class Main : Node3D
             _ => "",
         };
         _hud.Text = "좌클릭/드래그: 선택 (Shift 추가)   F2: 전군 선택   우클릭: 이동 · 적 우클릭: 공격   Ctrl+우클릭: 공격 이동\n"
-                  + "A: 공격   M: 이동   P: 순찰   S: 정지" + pending + "\n"
-                  + $"방향키·화면 가장자리: 카메라   Q/E: 회전   미니맵: 좌클릭 이동 · 우클릭 명령   F5: 새 맵 (시드 {Seed})\n"
+                  + "A: 공격   M: 이동   P: 순찰   S: 정지   Ctrl+숫자: 부대 지정 · 숫자: 부대 선택(두 번: 화면 이동) · Shift+숫자: 부대에 추가" + pending + "\n"
+                  + $"방향키·화면 가장자리: 카메라   Q/E: 회전   미니맵: 좌클릭 이동 · 우클릭 명령   F5: 새 맵 (시드 {Seed})   게임 속도 ×{GameSpeed:0.0#}   {(Sight.FogEnabled ? "전장의 안개" : "시뮬레이터: 맵 전체 공개")}\n"
                   + $"{armies}   |   Tick {LastTickMs:F1}ms  FPS {Engine.GetFramesPerSecond()}  화면 유닛 {_renderer.VisibleUnits}\n"
                   + $"선택({Selection.SelectedCount}): {string.Join(", ", selected.Take(11))}\n"
+                  + (Selection.GroupNumbers.Any() ? "부대: " + string.Join("  ", Selection.GroupNumbers.Select(n => $"{n}번({Selection.GroupCount(n)})")) + "\n" : "")
                   + terrainText;
 
         _result.Text = EvaluateResult();
