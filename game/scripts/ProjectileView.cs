@@ -3,50 +3,55 @@ using PJ1.Core;
 
 namespace PJ1.Game;
 
-/// <summary>Core 의 투사체 목록을 가는 막대(화살)로 그린다. 포물선으로 날아가는 모습.</summary>
-public partial class ProjectileView : Node3D
+/// <summary>Core 의 투사체를 가는 막대(화살)로 MultiMesh 에 한꺼번에 그린다. 포물선 비행, 화면 안만.</summary>
+public partial class ProjectileView : MultiMeshInstance3D
 {
-    private const float LaunchHeight = 1.5f;
-    private const float HitHeight = 1.1f;
+    private const float LaunchHeight = 1.5f * UnitView.VisualScale;
+    private const float HitHeight = 1.1f * UnitView.VisualScale;
     private const float ArcRatio = 0.12f;   // 비행 거리 대비 최고 높이
+    private const int Stride = 12;
 
-    private static readonly BoxMesh ArrowMesh = new() { Size = new Vector3(0.03f, 0.03f, 0.7f) };
-    private static readonly StandardMaterial3D ArrowMaterial = new()
-    {
-        AlbedoColor = new Color(0.12f, 0.1f, 0.08f),
-        ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-    };
-
-    private readonly List<MeshInstance3D> _pool = new();
     private GameWorld _world = null!;
     private TerrainView _terrain = null!;
+    private RtsCamera _camera = null!;
+    private float[] _buffer = Array.Empty<float>();
 
-    public void Init(GameWorld world, TerrainView terrain)
+    public void Init(GameWorld world, TerrainView terrain, RtsCamera camera)
     {
         _world = world;
         _terrain = terrain;
+        _camera = camera;
+        Multimesh = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            Mesh = new BoxMesh { Size = new Vector3(0.02f, 0.02f, 0.4f) },
+        };
+        MaterialOverride = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.12f, 0.1f, 0.08f),
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+        };
+        CastShadow = ShadowCastingSetting.Off;
+        CustomAabb = new Aabb(new Vector3(-2000, -100, -2000), new Vector3(4000, 200, 4000));
     }
 
     public override void _Process(double delta)
     {
+        var visible = _camera.VisibleGroundRect(4f);
         var projectiles = _world.Projectiles;
-        while (_pool.Count < projectiles.Count)
+
+        if (projectiles.Count > Multimesh.InstanceCount)
         {
-            var arrow = new MeshInstance3D { Mesh = ArrowMesh, MaterialOverride = ArrowMaterial };
-            AddChild(arrow);
-            _pool.Add(arrow);
+            int capacity = Math.Max(projectiles.Count, Math.Max(256, Multimesh.InstanceCount * 2));
+            Multimesh.InstanceCount = capacity;
+            _buffer = new float[capacity * Stride];
         }
 
-        for (int i = 0; i < _pool.Count; i++)
+        int count = 0;
+        foreach (var p in projectiles)
         {
-            var arrow = _pool[i];
-            if (i >= projectiles.Count)
-            {
-                arrow.Visible = false;
-                continue;
-            }
+            if (!visible.HasPoint(new Vector2(p.Position.X, p.Position.Y))) continue;
 
-            var p = projectiles[i];
             float t = p.Progress;
             float startY = _terrain.HeightAt(p.Start) + LaunchHeight;
             float endY = _terrain.HeightAt(p.TargetPosition) + HitHeight;
@@ -54,15 +59,22 @@ public partial class ProjectileView : Node3D
             float arc = total * ArcRatio;
 
             float y = Mathf.Lerp(startY, endY, t) + 4f * arc * t * (1f - t);
-            // 진행 방향 기울기: 직선 성분 + 포물선 미분
             float slope = total > 1e-3f ? (endY - startY) / total + 4f * arc * (1f - 2f * t) / total : 0f;
             var flat = Conv.ToGodot(p.TargetPosition - p.Start).Normalized();
             var dir = (flat + Vector3.Up * slope).Normalized();
+            var basis = dir.LengthSquared() > 1e-6f && Mathf.Abs(dir.Dot(Vector3.Up)) < 0.999f
+                ? Basis.LookingAt(dir, Vector3.Up)
+                : Basis.Identity;
+            var origin = Conv.ToGodot(p.Position, y);
 
-            arrow.Visible = true;
-            arrow.Position = Conv.ToGodot(p.Position, y);
-            if (dir.LengthSquared() > 1e-6f && Mathf.Abs(dir.Dot(Vector3.Up)) < 0.999f)
-                arrow.Basis = Basis.LookingAt(dir, Vector3.Up);
+            int o = count * Stride;
+            _buffer[o + 0] = basis.X.X; _buffer[o + 1] = basis.Y.X; _buffer[o + 2] = basis.Z.X; _buffer[o + 3] = origin.X;
+            _buffer[o + 4] = basis.X.Y; _buffer[o + 5] = basis.Y.Y; _buffer[o + 6] = basis.Z.Y; _buffer[o + 7] = origin.Y;
+            _buffer[o + 8] = basis.X.Z; _buffer[o + 9] = basis.Y.Z; _buffer[o + 10] = basis.Z.Z; _buffer[o + 11] = origin.Z;
+            count++;
         }
+
+        if (Multimesh.InstanceCount > 0) Multimesh.Buffer = _buffer;
+        Multimesh.VisibleInstanceCount = count;
     }
 }

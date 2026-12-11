@@ -143,4 +143,77 @@ public class OrderTests
 
         Assert.Null(unit.AttackTargetId);
     }
+
+    [Fact]
+    public void 막힌_슬롯은_근처에서_진척이_없으면_도착으로_처리한다()
+    {
+        // 폭 1칸 막다른 통로. 끝 칸에 아군이 서 있어 비킬 곳이 없다.
+        var map = new TerrainMap(20, 20, 2f, TerrainType.Cliff);
+        map.Fill(2, 10, 15, 10, TerrainType.Field);
+        var world = new GameWorld(map);
+        var end = map.CenterOf(15, 10);
+        world.Spawn(UnitCatalog.Swordsman, 0, end);
+        var mover = world.Spawn(UnitCatalog.Swordsman, 0, map.CenterOf(3, 10));
+        world.IssueMove(new[] { mover.Id }, end);
+
+        Run(world, 20f);
+
+        Assert.False(mover.IsMoving, "막힌 슬롯 앞에서 멈춰야 함");
+        Assert.Null(mover.MoveTarget);
+        Assert.True(Vector2.Distance(mover.Position, end) < 3f, $"슬롯 근처까지는 가야 함: {mover.Position}");
+    }
+
+    [Fact]
+    public void 닿을_수_없는_적은_포기하고_다른_적을_공격한다()
+    {
+        // 적 A 는 절벽에 완전히 둘러싸인 칸에 있다. 적 B 는 들판에 있다.
+        var map = new TerrainMap(40, 40, 2f);
+        map.Fill(24, 18, 28, 22, TerrainType.Cliff);
+        map[26, 20] = TerrainType.Field;
+        var world = new GameWorld(map);
+        var rider = world.Spawn(UnitCatalog.SwordCavalry, 0, map.CenterOf(18, 20));
+        var trapped = world.Spawn(UnitCatalog.Archer, 1, map.CenterOf(26, 20));
+        var reachable = world.Spawn(UnitCatalog.Archer, 1, map.CenterOf(18, 27));
+
+        world.IssueAttack(new[] { rider.Id }, trapped.Id);
+        Run(world, 6f, () => rider.AttackTargetId == reachable.Id || reachable.IsDead);
+
+        Assert.True(rider.AttackTargetId == reachable.Id || reachable.IsDead, "닿을 수 없는 적을 포기하고 닿는 적을 노려야 함");
+        Assert.False(trapped.IsDead);
+    }
+
+    [Fact]
+    public void 순찰은_두_지점을_오가고_정지하면_끝난다()
+    {
+        var world = new GameWorld(new TerrainMap(60, 60, 2f));
+        var a = world.Spawn(UnitCatalog.Swordsman, 0, new Vector2(-20, 0));
+        var b = world.Spawn(UnitCatalog.Swordsman, 0, new Vector2(-20, 2));
+        world.IssuePatrol(new[] { a.Id, b.Id }, new Vector2(20, 0));
+        Assert.True(a.IsPatrolling);
+
+        // 목표 쪽 끝까지 갔다가
+        float maxX = float.MinValue;
+        for (int i = 0; i < 20 * 60; i++) { world.Tick(1f / 60f); maxX = MathF.Max(maxX, a.Position.X); }
+        Assert.True(maxX > 15f, $"목표 쪽 끝에 닿아야 함 (최대 x {maxX:F1})");
+
+        // 다시 출발점 쪽으로 돌아온다
+        float minXAfter = float.MaxValue;
+        for (int i = 0; i < 20 * 60; i++) { world.Tick(1f / 60f); minXAfter = MathF.Min(minXAfter, a.Position.X); }
+        Assert.True(minXAfter < -15f, $"출발점 쪽으로 돌아와야 함 (최소 x {minXAfter:F1})");
+        Assert.True(a.IsPatrolling);
+
+        world.Stop(new[] { a.Id, b.Id });
+        Assert.False(a.IsPatrolling);
+    }
+
+    [Fact]
+    public void 순찰_중_적을_만나면_싸운다()
+    {
+        var world = new GameWorld(new TerrainMap(60, 60, 2f));
+        var guard = world.Spawn(UnitCatalog.Swordsman, 0, new Vector2(-20, 0));
+        var enemy = world.Spawn(UnitCatalog.Dagger, 1, new Vector2(10, 0));
+        world.IssuePatrol(new[] { guard.Id }, new Vector2(20, 0));
+        for (int i = 0; i < 30 * 60 && !enemy.IsDead; i++) world.Tick(1f / 60f);
+        Assert.True(enemy.Hp < UnitCatalog.Dagger.MaxHp, "순찰 경로의 적과 싸워야 함");
+    }
 }

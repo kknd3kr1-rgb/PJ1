@@ -1,0 +1,315 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="990" height="618" viewBox="0 0 990 618" font-family="Malgun Gothic, 'Apple SD Gothic Neo', sans-serif">
+<rect width="990" height="618" fill="#ffffff"/>
+<text x="24" y="32" font-size="20" font-weight="700" fill="#191919">병종별 피해 배율 (공격 1회, 기본 공격력 대비)</text>
+<text x="24" y="54" font-size="13" fill="#666666">행 = 공격하는 병종 (괄호: 기본 공격력) · 열 = 맞는 병종 · 들판, 높이 차·돌격·숲 매복 없음</text>
+<rect x="24" y="70" width="128" height="64" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="144" y="92" font-size="12" text-anchor="end" fill="#666666">맞는 병종 →</text>
+<text x="32" y="124" font-size="12" fill="#666666">공격 병종 ↓</text>
+<rect x="152" y="70" width="74" height="64" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="189.0" y="107.0" font-size="13" font-weight="700" text-anchor="middle" fill="#191919">창병</text>
+<rect x="226" y="70" width="74" height="64" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="263.0" y="107.0" font-size="13" font-weight="700" text-anchor="middle" fill="#191919">검병</text>
+<rect x="300" y="70" width="74" height="64" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="337.0" y="107.0" font-size="13" font-weight="700" text-anchor="middle" fill="#191919">단검병</text>
+<rect x="374" y="70" width="74" height="64" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="411.0" y="107.0" font-size="13" font-weight="700" text-anchor="middle" fill="#191919">망치병</text>
+<rect x="448" y="70" width="74" height="64" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="485.0" y="107.0" font-size="13" font-weight="700" text-anchor="middle" fill="#191919">궁병</text>
+<rect x="522" y="70" width="74" height="64" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="559.0" y="107.0" font-size="13" font-weight="700" text-anchor="middle" fill="#191919">장궁병</text>
+<rect x="596" y="70" width="74" height="64" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="633.0" y="107.0" font-size="13" font-weight="700" text-anchor="middle" fill="#191919">석궁병</text>
+<rect x="670" y="70" width="74" height="64" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="707.0" y="107.0" font-size="13" font-weight="700" text-anchor="middle" fill="#191919">기병(검)</text>
+<rect x="744" y="70" width="74" height="64" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="781.0" y="107.0" font-size="13" font-weight="700" text-anchor="middle" fill="#191919">창기병</text>
+<rect x="818" y="70" width="74" height="64" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="855.0" y="107.0" font-size="13" font-weight="700" text-anchor="middle" fill="#191919">기마궁수</text>
+<rect x="892" y="70" width="74" height="64" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="929.0" y="107.0" font-size="13" font-weight="700" text-anchor="middle" fill="#191919">중갑기병</text>
+<rect x="24" y="134" width="128" height="34" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="34" y="156.0" font-size="13" font-weight="700" fill="#191919">창병 <tspan font-weight="400" fill="#666666">(11)</tspan></text>
+<rect x="152" y="134" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="189.0" y="156.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="226" y="134" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="263.0" y="156.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="300" y="134" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="337.0" y="156.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="374" y="134" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="411.0" y="156.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="448" y="134" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="485.0" y="156.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="522" y="134" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="559.0" y="156.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="596" y="134" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="633.0" y="156.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="670" y="134" width="74" height="34" fill="#5497e3" stroke="#ffffff" stroke-width="2"/>
+<text x="707.0" y="156.0" font-size="14" font-weight="700" text-anchor="middle" fill="#ffffff">270%</text>
+<rect x="744" y="134" width="74" height="34" fill="#5497e3" stroke="#ffffff" stroke-width="2"/>
+<text x="781.0" y="156.0" font-size="14" font-weight="700" text-anchor="middle" fill="#ffffff">270%</text>
+<rect x="818" y="134" width="74" height="34" fill="#438ee2" stroke="#ffffff" stroke-width="2"/>
+<text x="855.0" y="156.0" font-size="14" font-weight="700" text-anchor="middle" fill="#ffffff">300%</text>
+<rect x="892" y="134" width="74" height="34" fill="#7baee6" stroke="#ffffff" stroke-width="2"/>
+<text x="929.0" y="156.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">210%</text>
+<rect x="24" y="168" width="128" height="34" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="34" y="190.0" font-size="13" font-weight="700" fill="#191919">검병 <tspan font-weight="400" fill="#666666">(13)</tspan></text>
+<rect x="152" y="168" width="74" height="34" fill="#ccdbec" stroke="#ffffff" stroke-width="2"/>
+<text x="189.0" y="190.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">125%</text>
+<rect x="226" y="168" width="74" height="34" fill="#ccdbec" stroke="#ffffff" stroke-width="2"/>
+<text x="263.0" y="190.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">125%</text>
+<rect x="300" y="168" width="74" height="34" fill="#b0cbea" stroke="#ffffff" stroke-width="2"/>
+<text x="337.0" y="190.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">150%</text>
+<rect x="374" y="168" width="74" height="34" fill="#ccdbec" stroke="#ffffff" stroke-width="2"/>
+<text x="411.0" y="190.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">125%</text>
+<rect x="448" y="168" width="74" height="34" fill="#d3dfed" stroke="#ffffff" stroke-width="2"/>
+<text x="485.0" y="190.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">120%</text>
+<rect x="522" y="168" width="74" height="34" fill="#d3dfed" stroke="#ffffff" stroke-width="2"/>
+<text x="559.0" y="190.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">120%</text>
+<rect x="596" y="168" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="633.0" y="190.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="670" y="168" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="707.0" y="190.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="744" y="168" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="781.0" y="190.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="818" y="168" width="74" height="34" fill="#d3dfed" stroke="#ffffff" stroke-width="2"/>
+<text x="855.0" y="190.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">120%</text>
+<rect x="892" y="168" width="74" height="34" fill="#eeacad" stroke="#ffffff" stroke-width="2"/>
+<text x="929.0" y="190.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">60%</text>
+<rect x="24" y="202" width="128" height="34" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="34" y="224.0" font-size="13" font-weight="700" fill="#191919">단검병 <tspan font-weight="400" fill="#666666">(8)</tspan></text>
+<rect x="152" y="202" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="189.0" y="224.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="226" y="202" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="263.0" y="224.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="300" y="202" width="74" height="34" fill="#d3dfed" stroke="#ffffff" stroke-width="2"/>
+<text x="337.0" y="224.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">120%</text>
+<rect x="374" y="202" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="411.0" y="224.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="448" y="202" width="74" height="34" fill="#77abe6" stroke="#ffffff" stroke-width="2"/>
+<text x="485.0" y="224.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">216%</text>
+<rect x="522" y="202" width="74" height="34" fill="#77abe6" stroke="#ffffff" stroke-width="2"/>
+<text x="559.0" y="224.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">216%</text>
+<rect x="596" y="202" width="74" height="34" fill="#93bbe8" stroke="#ffffff" stroke-width="2"/>
+<text x="633.0" y="224.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">180%</text>
+<rect x="670" y="202" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="707.0" y="224.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="744" y="202" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="781.0" y="224.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="818" y="202" width="74" height="34" fill="#d3dfed" stroke="#ffffff" stroke-width="2"/>
+<text x="855.0" y="224.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">120%</text>
+<rect x="892" y="202" width="74" height="34" fill="#eeacad" stroke="#ffffff" stroke-width="2"/>
+<text x="929.0" y="224.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">60%</text>
+<rect x="24" y="236" width="128" height="34" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="34" y="258.0" font-size="13" font-weight="700" fill="#191919">망치병 <tspan font-weight="400" fill="#666666">(22)</tspan></text>
+<rect x="152" y="236" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="189.0" y="258.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="226" y="236" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="263.0" y="258.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="300" y="236" width="74" height="34" fill="#eed2d2" stroke="#ffffff" stroke-width="2"/>
+<text x="337.0" y="258.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">80%</text>
+<rect x="374" y="236" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="411.0" y="258.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="448" y="236" width="74" height="34" fill="#eed2d2" stroke="#ffffff" stroke-width="2"/>
+<text x="485.0" y="258.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">80%</text>
+<rect x="522" y="236" width="74" height="34" fill="#eed2d2" stroke="#ffffff" stroke-width="2"/>
+<text x="559.0" y="258.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">80%</text>
+<rect x="596" y="236" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="633.0" y="258.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="670" y="236" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="707.0" y="258.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="744" y="236" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="781.0" y="258.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="818" y="236" width="74" height="34" fill="#eed2d2" stroke="#ffffff" stroke-width="2"/>
+<text x="855.0" y="258.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">80%</text>
+<rect x="892" y="236" width="74" height="34" fill="#a6c6ea" stroke="#ffffff" stroke-width="2"/>
+<text x="929.0" y="258.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">160%</text>
+<rect x="24" y="270" width="128" height="34" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="34" y="292.0" font-size="13" font-weight="700" fill="#191919">궁병 <tspan font-weight="400" fill="#666666">(8)</tspan></text>
+<rect x="152" y="270" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="189.0" y="292.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="226" y="270" width="74" height="34" fill="#ed8787" stroke="#ffffff" stroke-width="2"/>
+<text x="263.0" y="292.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">45%</text>
+<rect x="300" y="270" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="337.0" y="292.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="374" y="270" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="411.0" y="292.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="448" y="270" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="485.0" y="292.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="522" y="270" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="559.0" y="292.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="596" y="270" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="633.0" y="292.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="670" y="270" width="74" height="34" fill="#ee9e9f" stroke="#ffffff" stroke-width="2"/>
+<text x="707.0" y="292.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">54%</text>
+<rect x="744" y="270" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="781.0" y="292.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="818" y="270" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="855.0" y="292.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="892" y="270" width="74" height="34" fill="#eec0c1" stroke="#ffffff" stroke-width="2"/>
+<text x="929.0" y="292.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">70%</text>
+<rect x="24" y="304" width="128" height="34" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="34" y="326.0" font-size="13" font-weight="700" fill="#191919">장궁병 <tspan font-weight="400" fill="#666666">(11)</tspan></text>
+<rect x="152" y="304" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="189.0" y="326.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="226" y="304" width="74" height="34" fill="#ed8787" stroke="#ffffff" stroke-width="2"/>
+<text x="263.0" y="326.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">45%</text>
+<rect x="300" y="304" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="337.0" y="326.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="374" y="304" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="411.0" y="326.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="448" y="304" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="485.0" y="326.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="522" y="304" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="559.0" y="326.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="596" y="304" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="633.0" y="326.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="670" y="304" width="74" height="34" fill="#ee9e9f" stroke="#ffffff" stroke-width="2"/>
+<text x="707.0" y="326.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">54%</text>
+<rect x="744" y="304" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="781.0" y="326.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="818" y="304" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="855.0" y="326.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="892" y="304" width="74" height="34" fill="#eec0c1" stroke="#ffffff" stroke-width="2"/>
+<text x="929.0" y="326.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">70%</text>
+<rect x="24" y="338" width="128" height="34" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="34" y="360.0" font-size="13" font-weight="700" fill="#191919">석궁병 <tspan font-weight="400" fill="#666666">(20)</tspan></text>
+<rect x="152" y="338" width="74" height="34" fill="#e0e7ee" stroke="#ffffff" stroke-width="2"/>
+<text x="189.0" y="360.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">110%</text>
+<rect x="226" y="338" width="74" height="34" fill="#eea1a1" stroke="#ffffff" stroke-width="2"/>
+<text x="263.0" y="360.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">55%</text>
+<rect x="300" y="338" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="337.0" y="360.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="374" y="338" width="74" height="34" fill="#e0e7ee" stroke="#ffffff" stroke-width="2"/>
+<text x="411.0" y="360.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">110%</text>
+<rect x="448" y="338" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="485.0" y="360.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="522" y="338" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="559.0" y="360.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="596" y="338" width="74" height="34" fill="#e0e7ee" stroke="#ffffff" stroke-width="2"/>
+<text x="633.0" y="360.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">110%</text>
+<rect x="670" y="338" width="74" height="34" fill="#eeb9b9" stroke="#ffffff" stroke-width="2"/>
+<text x="707.0" y="360.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">66%</text>
+<rect x="744" y="338" width="74" height="34" fill="#e0e7ee" stroke="#ffffff" stroke-width="2"/>
+<text x="781.0" y="360.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">110%</text>
+<rect x="818" y="338" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="855.0" y="360.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="892" y="338" width="74" height="34" fill="#bad1eb" stroke="#ffffff" stroke-width="2"/>
+<text x="929.0" y="360.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">140%</text>
+<rect x="24" y="372" width="128" height="34" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="34" y="394.0" font-size="13" font-weight="700" fill="#191919">기병(검) <tspan font-weight="400" fill="#666666">(13)</tspan></text>
+<rect x="152" y="372" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="189.0" y="394.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="226" y="372" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="263.0" y="394.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="300" y="372" width="74" height="34" fill="#d3dfed" stroke="#ffffff" stroke-width="2"/>
+<text x="337.0" y="394.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">120%</text>
+<rect x="374" y="372" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="411.0" y="394.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="448" y="372" width="74" height="34" fill="#89b5e7" stroke="#ffffff" stroke-width="2"/>
+<text x="485.0" y="394.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">192%</text>
+<rect x="522" y="372" width="74" height="34" fill="#89b5e7" stroke="#ffffff" stroke-width="2"/>
+<text x="559.0" y="394.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">192%</text>
+<rect x="596" y="372" width="74" height="34" fill="#a6c6ea" stroke="#ffffff" stroke-width="2"/>
+<text x="633.0" y="394.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">160%</text>
+<rect x="670" y="372" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="707.0" y="394.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="744" y="372" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="781.0" y="394.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="818" y="372" width="74" height="34" fill="#d3dfed" stroke="#ffffff" stroke-width="2"/>
+<text x="855.0" y="394.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">120%</text>
+<rect x="892" y="372" width="74" height="34" fill="#eeacad" stroke="#ffffff" stroke-width="2"/>
+<text x="929.0" y="394.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">60%</text>
+<rect x="24" y="406" width="128" height="34" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="34" y="428.0" font-size="13" font-weight="700" fill="#191919">창기병 <tspan font-weight="400" fill="#666666">(12)</tspan></text>
+<rect x="152" y="406" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="189.0" y="428.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="226" y="406" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="263.0" y="428.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="300" y="406" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="337.0" y="428.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="374" y="406" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="411.0" y="428.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="448" y="406" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="485.0" y="428.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="522" y="406" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="559.0" y="428.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="596" y="406" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="633.0" y="428.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="670" y="406" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="707.0" y="428.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="744" y="406" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="781.0" y="428.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="818" y="406" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="855.0" y="428.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="892" y="406" width="74" height="34" fill="#eec0c1" stroke="#ffffff" stroke-width="2"/>
+<text x="929.0" y="428.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">70%</text>
+<rect x="24" y="440" width="128" height="34" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="34" y="462.0" font-size="13" font-weight="700" fill="#191919">기마궁수 <tspan font-weight="400" fill="#666666">(7)</tspan></text>
+<rect x="152" y="440" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="189.0" y="462.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="226" y="440" width="74" height="34" fill="#ed8787" stroke="#ffffff" stroke-width="2"/>
+<text x="263.0" y="462.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">45%</text>
+<rect x="300" y="440" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="337.0" y="462.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="374" y="440" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="411.0" y="462.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="448" y="440" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="485.0" y="462.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="522" y="440" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="559.0" y="462.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="596" y="440" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="633.0" y="462.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="670" y="440" width="74" height="34" fill="#ee9e9f" stroke="#ffffff" stroke-width="2"/>
+<text x="707.0" y="462.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">54%</text>
+<rect x="744" y="440" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
+<text x="781.0" y="462.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
+<rect x="818" y="440" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="855.0" y="462.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="892" y="440" width="74" height="34" fill="#eec0c1" stroke="#ffffff" stroke-width="2"/>
+<text x="929.0" y="462.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">70%</text>
+<rect x="24" y="474" width="128" height="34" fill="#f7f7f7" stroke="#c8c8c8"/>
+<text x="34" y="496.0" font-size="13" font-weight="700" fill="#191919">중갑기병 <tspan font-weight="400" fill="#666666">(15)</tspan></text>
+<rect x="152" y="474" width="74" height="34" fill="#c6d8ec" stroke="#ffffff" stroke-width="2"/>
+<text x="189.0" y="496.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">130%</text>
+<rect x="226" y="474" width="74" height="34" fill="#c6d8ec" stroke="#ffffff" stroke-width="2"/>
+<text x="263.0" y="496.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">130%</text>
+<rect x="300" y="474" width="74" height="34" fill="#e9ecef" stroke="#ffffff" stroke-width="2"/>
+<text x="337.0" y="496.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">104%</text>
+<rect x="374" y="474" width="74" height="34" fill="#c6d8ec" stroke="#ffffff" stroke-width="2"/>
+<text x="411.0" y="496.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">130%</text>
+<rect x="448" y="474" width="74" height="34" fill="#eed2d2" stroke="#ffffff" stroke-width="2"/>
+<text x="485.0" y="496.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">80%</text>
+<rect x="522" y="474" width="74" height="34" fill="#eed2d2" stroke="#ffffff" stroke-width="2"/>
+<text x="559.0" y="496.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">80%</text>
+<rect x="596" y="474" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="633.0" y="496.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="670" y="474" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="707.0" y="496.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="744" y="474" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
+<text x="781.0" y="496.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
+<rect x="818" y="474" width="74" height="34" fill="#eed2d2" stroke="#ffffff" stroke-width="2"/>
+<text x="855.0" y="496.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">80%</text>
+<rect x="892" y="474" width="74" height="34" fill="#a6c6ea" stroke="#ffffff" stroke-width="2"/>
+<text x="929.0" y="496.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">160%</text>
+<text x="24" y="548" font-size="13" fill="#191919">범례</text>
+<rect x="72" y="534" width="58" height="22" fill="#ec5f60"/>
+<text x="101" y="549" font-size="12" text-anchor="middle" fill="#ffffff">33%</text>
+<rect x="134" y="534" width="58" height="22" fill="#ed9495"/>
+<text x="163" y="549" font-size="12" text-anchor="middle" fill="#191919">50%</text>
+<rect x="196" y="534" width="58" height="22" fill="#eec0c1"/>
+<text x="225" y="549" font-size="12" text-anchor="middle" fill="#191919">70%</text>
+<rect x="258" y="534" width="58" height="22" fill="#efe1e1"/>
+<text x="287" y="549" font-size="12" text-anchor="middle" fill="#191919">90%</text>
+<rect x="320" y="534" width="58" height="22" fill="#efefef"/>
+<text x="349" y="549" font-size="12" text-anchor="middle" fill="#191919">100%</text>
+<rect x="382" y="534" width="58" height="22" fill="#e0e7ee"/>
+<text x="411" y="549" font-size="12" text-anchor="middle" fill="#191919">110%</text>
+<rect x="444" y="534" width="58" height="22" fill="#b0cbea"/>
+<text x="473" y="549" font-size="12" text-anchor="middle" fill="#191919">150%</text>
+<rect x="506" y="534" width="58" height="22" fill="#83b2e7"/>
+<text x="535" y="549" font-size="12" text-anchor="middle" fill="#191919">200%</text>
+<rect x="568" y="534" width="58" height="22" fill="#438ee2"/>
+<text x="597" y="549" font-size="12" text-anchor="middle" fill="#ffffff">300%</text>
+<text x="72" y="576" font-size="12" fill="#666666">빨강 = 덜 들어감 (공격 불리) · 회색 = 100% · 파랑 = 더 들어감 (공격 유리)</text>
+<text x="24" y="598" font-size="12" fill="#666666">추가 배율: 창기병 돌격 첫 타 ×3 (창병에는 무효) · 높은 곳에서 ×1.25 / 낮은 곳에서 근접 ×0.8, 원거리 ×0.75 · 숲에서 원거리 피격 ×0.6, 산 ×0.85 · 숲 속 단검병 ×1.3</text>
+</svg>

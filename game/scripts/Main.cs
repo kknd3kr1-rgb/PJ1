@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Godot;
 using PJ1.Core;
 using NVec2 = System.Numerics.Vector2;
@@ -5,137 +6,302 @@ using NVec2 = System.Numerics.Vector2;
 namespace PJ1.Game;
 
 /// <summary>
-/// 테스트 장면 진입점. 지형·카메라·양 진영 군대·UI 를 코드로 구성하고
+/// 테스트 장면 진입점. 랜덤 지형·카메라·각 팀 군대·UI(미니맵 포함)를 코드로 구성하고
 /// 매 프레임 Core 규칙을 진행시킨다.
+///
+/// 실행 인자 (예: -- --teams=4 --units=2000 --seed=7):
+///   --teams=N  팀 수 2~4 (기본 2)
+///   --units=N  팀당 유닛 수 (기본 2000, 자동 테스트 기본 100)
+///   --seed=N   맵 시드 (기본 무작위, 자동 테스트 기본 12345)
 /// </summary>
 public partial class Main : Node3D
 {
     public const int PlayerTeam = 0;
-    public const int EnemyTeam = 1;
+    private const int MapCells = 512;            // 512칸 × 2m = 1024m (넓이는 이전 256칸 맵의 4배)
+    private const float FormationSpacing = 1.1f;   // 유닛 크기(반지름)에 맞춘 시작 대열 간격
+    private const int AutoTestSeed = 12345;
+    private const int DefaultUnits = 2000;
+    private const int AutoTestDefaultUnits = 100;
+    private const float TickStep = 1f / 60f;       // 규칙 진행 고정 간격 (결정성·재현성)
+    private const int MaxTicksPerFrame = 4;        // 느린 프레임에서 따라잡는 최대 틱 수
 
-    public static readonly NVec2 PlayerStart = new(-30, -14);
-    public static readonly NVec2 EnemyStart = new(26, 6);
+    private static readonly Color[] TeamColors =
+    {
+        new(0.12f, 0.28f, 0.85f),   // 파랑 (플레이어)
+        new(0.8f, 0.15f, 0.15f),    // 빨강
+        new(0.85f, 0.72f, 0.1f),    // 노랑
+        new(0.55f, 0.2f, 0.75f),    // 보라
+    };
 
-    private static readonly Color PlayerColor = new(0.12f, 0.28f, 0.85f);
-    private static readonly Color EnemyColor = new(0.8f, 0.15f, 0.15f);
+    /// <summary>F5 로 새 맵을 만들 때 다음 장면에 넘길 시드.</summary>
+    private static int? _nextSeed;
 
-    private GameWorld _world = null!;
-    private TerrainView _terrainView = null!;
-    private RtsCamera _camera = null!;
-    private Node3D _unitRoot = null!;
     private readonly Dictionary<int, UnitView> _views = new();
-    private SelectionController _selection = null!;
+    private readonly Stopwatch _tickWatch = new();
+    private TerrainView _terrainView = null!;
+    private UnitRenderer _renderer = null!;
     private Label _hud = null!;
     private Label _result = null!;
+    private float _startOffset;
+    private float _tickAccumulator;
+
+    public GameWorld World { get; private set; } = null!;
+    public RtsCamera Camera { get; private set; } = null!;
+    public SelectionController Selection { get; private set; } = null!;
+    public Minimap Minimap { get; private set; } = null!;
+    public IReadOnlyDictionary<int, UnitView> Views => _views;
+    public int Seed { get; private set; }
+    public int TeamCount { get; private set; }
+    public int UnitsPerTeam { get; private set; }
+    public string ResultText => _result.Text;
+
+    /// <summary>프레임당 Core Tick 시간 합 (ms). 성능 확인용.</summary>
+    public double LastTickMs { get; private set; }
+    public double MaxTickMs { get; private set; }
+    public double TotalTickMs { get; private set; }
+    public int TickCount { get; private set; }
+
+    /// <summary>게임 안에서 흐른 시간 (초, 고정 스텝 누적). 느린 프레임에서는 실제 시간보다 느리게 흐른다.</summary>
+    public double GameTime { get; private set; }
+
+    /// <summary>유닛 그리기 시간 (ms, 마지막 프레임).</summary>
+    public double RenderMs => _renderer.LastMs;
+
+    public static Color TeamColor(int team) => TeamColors[team % TeamColors.Length];
 
     public override void _Ready()
     {
-        var map = TestMaps.Skirmish();
-        _world = new GameWorld(map);
+        Seed = ChooseSeed();
+        TeamCount = Math.Clamp(IntArg("--teams=") ?? 2, 2, 4);
+        UnitsPerTeam = Math.Max(1, IntArg("--units=") ?? (AutoTest.Requested ? AutoTestDefaultUnits : DefaultUnits));
+
+        // 시작 위치: 맵 중심에서 같은 거리의 모서리 방향. 군대 크기에 맞춰 평지 반경과 거리를 정한다.
+        float half = MapCells * 2f / 2f;
+        float side = MathF.Ceiling(MathF.Sqrt(UnitsPerTeam)) * FormationSpacing;
+        float flatRadius = side * 0.71f + 10f;
+        _startOffset = MathF.Min(half - flatRadius - 8f, MathF.Max(flatRadius + 30f, half * 0.3f));   // 넓은 맵에서도 너무 멀지 않게
+
+        var startWatch = Stopwatch.StartNew();
+        var map = MapGenerator.Generate(new MapGenOptions
+        {
+            Width = MapCells,
+            Height = MapCells,
+            Seed = Seed,
+            MinRidges = 4,
+            MaxRidges = 8,    // 능선이 많으면 우회가 길어져 교전이 늦다
+            FlatZones = Enumerable.Range(0, TeamCount).Select(t => (StartOf(t), flatRadius)).ToArray(),
+        });
+        double mapMs = startWatch.Elapsed.TotalMilliseconds;
+        GD.Print($"맵 시드: {Seed}, 팀 {TeamCount}, 팀당 {UnitsPerTeam}기");
+        World = new GameWorld(map);
 
         BuildEnvironment();
         _terrainView = new TerrainView { Name = "Terrain" };
         AddChild(_terrainView);
+        startWatch.Restart();
         _terrainView.Init(map);
+        GD.Print($"[시작] 맵 생성 {mapMs:F0}ms, 지형 메시 {startWatch.Elapsed.TotalMilliseconds:F0}ms");
+        FitWindowToScreen();
 
-        _camera = new RtsCamera
-        {
-            Name = "RtsCamera",
-            Bound = map.HalfWidth,
-            Position = Conv.ToGodot(PlayerStart + new NVec2(4, 4)),
-            HeightAt = _terrainView.HeightAt,
-        };
-        AddChild(_camera);
+        Camera = new RtsCamera { Name = "RtsCamera", Bound = map.HalfWidth, HeightAt = _terrainView.HeightAt };
+        AddChild(Camera);
+        Camera.CenterOn(Conv.ToGodot(StartOf(PlayerTeam)));
 
-        _unitRoot = new Node3D { Name = "Units" };
-        AddChild(_unitRoot);
-        SpawnArmy(PlayerTeam, PlayerColor, PlayerStart, EnemyStart - PlayerStart);
-        SpawnArmy(EnemyTeam, EnemyColor, EnemyStart, PlayerStart - EnemyStart);
+        _renderer = new UnitRenderer { Name = "Units" };
+        AddChild(_renderer);
+        _renderer.Init(Camera);
+        for (int t = 0; t < TeamCount; t++) SpawnArmy(t);
 
         var projectiles = new ProjectileView { Name = "Projectiles" };
         AddChild(projectiles);
-        projectiles.Init(_world, _terrainView);
+        projectiles.Init(World, _terrainView, Camera);
 
-        BuildUi(out var overlay, out var hpBars);
+        var ui = new CanvasLayer { Name = "UI" };
+        AddChild(ui);
+        var hpBars = new HpBarOverlay { Name = "HpBars" };
+        ui.AddChild(hpBars);
+        var overlay = new SelectionOverlay { Name = "SelectionOverlay" };
+        ui.AddChild(overlay);
 
-        _selection = new SelectionController { Name = "Selection", PlayerTeam = PlayerTeam };
-        AddChild(_selection);
-        _selection.Init(_world, _camera, overlay, this, _views);
-        hpBars.Init(_camera.Camera, _views, PlayerTeam);
+        Selection = new SelectionController { Name = "Selection", PlayerTeam = PlayerTeam };
+        AddChild(Selection);
+        Selection.Init(World, Camera, _terrainView, overlay, this, _views);
+        hpBars.Init(Camera, _views, TeamColor);
+
+        Minimap = new Minimap { Name = "Minimap" };
+        ui.AddChild(Minimap);
+        Minimap.Init(World, Camera, Selection, TeamColor);
+
+        BuildLabels(ui);
 
         if (AutoTest.Requested)
         {
             var autoTest = new AutoTest { Name = "AutoTest" };
             AddChild(autoTest);
-            autoTest.Init(_world, _camera, _selection, _views, () => _result.Text);
+            autoTest.Init(this);
+        }
+    }
+
+    /// <summary>
+    /// 창이 모니터 작업 영역보다 크면(화면 배율 150% 등) 작업 영역 안으로 줄이고 가운데에 둔다.
+    /// 창이 화면 밖으로 나가면 왼쪽 아래 미니맵과 HUD 가 잘려 보인다.
+    /// </summary>
+    private void FitWindowToScreen()
+    {
+        if (DisplayServer.GetName() == "headless") return;
+        var window = GetWindow();
+        if (window.Mode != Window.ModeEnum.Windowed) return;
+        var usable = DisplayServer.ScreenGetUsableRect(window.CurrentScreen);
+        var size = window.Size;
+        // 제목 표시줄 몫을 남긴다
+        var limit = new Vector2I(usable.Size.X - 16, usable.Size.Y - 48);
+        if (size.X > limit.X || size.Y > limit.Y)
+        {
+            float scale = MathF.Min(limit.X / (float)size.X, limit.Y / (float)size.Y);
+            size = new Vector2I((int)(size.X * scale), (int)(size.Y * scale));
+            window.Size = size;
+        }
+        window.Position = usable.Position + (usable.Size - size) / 2 + new Vector2I(0, 16);
+    }
+
+    /// <summary>팀의 시작 위치. 0: 왼쪽 아래, 1: 오른쪽 위, 2: 왼쪽 위, 3: 오른쪽 아래 (화면 위 = 북쪽 -Z).</summary>
+    public NVec2 StartOf(int team) => team switch
+    {
+        0 => new NVec2(-_startOffset, _startOffset),
+        1 => new NVec2(_startOffset, -_startOffset),
+        2 => new NVec2(-_startOffset, -_startOffset),
+        _ => new NVec2(_startOffset, _startOffset),
+    };
+
+    /// <summary>시드 결정 순서: F5 로 넘긴 값 → 실행 인자 --seed=N → 자동 테스트 고정값 → 무작위.</summary>
+    private static int ChooseSeed()
+    {
+        if (_nextSeed is { } next)
+        {
+            _nextSeed = null;
+            return next;
+        }
+        return IntArg("--seed=") ?? (AutoTest.Requested ? AutoTestSeed : (int)(GD.Randi() & 0x7fffffff));
+    }
+
+    private static int? IntArg(string prefix)
+    {
+        foreach (var arg in OS.GetCmdlineUserArgs())
+            if (arg.StartsWith(prefix) && int.TryParse(arg[prefix.Length..], out int value))
+                return value;
+        return null;
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        // F5: 새 랜덤 맵으로 다시 시작
+        if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F5 })
+        {
+            _nextSeed = (int)(GD.Randi() & 0x7fffffff);
+            GetTree().ReloadCurrentScene();
         }
     }
 
     public override void _Process(double delta)
     {
-        _world.Tick((float)delta);
+        // 프레임 시간과 상관없이 1/60초 단위로 규칙을 진행한다 (같은 입력이면 같은 결과)
+        _tickAccumulator = Mathf.Min(_tickAccumulator + (float)delta, TickStep * MaxTicksPerFrame);
+        _tickWatch.Restart();
+        while (_tickAccumulator >= TickStep)
+        {
+            World.Tick(TickStep);
+            _tickAccumulator -= TickStep;
+            GameTime += TickStep;
+        }
+        _tickWatch.Stop();
+        LastTickMs = _tickWatch.Elapsed.TotalMilliseconds;
+        MaxTickMs = Math.Max(MaxTickMs, LastTickMs);
+        TotalTickMs += LastTickMs;
+        TickCount++;
 
-        // 사망 연출이 시작된 유닛은 목록에서 뺀다 (UnitView 가 스스로 사라짐)
+        // 사망 연출이 시작된 유닛은 선택 목록에서 뺀다 (그리기는 UnitRenderer 가 연출 끝까지)
         foreach (var id in _views.Where(kv => kv.Value.Unit.IsDead).Select(kv => kv.Key).ToList())
             _views.Remove(id);
 
         UpdateHud();
     }
 
-    /// <summary>모든 병종을 2기씩. 보병이 앞줄, 기병이 가운데, 궁병이 뒷줄.</summary>
-    private void SpawnArmy(int team, Color color, NVec2 center, NVec2 forward)
+    /// <summary>모든 병종을 고르게 섞어 UnitsPerTeam 기. 보병이 앞줄, 기병이 가운데, 궁병이 뒷줄.</summary>
+    private void SpawnArmy(int team)
     {
-        var order = UnitCatalog.All
+        var types = UnitCatalog.All
             .OrderBy(s => s.Class switch { UnitClass.Infantry => 0, UnitClass.Cavalry => 1, _ => 2 })
-            .SelectMany(s => new[] { s, s })
             .ToList();
-        var offsets = Formation.Grid(order.Count, 2.2f, forward);
+        var order = Enumerable.Range(0, UnitsPerTeam)
+            .Select(i => types[(int)((long)i * types.Count / UnitsPerTeam)])
+            .ToList();
+
+        var center = StartOf(team);
+        var forward = -center;   // 맵 중심을 바라본다
+        var offsets = Formation.Grid(order.Count, FormationSpacing, forward);
 
         for (int i = 0; i < order.Count; i++)
         {
-            var unit = _world.Spawn(order[i], team, center + offsets[i], forward);
-            var view = new UnitView { Name = $"Unit{unit.Id}" };
-            _unitRoot.AddChild(view);
-            view.Init(unit, color, _terrainView);
+            var unit = World.Spawn(order[i], team, center + offsets[i], forward);
+            var view = new UnitView(unit, TeamColor(team), _terrainView);
+            _renderer.Add(view);
             _views[unit.Id] = view;
         }
     }
 
     private void UpdateHud()
     {
-        var selected = _selection.Selected
-            .Select(_world.Find).OfType<Unit>()
+        var selected = Selection.Selected
+            .Select(World.Find).OfType<Unit>()
             .GroupBy(u => u.Stats.Name)
             .Select(g => $"{g.Key} {g.Count()}");
-        string selectedText = string.Join(", ", selected);
 
         string terrainText = "";
-        if (_camera.GroundPointFromScreen(GetViewport().GetMousePosition()) is { } ground)
+        if (Camera.GroundPointFromScreen(GetViewport().GetMousePosition()) is { } ground)
         {
-            var info = _world.Terrain.InfoAt(Conv.ToCore(ground));
+            var info = World.Terrain.InfoAt(Conv.ToCore(ground));
             terrainText = $"지형: {info.Name} — {info.Description}";
         }
 
-        _hud.Text = "좌클릭/드래그: 선택 (Shift 추가)   우클릭: 이동 · 적 우클릭: 공격   Ctrl+우클릭: 공격 이동   H: 정지\n"
-                  + "WASD·방향키·화면 가장자리: 카메라 이동   휠: 줌\n"
-                  + $"아군 {_world.CountAlive(PlayerTeam)} / 적 {_world.CountAlive(EnemyTeam)}\n"
-                  + $"선택({_selection.SelectedCount}): {selectedText}\n"
+        string armies = string.Join("  ", Enumerable.Range(0, TeamCount).Select(t => $"{TeamName(t)} {World.CountAlive(t)}"));
+        string pending = Selection.Pending switch
+        {
+            PendingCommand.Attack => "   ▶ 공격: 지점·적을 좌클릭 (우클릭·Esc 취소)",
+            PendingCommand.Move => "   ▶ 이동: 지점을 좌클릭 (우클릭·Esc 취소)",
+            PendingCommand.Patrol => "   ▶ 순찰: 지점을 좌클릭 (우클릭·Esc 취소)",
+            _ => "",
+        };
+        _hud.Text = "좌클릭/드래그: 선택 (Shift 추가)   F2: 전군 선택   우클릭: 이동 · 적 우클릭: 공격   Ctrl+우클릭: 공격 이동\n"
+                  + "A: 공격   M: 이동   P: 순찰   S: 정지" + pending + "\n"
+                  + $"방향키·화면 가장자리: 카메라   Q/E: 회전   미니맵: 좌클릭 이동 · 우클릭 명령   F5: 새 맵 (시드 {Seed})\n"
+                  + $"{armies}   |   Tick {LastTickMs:F1}ms  FPS {Engine.GetFramesPerSecond()}  화면 유닛 {_renderer.VisibleUnits}\n"
+                  + $"선택({Selection.SelectedCount}): {string.Join(", ", selected.Take(11))}\n"
                   + terrainText;
 
-        if (_world.CountAlive(EnemyTeam) == 0) _result.Text = "승리!";
-        else if (_world.CountAlive(PlayerTeam) == 0) _result.Text = "패배";
+        _result.Text = EvaluateResult();
     }
 
-    private void BuildUi(out SelectionOverlay overlay, out HpBarOverlay hpBars)
+    /// <summary>승리: 플레이어만 남음 / 패배: 플레이어 전멸, 다른 팀 생존 / 무승부: 모두 전멸.</summary>
+    private string EvaluateResult()
     {
-        var ui = new CanvasLayer { Name = "UI" };
-        AddChild(ui);
+        int player = World.CountAlive(PlayerTeam);
+        int others = Enumerable.Range(0, TeamCount).Where(t => t != PlayerTeam).Sum(World.CountAlive);
+        if (player == 0 && others == 0) return "무승부";
+        if (others == 0) return "승리!";
+        if (player == 0) return "패배";
+        return "";
+    }
 
-        hpBars = new HpBarOverlay { Name = "HpBars" };
-        ui.AddChild(hpBars);
-        overlay = new SelectionOverlay { Name = "SelectionOverlay" };
-        ui.AddChild(overlay);
+    private static string TeamName(int team) => team switch
+    {
+        0 => "아군(파랑)",
+        1 => "빨강",
+        2 => "노랑",
+        _ => "보라",
+    };
 
+    private void BuildLabels(CanvasLayer ui)
+    {
         _hud = new Label { Position = new Vector2(14, 10) };
         Outline(_hud, 4);
         ui.AddChild(_hud);

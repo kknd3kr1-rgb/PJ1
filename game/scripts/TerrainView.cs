@@ -12,17 +12,33 @@ public partial class TerrainView : MeshInstance3D
 {
     private TerrainMap _map = null!;
 
-    /// <summary>지형 종류별 화면 높이 (m).</summary>
-    public static float HeightOf(TerrainType type) => type switch
+    /// <summary>산 1단계당 화면 높이 (m). 5단계 = 6m.</summary>
+    public const float MountainStepHeight = 1.2f;
+
+    /// <summary>화면에 그리는 지형의 최고 높이 (m, 절벽).</summary>
+    public const float MaxHeight = 7f;
+
+    /// <summary>칸의 화면 높이 (m). 산은 단계 × 1.2m, 절벽은 가장 높은 산보다 높게.</summary>
+    public static float HeightOf(TerrainMap map, int x, int y) => map[x, y] switch
     {
-        TerrainType.Mountain => 2.0f,
-        TerrainType.Cliff => 4.0f,
+        TerrainType.Mountain => map.MountainLevelAt(x, y) * MountainStepHeight,
+        TerrainType.Cliff => MaxHeight,
         TerrainType.Valley => -1.2f,
         TerrainType.Canyon => -1.2f,
         _ => 0f,
     };
 
-    private static Color ColorOf(TerrainType type) => type switch
+    /// <summary>칸의 색. 산은 높을수록 밝게 (4단계부터는 기병 통행 불가라 더 밝은 회색).</summary>
+    public static Color ColorOf(TerrainMap map, int x, int y)
+    {
+        var type = map[x, y];
+        if (type != TerrainType.Mountain) return ColorOf(type);
+        int level = map.MountainLevelAt(x, y);
+        var color = ColorOf(type).Lightened((level - 1) * 0.08f);
+        return level > TerrainInfo.MaxCavalryMountainLevel ? color.Lerp(new Color(0.82f, 0.82f, 0.82f), 0.35f) : color;
+    }
+
+    public static Color ColorOf(TerrainType type) => type switch
     {
         TerrainType.Field => new Color(0.55f, 0.63f, 0.42f),
         TerrainType.DirtRoad => new Color(0.62f, 0.5f, 0.34f),
@@ -48,7 +64,11 @@ public partial class TerrainView : MeshInstance3D
     }
 
     /// <summary>지면 좌표의 화면 높이.</summary>
-    public float HeightAt(NVec2 p) => HeightOf(_map.TypeAt(p));
+    public float HeightAt(NVec2 p)
+    {
+        var (x, y) = _map.CellOf(p);
+        return HeightOf(_map, x, y);
+    }
 
     /// <summary>3D 좌표 (x, z) 위치의 화면 높이.</summary>
     public float HeightAt(Vector3 p) => HeightAt(new NVec2(p.X, p.Z));
@@ -64,9 +84,8 @@ public partial class TerrainView : MeshInstance3D
         {
             for (int x = 0; x < _map.Width; x++)
             {
-                var type = _map[x, y];
-                float h = HeightOf(type);
-                var color = ColorOf(type);
+                float h = HeightOf(_map, x, y);
+                var color = ColorOf(_map, x, y);
                 float x0 = x * cs - _map.HalfWidth, x1 = x0 + cs;
                 float z0 = y * cs - _map.HalfHeight, z1 = z0 + cs;
 
@@ -87,7 +106,7 @@ public partial class TerrainView : MeshInstance3D
 
     private void Side(SurfaceTool st, int nx, int ny, float h, float bottom, Color color, Vector3 a, Vector3 b, Vector3 normal)
     {
-        float hn = _map.InBounds(nx, ny) ? HeightOf(_map[nx, ny]) : bottom;
+        float hn = _map.InBounds(nx, ny) ? HeightOf(_map, nx, ny) : bottom;
         if (hn >= h) return;
         Quad(st, new Vector3(a.X, h, a.Z), new Vector3(b.X, h, b.Z), new Vector3(b.X, hn, b.Z), new Vector3(a.X, hn, a.Z), normal, color);
     }

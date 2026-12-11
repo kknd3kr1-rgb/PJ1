@@ -1,0 +1,170 @@
+using Godot;
+using PJ1.Core;
+using NVec2 = System.Numerics.Vector2;
+
+namespace PJ1.Game;
+
+/// <summary>
+/// 왼쪽 아래 미니맵 (스타크래프트 방식). 전체 지형과 유닛을 팀 색 점으로, 현재 화면 범위를 흰 테두리로 보여준다.
+/// 좌클릭·드래그: 카메라 이동 / 우클릭: 선택 유닛 이동 (Ctrl+우클릭: 공격 이동).
+/// </summary>
+public partial class Minimap : Control
+{
+    public const float SizePx = 220f;
+    private const float MarginPx = 10f;
+    private const float RefreshInterval = 0.1f;   // 유닛 점 갱신 간격 (초)
+
+    private GameWorld _world = null!;
+    private RtsCamera _camera = null!;
+    private SelectionController _selection = null!;
+    private Func<int, Color> _teamColor = null!;
+    private ImageTexture _terrainTexture = null!;
+    private int _dot = 2;
+    private ImageTexture _unitTexture = null!;
+    private Image _unitImage = null!;
+    private byte[] _unitPixels = Array.Empty<byte>();
+    private float _refresh;
+    private bool _dragging;
+
+    /// <summary>미니맵 우클릭 명령을 받은 횟수 (자동 테스트 확인용).</summary>
+    public int CommandsReceived { get; private set; }
+
+    public void Init(GameWorld world, RtsCamera camera, SelectionController selection, Func<int, Color> teamColor)
+    {
+        _world = world;
+        _camera = camera;
+        _selection = selection;
+        _teamColor = teamColor;
+
+        var map = world.Terrain;
+        var pixels = new byte[map.Width * map.Height * 4];
+        for (int y = 0; y < map.Height; y++)
+        {
+            for (int x = 0; x < map.Width; x++)
+            {
+                var c = TerrainView.ColorOf(map, x, y);
+                int o = (y * map.Width + x) * 4;
+                pixels[o] = (byte)(c.R * 255); pixels[o + 1] = (byte)(c.G * 255); pixels[o + 2] = (byte)(c.B * 255); pixels[o + 3] = 255;
+            }
+        }
+        _terrainTexture = ImageTexture.CreateFromImage(Image.CreateFromData(map.Width, map.Height, false, Image.Format.Rgba8, pixels));
+
+        _unitPixels = new byte[map.Width * map.Height * 4];
+        _dot = Math.Max(2, map.Width / 128);
+        _unitImage = Image.CreateFromData(map.Width, map.Height, false, Image.Format.Rgba8, _unitPixels);
+        _unitTexture = ImageTexture.CreateFromImage(_unitImage);
+    }
+
+    public override void _Ready()
+    {
+        MouseFilter = MouseFilterEnum.Stop;
+        TextureFilter = TextureFilterEnum.Nearest;
+        Layout();
+    }
+
+    /// <summary>
+    /// 뷰포트 왼쪽 아래에 직접 배치한다. 앵커는 부모(CanvasLayer) 크기 계산 시점에 따라 어긋날 수 있어 쓰지 않는다.
+    /// 화면이 작으면 세로의 35% 까지만 차지한다.
+    /// </summary>
+    private void Layout()
+    {
+        var viewport = GetViewportRect().Size;
+        float side = Mathf.Min(SizePx, viewport.Y * 0.35f);
+        Size = new Vector2(side, side);
+        Position = new Vector2(MarginPx, viewport.Y - MarginPx - side);
+    }
+
+    public override void _Process(double delta)
+    {
+        Layout();
+        _refresh -= (float)delta;
+        if (_refresh <= 0)
+        {
+            _refresh = RefreshInterval;
+            RefreshUnits();
+        }
+        QueueRedraw();   // 카메라 범위 테두리는 매 프레임
+    }
+
+    private void RefreshUnits()
+    {
+        var map = _world.Terrain;
+        Array.Clear(_unitPixels);
+        foreach (var unit in _world.Units)
+        {
+            var c = _teamColor(unit.Team);
+            var (cx, cy) = map.CellOf(unit.Position);
+            // 맵 크기에 비례한 점 (화면에서 약 1.5픽셀 이상)
+            for (int dy = 0; dy < _dot; dy++)
+            {
+                for (int dx = 0; dx < _dot; dx++)
+                {
+                    int x = cx + dx, y = cy + dy;
+                    if (!map.InBounds(x, y)) continue;
+                    int o = (y * map.Width + x) * 4;
+                    _unitPixels[o] = (byte)(c.R * 255); _unitPixels[o + 1] = (byte)(c.G * 255); _unitPixels[o + 2] = (byte)(c.B * 255); _unitPixels[o + 3] = 255;
+                }
+            }
+        }
+        _unitImage.SetData(map.Width, map.Height, false, Image.Format.Rgba8, _unitPixels);
+        _unitTexture.Update(_unitImage);
+    }
+
+    public override void _Draw()
+    {
+        var rect = new Rect2(Vector2.Zero, Size);
+        DrawRect(rect, Colors.Black);
+        DrawTextureRect(_terrainTexture, rect, false);
+        DrawTextureRect(_unitTexture, rect, false);
+
+        var corners = _camera.GroundCorners().Select(c => MapToLocal(new NVec2(c.X, c.Z))).ToList();
+        corners.Add(corners[0]);
+        DrawPolyline(corners.ToArray(), Colors.White, 1.5f);
+        DrawRect(rect, new Color(0.6f, 0.6f, 0.6f), false, 2f);
+    }
+
+    public override void _GuiInput(InputEvent @event)
+    {
+        switch (@event)
+        {
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mb when _selection.Pending != PendingCommand.None:
+                // A·M·P 단축키 다음 미니맵 좌클릭 = 그 지점으로 명령
+                _selection.ExecutePendingAtMap(LocalToMap(mb.Position));
+                CommandsReceived++;
+                GD.Print($"[minimap] 단축키 명령 수신: 지면 {LocalToMap(mb.Position)}");
+                AcceptEvent();
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left } mb:
+                _dragging = mb.Pressed;
+                if (mb.Pressed) _camera.CenterOn(Conv.ToGodot(LocalToMap(mb.Position)));
+                AcceptEvent();
+                break;
+            case InputEventMouseMotion mm when _dragging:
+                _camera.CenterOn(Conv.ToGodot(LocalToMap(mm.Position)));
+                AcceptEvent();
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } mb:
+                _selection.CommandAtMap(LocalToMap(mb.Position), mb.CtrlPressed);
+                CommandsReceived++;
+                GD.Print($"[minimap] 우클릭 명령 수신: 지면 {LocalToMap(mb.Position)}, Ctrl={mb.CtrlPressed}");
+                AcceptEvent();
+                break;
+        }
+    }
+
+    /// <summary>지면 좌표 → 미니맵 안 좌표.</summary>
+    public Vector2 MapToLocal(NVec2 p)
+    {
+        var map = _world.Terrain;
+        return new Vector2((p.X + map.HalfWidth) / (map.HalfWidth * 2) * Size.X, (p.Y + map.HalfHeight) / (map.HalfHeight * 2) * Size.Y);
+    }
+
+    /// <summary>지면 좌표 → 화면(뷰포트) 좌표. 자동 테스트에서 미니맵 클릭에 쓴다.</summary>
+    public Vector2 MapToScreen(NVec2 p) => GlobalPosition + MapToLocal(p);
+
+    private NVec2 LocalToMap(Vector2 local)
+    {
+        var map = _world.Terrain;
+        return new NVec2(local.X / Size.X * map.HalfWidth * 2 - map.HalfWidth, local.Y / Size.Y * map.HalfHeight * 2 - map.HalfHeight);
+    }
+}

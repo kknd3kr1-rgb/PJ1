@@ -5,37 +5,96 @@ namespace PJ1.Core;
 /// <summary>
 /// 게임 규칙 전체 상태. 엔진은 매 프레임 <see cref="Tick"/> 을 호출하고
 /// 결과를 읽어 화면에 그리기만 한다.
+///
+/// 수천 유닛 대응:
+///  · 근처 유닛 질의는 공간 격자(<see cref="SpatialGrid"/>)로 한다 (모든 쌍 비교 없음)
+///  · 이동 명령은 흐름장(<see cref="FlowField"/>) 하나를 그룹이 공유한다
+///  · 추격 A* 는 틱당 횟수를 제한하고, 직선으로 갈 수 있으면 쓰지 않는다
+///
+/// 갱신 순서가 승패에 영향을 주지 않도록:
+///  · 다른 유닛의 위치는 틱 시작 시점 값(TickStartPosition)으로만 본다
+///  · 피해는 모았다가 ResolveDamage 에서 한꺼번에 적용한다
+///  · 동점 판정은 팀 안 순번(TeamIndex)으로 한다
 /// </summary>
 public sealed class GameWorld
 {
-    /// <summary>추격 중 경로를 다시 계산하는 간격 (초).</summary>
     private const float RepathInterval = 0.5f;
-
-    /// <summary>자동 공격 대상을 더 가까운 적으로 바꿀지 확인하는 간격 (초).</summary>
     private const float RetargetInterval = 0.5f;
-
-    /// <summary>아군이 맞으면 이 거리 안의 쉬고 있는 아군도 반응한다 (m).</summary>
+    private const float SearchInterval = 0.5f;
+    private const float OrderCheckInterval = 0.5f;
     private const float AllyAlertRadius = 10f;
+
+    /// <summary>슬롯 근처(반경×2 + 1.5m)에서 이 시간 동안 더 가까워지지 못하면 도착으로 본다 (아군·지형에 막힘).</summary>
+    private const float NearStallTime = 1f;
+
+    /// <summary>슬롯과 멀어도 이 시간 동안 전혀 가까워지지 못하면 그 자리에서 멈춘다.</summary>
+    private const float FarStallTime = 8f;
+    private const float GridCellSize = 8f;
+    private const float MaxUnitRadius = 1f;
+
+    /// <summary>추격 흐름장 구역 크기 (칸). 같은 구역의 대상을 쫓는 유닛은 흐름장 하나를 같이 쓴다.</summary>
+    private const int ChaseBucketCells = 8;
+
+    /// <summary>추격 흐름장 유효 시간 (틱). 지나면 다시 만든다.</summary>
+    private const int ChaseFieldLifetimeTicks = 240;
+
+    /// <summary>틱당 새로 만드는 추격 흐름장 수. 넘치면 다음 틱으로 미룬다 (한 틱에 몰려 끊기지 않게).</summary>
+    private const int ChaseFieldBuildsPerTick = 1;
+
+    /// <summary>보관하는 추격 흐름장 최대 수.</summary>
+    private const int MaxChaseFields = 48;
+
+    /// <summary>추격 중 이 시간 동안 대상에 더 가까워지지 못하면 그 적을 포기하고 다른 적을 고른다.</summary>
+    private const float ChaseGiveUpTime = 5f;
+    /// <summary>넓힌 추격 흐름장을 다시 만들 수 있는 최소 간격 (틱).</summary>
+    private const int WidenIntervalTicks = 6;
+
+    /// <summary>포기한 적을 다시 고르지 않는 시간 (초).</summary>
+    private const float IgnoreDuration = 10f;
+
+    /// <summary>밀어내기 격자 칸 크기 (m). 유닛 지름 최대값 이상이면 3×3 칸만 보면 된다.</summary>
+    private const float SeparationCellSize = 1f;   // 가장 큰 유닛 지름(0.9m) 이상이면 3×3 칸만 보면 된다
+
+    /// <summary>슬롯까지 이보다 멀면 직선 확인 없이 흐름장을 따른다 (긴 직선 검사 비용 절약).</summary>
+    private const float OrderDirectCheckRange = 40f;
 
     private readonly List<Unit> _units = new();
     private readonly Dictionary<int, Unit> _byId = new();
     private readonly List<Projectile> _projectiles = new();
-
-    /// <summary>
-    /// 이번 틱에 발생한 피해. 모든 유닛이 행동한 뒤 한꺼번에 적용해
-    /// 목록 순서(스폰 순서)에 따른 선제 이점을 없앤다.
-    /// </summary>
     private readonly List<(Unit Target, float Damage, int AttackerId)> _pendingDamage = new();
-
     private readonly Dictionary<int, int> _teamCounts = new();
+    private readonly Dictionary<int, int> _aliveByTeam = new();
+    private readonly SpatialGrid _grid;
+    private readonly List<Unit> _queryBuffer = new();
     private int _nextId = 1;
+    private int _chaseBuildBudget;
+    private int _tickNumber;
+    private readonly Dictionary<(int X, int Y, bool Mounted), (FlowField Field, int BuiltTick)> _chaseFields = new();
+
+    // 밀어내기용 촘촘한 격자 (칸별 연결 목록: 머리 → 다음)
+    private readonly int _sepCols, _sepRows;
+    private readonly int[] _sepHead;
+    private int[] _sepNext = Array.Empty<int>();
+    private readonly List<int> _sepUsed = new();
+    private long _nextWidenTick;
+    private Vector2[] _pushes = Array.Empty<Vector2>();
+    private readonly List<(long Key, Vector2 Push)> _contributions = new();
+    private static readonly Comparison<(long Key, Vector2 Push)> ByKey = (x, y) => x.Key.CompareTo(y.Key);
 
     public GameWorld(TerrainMap terrain)
     {
         Terrain = terrain;
+        _grid = new SpatialGrid(terrain.HalfWidth, terrain.HalfHeight, GridCellSize);
+        _sepCols = Math.Max(1, (int)MathF.Ceiling(terrain.HalfWidth * 2 / SeparationCellSize));
+        _sepRows = Math.Max(1, (int)MathF.Ceiling(terrain.HalfHeight * 2 / SeparationCellSize));
+        _sepHead = new int[_sepCols * _sepRows];
+        Array.Fill(_sepHead, -1);
     }
 
     public TerrainMap Terrain { get; }
+
+    /// <summary>단계별 소요 시간·작업 횟수 (성능 확인용).</summary>
+    public TickProfile Profile { get; } = new();
 
     /// <summary>살아 있는 유닛.</summary>
     public IReadOnlyList<Unit> Units => _units;
@@ -47,28 +106,53 @@ public sealed class GameWorld
         int teamIndex = _teamCounts.GetValueOrDefault(team);
         _teamCounts[team] = teamIndex + 1;
         var unit = new Unit(_nextId++, team, teamIndex, stats, Terrain.NearestPassable(position), facing ?? Vector2.UnitY);
+        // 주기 작업 시점을 팀 안 순번으로 흩어 한 틱에 몰리지 않게 한다 (팀 간 대칭 유지)
+        unit.OrderCheckTimer = (teamIndex % 30) / 60f;
         _units.Add(unit);
         _byId[unit.Id] = unit;
+        _aliveByTeam[team] = _aliveByTeam.GetValueOrDefault(team) + 1;
         return unit;
     }
 
     /// <summary>살아 있는 유닛을 찾는다. 죽었으면 null.</summary>
     public Unit? Find(int id) => _byId.GetValueOrDefault(id);
 
-    public int CountAlive(int team) => _units.Count(u => u.Team == team);
+    public int CountAlive(int team) => _aliveByTeam.GetValueOrDefault(team);
+
+    /// <summary>한 번이라도 유닛이 있었던 팀 목록.</summary>
+    public IEnumerable<int> Teams => _teamCounts.Keys.OrderBy(t => t);
 
     // ── 명령 ──────────────────────────────────────────────
 
-    /// <summary>
-    /// 이동 명령. 격자 대열로 가장 느린 유닛 속도에 맞춰 이동하며, 가는 동안 적을 무시한다.
-    /// </summary>
+    /// <summary>이동 명령. 격자 대열로 가장 느린 유닛 속도에 맞춰 이동하며, 가는 동안 적을 무시한다.</summary>
     public void IssueMove(IEnumerable<int> unitIds, Vector2 target) => OrderGroupMove(unitIds, target, attackMove: false);
 
-    /// <summary>
-    /// 공격 이동 명령. 대열로 이동하다 시야 안에 적이 들어오면 싸우고,
-    /// 주변 적을 다 잡으면 다시 목표 지점으로 간다.
-    /// </summary>
+    /// <summary>공격 이동 명령. 대열로 이동하다 시야 안에 적이 들어오면 싸우고, 다 잡으면 다시 목표로 간다.</summary>
     public void IssueAttackMove(IEnumerable<int> unitIds, Vector2 target) => OrderGroupMove(unitIds, target, attackMove: true);
+
+    /// <summary>
+    /// 순찰 명령. 지금 자리와 목표 사이를 공격 이동으로 오간다 (가는 길에 적을 만나면 싸운다).
+    /// 정지·다른 명령으로 끝난다.
+    /// </summary>
+    public void IssuePatrol(IEnumerable<int> unitIds, Vector2 target)
+    {
+        var units = unitIds.Select(Find).OfType<Unit>().ToList();
+        if (units.Count == 0) return;
+        var home = units.Aggregate(Vector2.Zero, (sum, u) => sum + u.Position) / units.Count;
+        home = Terrain.NearestPassable(home);
+        var starts = units.ToDictionary(u => u.Id, u => u.Position);
+
+        OrderGroupMove(units.Select(u => u.Id), target, attackMove: true);
+
+        // 돌아올 길: 출발 무리의 중심으로 가는 흐름장을 병종(보병·기병)별로 하나씩
+        var backFields = new Dictionary<bool, FlowField>();
+        foreach (var unit in units)
+        {
+            if (!backFields.TryGetValue(unit.Stats.Mounted, out var back))
+                backFields[unit.Stats.Mounted] = back = FlowField.Build(Terrain, home, unit.Stats.Mounted);
+            unit.PatrolOther = (Terrain.NearestPassable(starts[unit.Id], unit.Stats.Mounted), back);
+        }
+    }
 
     /// <summary>공격 명령. 대상이 죽으면 근처의 다른 적을 자동으로 공격한다.</summary>
     public void IssueAttack(IEnumerable<int> unitIds, int targetId)
@@ -101,9 +185,25 @@ public sealed class GameWorld
         var units = unitIds.Select(Find).OfType<Unit>().ToList();
         if (units.Count == 0) return;
 
+        target = Terrain.NearestPassable(target);
+
+        // 흐름장은 보병용·기병용 각각 한 번만 만든다
+        var fields = new Dictionary<bool, FlowField>();
+        FlowField FieldFor(bool mounted)
+        {
+            if (!fields.TryGetValue(mounted, out var field))
+            {
+                long t0 = TickProfile.Now();
+                fields[mounted] = field = FlowField.Build(Terrain, target, mounted);
+                Profile.FlowBuilds++;
+                Profile.FlowMs += TickProfile.Ms(t0, TickProfile.Now());
+            }
+            return field;
+        }
+
         if (units.Count == 1)
         {
-            StartMove(units[0], target, null, attackMove);
+            StartMove(units[0], target, FieldFor(units[0].Stats.Mounted), null, attackMove);
             return;
         }
 
@@ -112,30 +212,36 @@ public sealed class GameWorld
         float spacing = units.Max(u => u.Stats.Radius) * 2.4f;
         var slots = Formation.Grid(units.Count, spacing, target - center);
 
-        // 슬롯마다 가장 가까운 미배정 유닛을 고르는 단순 탐욕 배정
-        var unassigned = new List<Unit>(units);
-        foreach (var offset in slots)
+        // 슬롯 배정: 진행 방향 기준으로 유닛과 슬롯을 같은 순서로 정렬해 짝짓는다 (수천 기에서도 O(n log n))
+        var forward = target - center;
+        forward = forward.LengthSquared() > 1e-6f ? Vector2.Normalize(forward) : Vector2.UnitY;
+        var right = new Vector2(-forward.Y, forward.X);
+        float Rank(Vector2 p) => MathF.Round(Vector2.Dot(p, forward) / spacing) * 100000f + Vector2.Dot(p, right);
+
+        var orderedUnits = units.OrderByDescending(u => Rank(u.Position - center)).ThenBy(u => u.TeamIndex).ToList();
+        var orderedSlots = slots.OrderByDescending(s => Rank(s)).ToList();
+
+        for (int i = 0; i < orderedUnits.Count; i++)
         {
-            var slot = target + offset;
-            var best = unassigned.MinBy(u => Vector2.DistanceSquared(u.Position, slot))!;
-            unassigned.Remove(best);
-            StartMove(best, slot, groupSpeed, attackMove);
+            var unit = orderedUnits[i];
+            StartMove(unit, Terrain.NearestPassable(target + orderedSlots[i], unit.Stats.Mounted), FieldFor(unit.Stats.Mounted), groupSpeed, attackMove);
         }
     }
 
-    private void StartMove(Unit unit, Vector2 target, float? groupSpeed, bool attackMove)
+    private static void StartMove(Unit unit, Vector2 slot, FlowField flow, float? groupSpeed, bool attackMove)
     {
         ClearOrders(unit);
         unit.AttackTargetId = null;
         unit.HasEngaged = false;
-        unit.Path = Pathfinder.FindPath(Terrain, unit.Position, target, unit.Stats.Mounted);
-        unit.PathIndex = 0;
-        unit.PathIsOrder = true;
-        if (unit.Path.Count == 0) return;
-
+        unit.Flow = flow;
+        unit.MoveTarget = slot;
         unit.GroupSpeed = groupSpeed;
-        unit.MoveTarget = unit.Path[^1];
-        if (attackMove) unit.AttackMoveTarget = unit.Path[^1];
+        // 첫 직선 확인 시점을 팀 안 순번으로 흩는다 (수천 기가 한 틱에 몰리지 않게). 그 전까지는 흐름장을 따른다.
+        unit.OrderDirect = false;
+        unit.OrderCheckTimer = (unit.TeamIndex % 30) / 60f;
+        unit.OrderBestDistance = float.MaxValue;
+        unit.OrderStallTime = 0f;
+        if (attackMove) unit.AttackMoveTarget = slot;
         else unit.ManualMove = true;
     }
 
@@ -144,6 +250,8 @@ public sealed class GameWorld
         unit.ManualMove = false;
         unit.MoveTarget = null;
         unit.AttackMoveTarget = null;
+        unit.PatrolOther = null;
+        unit.Flow = null;
         unit.GroupSpeed = null;
         unit.TargetIsManual = false;
         unit.Path.Clear();
@@ -156,11 +264,10 @@ public sealed class GameWorld
     public void Tick(float dt)
     {
         if (dt <= 0) return;
+        long tStart = TickProfile.Now();
+        long aStarExpansionsBefore = Pathfinder.TotalExpansions;
+        long nearestBefore = _grid.NearestChecks;
 
-        // 갱신 순서가 승패에 영향을 주지 않도록:
-        //  · 다른 유닛의 위치는 틱 시작 시점 값(TickStartPosition)으로만 본다
-        //  · 피해는 모았다가 ResolveDamage 에서 한꺼번에 적용한다
-        //  · 동점 판정은 팀 안 순번(TeamIndex)으로 한다
         foreach (var unit in _units)
         {
             unit.IsMoving = false;
@@ -169,37 +276,131 @@ public sealed class GameWorld
             unit.TickStartPosition = unit.Position;
         }
 
+        _grid.Rebuild(_units, u => u.TickStartPosition);
+        _chaseBuildBudget = ChaseFieldBuildsPerTick;
+        _tickNumber++;
+        long t1 = TickProfile.Now();
+
         foreach (var unit in _units)
         {
             if (unit.IsDead) continue;
             UpdateUnit(unit, dt);
         }
+        long t2 = TickProfile.Now();
 
         UpdateProjectiles(dt);
+        long t3 = TickProfile.Now();
         ResolveDamage();
+        long t4 = TickProfile.Now();
+
+        RebuildSeparationGrid();
+        long t5 = TickProfile.Now();
         SeparateUnits();
+        long t6 = TickProfile.Now();
 
         // 죽은 유닛 제거 (화면 쪽은 Unit 참조의 IsDead 로 사망 연출)
+        foreach (var dead in _units.Where(u => u.IsDead))
+        {
+            _byId.Remove(dead.Id);
+            _aliveByTeam[dead.Team]--;
+        }
         _units.RemoveAll(u => u.IsDead);
-        foreach (var id in _byId.Where(kv => kv.Value.IsDead).Select(kv => kv.Key).ToList())
-            _byId.Remove(id);
+        long t7 = TickProfile.Now();
+
+        var p = Profile;
+        p.Ticks++;
+        p.GridMs += TickProfile.Ms(tStart, t1) + TickProfile.Ms(t4, t5);
+        p.UnitsMs += TickProfile.Ms(t1, t2);
+        p.ProjectilesMs += TickProfile.Ms(t2, t3);
+        p.DamageMs += TickProfile.Ms(t3, t4);
+        p.SeparationMs += TickProfile.Ms(t5, t6);
+        p.CleanupMs += TickProfile.Ms(t6, t7);
+        double total = TickProfile.Ms(tStart, t7);
+        p.TotalMs += total;
+        p.MaxTickMs = Math.Max(p.MaxTickMs, total);
+        p.AStarExpansions += Pathfinder.TotalExpansions - aStarExpansionsBefore;
+        p.NearestChecks += _grid.NearestChecks - nearestBefore;
     }
 
     private void UpdateUnit(Unit unit, float dt)
     {
+        if (unit.IgnoreTimer > 0)
+        {
+            unit.IgnoreTimer -= dt;
+            if (unit.IgnoreTimer <= 0) unit.IgnoredTargetId = null;
+        }
+
         if (unit.ManualMove)
         {
-            FollowPath(unit, dt, useGroupSpeed: true);
-            if (!unit.HasPath) ClearOrders(unit);
+            if (FollowOrder(unit, dt)) ClearOrders(unit);
         }
         else
         {
             var target = CurrentTarget(unit, dt);
-            if (target is not null) UpdateCombat(unit, target, dt);
-            else if (unit.AttackMoveTarget is { } destination) ContinueAttackMove(unit, destination, dt);
+            if (target is not null)
+            {
+                UpdateCombat(unit, target, dt);
+                // 싸우느라 슬롯에서 멀어졌을 수 있으니 진척 기준을 다시 잡는다
+                unit.OrderBestDistance = float.MaxValue;
+                unit.OrderStallTime = 0f;
+            }
+            else if (unit.AttackMoveTarget is not null && FollowOrder(unit, dt))
+            {
+                if (unit.PatrolOther is { } other)
+                {
+                    // 순찰: 한쪽 끝에 닿으면 반대쪽 끝으로 공격 이동을 이어 간다
+                    var here = (unit.AttackMoveTarget.Value, unit.Flow!);
+                    float? speed = unit.GroupSpeed;
+                    StartMove(unit, other.Slot, other.Flow, speed, attackMove: true);
+                    unit.PatrolOther = here;
+                }
+                else ClearOrders(unit);
+            }
         }
 
         if (!unit.IsMoving) unit.RunDistance = 0;
+    }
+
+    /// <summary>
+    /// 명령 목표(슬롯)로 이동. 직선으로 가도 되면 직선, 아니면 흐름장을 따른다.
+    /// 도착하면 true.
+    /// </summary>
+    private bool FollowOrder(Unit unit, float dt)
+    {
+        if (unit.MoveTarget is not { } slot) return true;
+
+        unit.OrderCheckTimer -= dt;
+        if (unit.OrderCheckTimer <= 0)
+        {
+            unit.OrderCheckTimer = OrderCheckInterval;
+            if (unit.Flow is null) unit.OrderDirect = true;
+            else if (Vector2.DistanceSquared(unit.Position, slot) > OrderDirectCheckRange * OrderDirectCheckRange) unit.OrderDirect = false;
+            else
+            {
+                Profile.DirectChecks++;
+                unit.OrderDirect = Pathfinder.IsDirectRouteOk(Terrain, unit.Position, slot, unit.Stats.Mounted);
+            }
+        }
+
+        var waypoint = unit.OrderDirect || unit.Flow is null ? slot : unit.Flow.NextWaypoint(unit.Position);
+        // 흐름장이 그룹 목표 칸에 닿으면 각자 슬롯으로
+        if (unit.Flow is not null && waypoint == unit.Flow.Goal) waypoint = slot;
+
+        MoveToward(unit, waypoint, dt, useGroupSpeed: true);
+
+        float distance = Vector2.Distance(unit.Position, slot);
+        if (distance < 1e-3f) return true;
+
+        // 슬롯이 통행 불가 칸 옆이거나 멈춘 아군에 막히면 영원히 못 닿으므로, 진척이 없으면 도착으로 처리한다
+        if (distance < unit.OrderBestDistance - 0.1f)
+        {
+            unit.OrderBestDistance = distance;
+            unit.OrderStallTime = 0f;
+        }
+        else unit.OrderStallTime += dt;
+
+        bool near = distance <= unit.Stats.Radius * 2f + 1.5f;
+        return (near && unit.OrderStallTime >= NearStallTime) || unit.OrderStallTime >= FarStallTime;
     }
 
     /// <summary>공격 대상을 정리하고 돌려준다. 없으면 새로 찾고, 자동 대상이면 더 가까운 적으로 바꾼다.</summary>
@@ -210,10 +411,15 @@ public sealed class GameWorld
         {
             unit.AttackTargetId = null;
             unit.TargetIsManual = false;
+
+            unit.SearchTimer -= dt;
+            if (unit.SearchTimer > 0) return null;
+
             // 공격 이동 중이면 시야 안만, 이미 싸운 유닛은 남은 적이 어디 있든 찾아간다
-            float range = unit.AttackMoveTarget is null && unit.HasEngaged ? float.MaxValue : unit.Stats.SightRange;
+            float range = unit.AttackMoveTarget is null && unit.HasEngaged ? float.MaxValue : SightOf(unit);
             target = FindNearestEnemy(unit, range);
             if (target is not null) SetAutoTarget(unit, target);
+            else unit.SearchTimer = SearchInterval;
             return target;
         }
 
@@ -223,7 +429,7 @@ public sealed class GameWorld
             if (unit.RetargetTimer <= 0)
             {
                 unit.RetargetTimer = RetargetInterval;
-                var nearest = FindNearestEnemy(unit, unit.Stats.SightRange);
+                var nearest = FindNearestEnemy(unit, SightOf(unit));
                 if (nearest is not null && nearest != target
                     && Vector2.Distance(unit.TickStartPosition, nearest.TickStartPosition)
                        < Vector2.Distance(unit.TickStartPosition, target.TickStartPosition) - 1f)
@@ -236,26 +442,13 @@ public sealed class GameWorld
         return target;
     }
 
-    private void ContinueAttackMove(Unit unit, Vector2 destination, float dt)
-    {
-        // 싸우느라 추격 경로로 바뀌었으면 목표 지점까지 경로를 다시 잡는다
-        if (!unit.PathIsOrder)
-        {
-            unit.Path = Pathfinder.FindPath(Terrain, unit.Position, destination, unit.Stats.Mounted);
-            unit.PathIndex = 0;
-            unit.PathIsOrder = true;
-        }
-
-        FollowPath(unit, dt, useGroupSpeed: true);
-        if (!unit.HasPath) ClearOrders(unit);
-    }
-
     private static void SetAutoTarget(Unit unit, Unit target)
     {
         unit.AttackTargetId = target.Id;
         unit.TargetIsManual = false;
         unit.RepathTimer = 0;
         unit.RetargetTimer = RetargetInterval;
+        unit.SearchTimer = 0;
     }
 
     private void UpdateCombat(Unit unit, Unit target, float dt)
@@ -264,23 +457,136 @@ public sealed class GameWorld
         {
             unit.Path.Clear();
             unit.PathIndex = 0;
-            unit.PathIsOrder = false;
             FaceTowards(unit, target.TickStartPosition);
             if (unit.Cooldown <= 0)
                 PerformAttack(unit, target, Terrain.InfoAt(unit.TickStartPosition), Terrain.InfoAt(target.TickStartPosition));
             return;
         }
 
-        // 추격 (자기 속도로)
-        unit.RepathTimer -= dt;
-        if (unit.RepathTimer <= 0 || !unit.HasPath || unit.PathIsOrder)
+        // 대상이 바뀌면 추격 기록을 새로 시작
+        if (unit.ChaseTargetId != target.Id)
         {
-            unit.Path = Pathfinder.FindPath(Terrain, unit.Position, target.TickStartPosition, unit.Stats.Mounted);
-            unit.PathIndex = 0;
-            unit.PathIsOrder = false;
-            unit.RepathTimer = RepathInterval;
+            unit.ChaseTargetId = target.Id;
+            unit.ChaseBestDistance = float.MaxValue;
+            unit.ChaseStallTime = 0f;
+            unit.ChaseField = null;
+            unit.ChaseDirect = true;
+            unit.RepathTimer = 0;
         }
-        FollowPath(unit, dt, useGroupSpeed: false);
+
+        // 오래 다가가지 못하면(막힘·높은 산 위 등) 그 적을 포기하고 다른 적을 고른다.
+        // 흐름장을 따라 돌아가는 중이면 직선 거리 대신 흐름장의 남은 비용으로 진척을 본다
+        // (능선을 돌아갈 때는 직선 거리가 한동안 늘어난다).
+        float distance = Vector2.Distance(unit.TickStartPosition, target.TickStartPosition);
+        float progress = distance;
+        if (!unit.ChaseDirect && unit.ChaseField is { } following)
+        {
+            float remaining = following.CostAt(unit.TickStartPosition);
+            if (!float.IsPositiveInfinity(remaining)) progress = remaining;
+        }
+        if (progress < unit.ChaseBestDistance - 0.2f)
+        {
+            unit.ChaseBestDistance = progress;
+            unit.ChaseStallTime = 0f;
+        }
+        else
+        {
+            unit.ChaseStallTime += dt;
+            if (unit.ChaseStallTime >= ChaseGiveUpTime)
+            {
+                GiveUpTarget(unit, target);
+                return;
+            }
+        }
+
+        // 추격 (자기 속도로): 통행만 되면 직선, 아니면 대상 구역의 공유 흐름장을 따른다
+        unit.RepathTimer -= dt;
+        if (unit.RepathTimer <= 0)
+        {
+            unit.RepathTimer = RepathInterval;
+            Profile.DirectChecks++;
+            unit.ChaseDirect = Pathfinder.IsLinePassable(Terrain, unit.Position, target.TickStartPosition, unit.Stats.Mounted);
+            if (!unit.ChaseDirect)
+            {
+                var field = ChaseFieldFor(target.TickStartPosition, unit.Stats.Mounted, unit.Position, distance);
+                if (field is null) unit.RepathTimer = 0;   // 이번 틱 생성 예산이 없으면 다음 틱에
+                else if (field.Reachable(unit.Position))
+                {
+                    // 따르는 흐름장이 바뀌면 비용 기준도 바뀌므로 진척 기록을 새로 시작
+                    if (!ReferenceEquals(unit.ChaseField, field)) unit.ChaseBestDistance = float.MaxValue;
+                    unit.ChaseField = field;
+                }
+                else if (field.Complete)
+                {
+                    GiveUpTarget(unit, target);   // 끝까지 계산했는데 닿지 않음 = 갈 수 없는 대상
+                    return;
+                }
+                else
+                {
+                    unit.ChaseField = null;      // 이번 틱 예산이 없어 넓히지 못함: 다음 틱에 다시 요청
+                    unit.RepathTimer = 0;
+                }
+            }
+        }
+
+        var waypoint = target.TickStartPosition;
+        if (!unit.ChaseDirect && unit.ChaseField is { } chase)
+        {
+            var next = chase.NextWaypoint(unit.Position);
+            if (next != chase.Goal) waypoint = next;
+        }
+        MoveToward(unit, waypoint, dt, useGroupSpeed: false);
+    }
+
+    /// <summary>닿을 수 없는 적을 포기하고 잠시 무시한다. 다음 틱에 다른 적을 찾는다.</summary>
+    private static void GiveUpTarget(Unit unit, Unit target)
+    {
+        unit.IgnoredTargetId = target.Id;
+        unit.IgnoreTimer = IgnoreDuration;
+        unit.AttackTargetId = null;
+        unit.TargetIsManual = false;
+        unit.ChaseTargetId = null;
+        unit.ChaseField = null;
+        unit.SearchTimer = 0;
+    }
+
+    /// <summary>
+    /// 대상 위치가 속한 구역의 추격 흐름장. 없거나 오래됐으면 만든다 (틱당 생성 수 제한, 넘치면 null).
+    /// </summary>
+    private FlowField? ChaseFieldFor(Vector2 targetPosition, bool mounted, Vector2 requester, float requesterDistance)
+    {
+        var (cx, cy) = Terrain.CellOf(targetPosition);
+        var key = (cx / ChaseBucketCells, cy / ChaseBucketCells, mounted);
+        bool cached = _chaseFields.TryGetValue(key, out var entry) && _tickNumber - entry.BuiltTick < ChaseFieldLifetimeTicks;
+        bool widen = false;
+        if (cached)
+        {
+            // 가까운 유닛 기준으로 좁게 만든 흐름장이 이 유닛까지 안 닿으면, 예산이 있을 때 넓혀서 다시 만든다
+            bool covers = entry.Field.Complete || entry.Field.Reachable(requester);
+            if (covers || _chaseBuildBudget <= 0 || _tickNumber < _nextWidenTick) return entry.Field;
+            widen = true;
+            _nextWidenTick = _tickNumber + WidenIntervalTicks;
+        }
+        if (_chaseBuildBudget <= 0) return null;
+        _chaseBuildBudget--;
+
+        if (!cached && _chaseFields.Count >= MaxChaseFields)
+        {
+            // 가장 오래된 것을 지운다
+            var oldest = _chaseFields.MinBy(kv => kv.Value.BuiltTick).Key;
+            _chaseFields.Remove(oldest);
+        }
+
+        long t0 = TickProfile.Now();
+        // 처음에는 요청한 유닛까지 돌아갈 만큼만 계산한다 (가까운 추격은 아주 싸다).
+        // 그래도 닿지 않는 유닛이 있으면(능선을 크게 돌아가야 함) 끝까지 계산해 다시 만든다.
+        // (넓힌 계산은 비싸므로 WidenIntervalTicks 틱에 한 번만)
+        float maxCost = widen ? requesterDistance * 4f + 200f : requesterDistance * 1.5f + 40f;
+        var field = FlowField.Build(Terrain, targetPosition, mounted, maxCost);
+        Profile.FlowBuilds++;
+        Profile.FlowMs += TickProfile.Ms(t0, TickProfile.Now());
+        _chaseFields[key] = (field, _tickNumber);
+        return field;
     }
 
     /// <summary>틱 시작 시점 위치 기준으로 사거리 안인지.</summary>
@@ -354,26 +660,27 @@ public sealed class GameWorld
             React(target, attacker);
 
         // 근처에서 쉬고 있는 아군은 가장 가까이에서 맞은 아군의 공격자에게 반응한다
-        foreach (var ally in _units)
+        var alerts = new Dictionary<Unit, (Unit Victim, float Distance)>();
+        foreach (var victim in reactions.Keys)
         {
-            if (ally.IsDead || ally.ManualMove || ally.AttackTargetId is not null) continue;
-
-            Unit? nearestVictim = null;
-            float nearestDist = AllyAlertRadius;
-            foreach (var victim in reactions.Keys)
+            _grid.Query(victim.Position, AllyAlertRadius + 2f, _queryBuffer);
+            foreach (var ally in _queryBuffer)
             {
-                if (victim == ally || victim.Team != ally.Team) continue;
+                if (ally == victim || ally.Team != victim.Team || ally.IsDead) continue;
+                if (ally.ManualMove || ally.AttackTargetId is not null) continue;
+                if (ally.IgnoredTargetId is { } ignored && reactions[victim].Id == ignored) continue;
                 float d = Vector2.Distance(ally.Position, victim.Position);
-                if (d < nearestDist || (nearestVictim is not null && d == nearestDist && victim.TeamIndex < nearestVictim.TeamIndex))
-                {
-                    nearestDist = d;
-                    nearestVictim = victim;
-                }
+                if (d > AllyAlertRadius) continue;
+                if (alerts.TryGetValue(ally, out var current)
+                    && (d > current.Distance || (d == current.Distance && victim.TeamIndex >= current.Victim.TeamIndex)))
+                    continue;
+                alerts[ally] = (victim, d);
             }
-
-            if (nearestVictim is null) continue;
+        }
+        foreach (var (ally, (victim, _)) in alerts)
+        {
             ally.HasEngaged = true;
-            SetAutoTarget(ally, reactions[nearestVictim]);
+            SetAutoTarget(ally, reactions[victim]);
         }
 
         _pendingDamage.Clear();
@@ -399,6 +706,7 @@ public sealed class GameWorld
     private void React(Unit unit, Unit attacker)
     {
         if (unit.ManualMove) return;
+        if (unit.IgnoredTargetId == attacker.Id) return;   // 닿을 수 없어 포기한 적에게 다시 끌려가지 않는다
 
         var current = unit.AttackTargetId is { } id ? Find(id) : null;
         if (current is null || current.IsDead)
@@ -440,61 +748,43 @@ public sealed class GameWorld
         _projectiles.RemoveAll(p => p.Done);
     }
 
-    /// <summary>경로를 따라 이동. useGroupSpeed 면 그룹 속도(가장 느린 유닛)에 맞춘다.</summary>
-    private void FollowPath(Unit unit, float dt, bool useGroupSpeed)
+    private float StepLength(Unit unit, float dt, bool useGroupSpeed)
     {
         float speed = unit.Stats.MoveSpeed;
         if (useGroupSpeed && unit.GroupSpeed is { } groupSpeed) speed = MathF.Min(speed, groupSpeed);
-        float step = speed * Terrain.InfoAt(unit.Position).SpeedFor(unit.Stats.Mounted) * dt;
-        float moved = 0;
+        // 기병이 밀려서 못 가는 칸(높은 산)에 들어가 있으면 빠져나올 수 있게 산 1단계 속도로 움직인다
+        float terrain = Terrain.InfoAt(unit.Position).SpeedFor(unit.Stats.Mounted);
+        if (terrain <= 0f) terrain = TerrainInfo.Mountain(1).SpeedFor(unit.Stats.Mounted);
+        return speed * terrain * dt;
+    }
 
-        while (step > 1e-6f && unit.HasPath)
-        {
-            var waypoint = unit.Path[unit.PathIndex];
-            var toWaypoint = waypoint - unit.Position;
-            float distance = toWaypoint.Length();
+    /// <summary>지형 높이를 반영한 시야 (틱 시작 위치 기준).</summary>
+    private float SightOf(Unit unit) => CombatRules.EffectiveSight(unit.Stats, Terrain.InfoAt(unit.TickStartPosition));
 
-            if (distance > 1e-4f) unit.Facing = toWaypoint / distance;
+    /// <summary>한 지점을 향해 이동. 다음 위치가 통행 불가면 멈춘다.</summary>
+    private void MoveToward(Unit unit, Vector2 point, float dt, bool useGroupSpeed)
+    {
+        var toPoint = point - unit.Position;
+        float distance = toPoint.Length();
+        if (distance < 1e-6f) return;
 
-            if (distance <= step)
-            {
-                unit.Position = waypoint;
-                step -= distance;
-                moved += distance;
-                unit.PathIndex++;
-            }
-            else
-            {
-                unit.Position += toWaypoint / distance * step;
-                moved += step;
-                step = 0;
-            }
-        }
+        float step = MathF.Min(StepLength(unit, dt, useGroupSpeed), distance);
+        var direction = toPoint / distance;
+        var next = step >= distance ? point : unit.Position + direction * step;
+        unit.Facing = direction;
+        if (!Terrain.IsPassable(next, unit.Stats.Mounted)) return;
 
-        if (moved > 0)
-        {
-            unit.IsMoving = true;
-            unit.DistanceTravelled += moved;
-            unit.RunDistance += moved;
-        }
+        unit.Position = next;
+        unit.IsMoving = true;
+        unit.DistanceTravelled += step;
+        unit.RunDistance += step;
     }
 
     private Unit? FindNearestEnemy(Unit unit, float range)
     {
-        Unit? best = null;
-        float bestDist = range;
-        foreach (var other in _units)
-        {
-            if (other.Team == unit.Team || other.IsDead) continue;
-            float d = Vector2.Distance(unit.TickStartPosition, other.TickStartPosition) - other.Stats.Radius;
-            // 거리가 같으면 팀 안 순번이 작은 쪽 (전역 Id 는 스폰 순서라 팀 간 대칭이 깨진다)
-            if (d < bestDist || (best is not null && d == bestDist && other.TeamIndex < best.TeamIndex))
-            {
-                bestDist = d;
-                best = other;
-            }
-        }
-        return best;
+        if (unit.IgnoredTargetId is { } ignored)
+            return _grid.FindNearest(unit.TickStartPosition, range, other => other.Team != unit.Team && !other.IsDead && other.Id != ignored);
+        return _grid.FindNearestEnemy(unit.TickStartPosition, range, unit.Team);
     }
 
     private static void FaceTowards(Unit unit, Vector2 point)
@@ -510,41 +800,78 @@ public sealed class GameWorld
     /// </summary>
     private void SeparateUnits()
     {
-        var pushes = new Vector2[_units.Count];
-        var contributions = new List<(int Key, Vector2 Push)>();
+        int n = _units.Count;
+        if (_pushes.Length < n) _pushes = new Vector2[Math.Max(n, _pushes.Length * 2)];
+        Array.Clear(_pushes, 0, n);
+        var contributions = _contributions;
 
-        for (int i = 0; i < _units.Count; i++)
+        for (int i = 0; i < n; i++)
         {
             var self = _units[i];
+            if (self.IsDead) continue;
             contributions.Clear();
 
-            foreach (var other in _units)
+            var (cx, cy) = SeparationCellOf(self.Position);
+            for (int y = Math.Max(0, cy - 1); y <= Math.Min(_sepRows - 1, cy + 1); y++)
             {
-                if (other == self) continue;
-                var away = self.Position - other.Position;
-                float minDistance = self.Stats.Radius + other.Stats.Radius;
-                float distSq = away.LengthSquared();
-                if (distSq >= minDistance * minDistance) continue;
+                for (int x = Math.Max(0, cx - 1); x <= Math.Min(_sepCols - 1, cx + 1); x++)
+                {
+                    for (int j = _sepHead[y * _sepCols + x]; j >= 0; j = _sepNext[j])
+                    {
+                        if (j == i) continue;
+                        var other = _units[j];
+                        var away = self.Position - other.Position;
+                        float minDistance = self.Stats.Radius + other.Stats.Radius;
+                        float distSq = away.LengthSquared();
+                        if (distSq >= minDistance * minDistance) continue;
 
-                float distance = MathF.Sqrt(distSq);
-                // 완전히 겹치면 자기 진행 방향의 반대로 물러난다 (팀 간 대칭)
-                var normal = distance > 1e-4f ? away / distance : -self.Facing;
-                float overlap = minDistance - distance;
+                        float distance = MathF.Sqrt(distSq);
+                        // 완전히 겹치면 자기 진행 방향의 반대로 물러난다 (팀 간 대칭)
+                        var normal = distance > 1e-4f ? away / distance : -self.Facing;
+                        float overlap = minDistance - distance;
 
-                int key = (other.Team == self.Team ? 0 : 1_000_000) + other.TeamIndex;
-                contributions.Add((key, normal * (overlap * PushShare(self, other))));
+                        long key = (other.Team == self.Team ? 0L : 1L << 40) + ((long)other.Team << 32) + other.TeamIndex;
+                        contributions.Add((key, normal * (overlap * PushShare(self, other))));
+                    }
+                }
             }
 
-            contributions.Sort((x, y) => x.Key.CompareTo(y.Key));
-            foreach (var (_, push) in contributions) pushes[i] += push;
+            if (contributions.Count == 0) continue;
+            if (contributions.Count > 1) contributions.Sort(ByKey);
+            foreach (var (_, push) in contributions) _pushes[i] += push;
         }
 
+        for (int i = 0; i < n; i++)
+        {
+            if (_pushes[i] == Vector2.Zero) continue;
+            var moved = _units[i].Position + _pushes[i];
+            if (Terrain.IsPassable(moved, _units[i].Stats.Mounted)) _units[i].Position = moved;
+        }
+    }
+
+    /// <summary>밀어내기 격자를 현재 위치로 다시 채운다 (칸마다 유닛 번호 연결 목록).</summary>
+    private void RebuildSeparationGrid()
+    {
+        // 지난번에 채운 칸만 비운다 (1m 칸이라 맵 전체를 비우면 칸이 너무 많다)
+        foreach (int c in _sepUsed) _sepHead[c] = -1;
+        _sepUsed.Clear();
+        if (_sepNext.Length < _units.Count) _sepNext = new int[Math.Max(_units.Count, _sepNext.Length * 2)];
         for (int i = 0; i < _units.Count; i++)
         {
-            if (pushes[i] == Vector2.Zero) continue;
-            var moved = _units[i].Position + pushes[i];
-            if (Terrain.IsPassable(moved)) _units[i].Position = moved;
+            if (_units[i].IsDead) continue;
+            var (cx, cy) = SeparationCellOf(_units[i].Position);
+            int c = cy * _sepCols + cx;
+            if (_sepHead[c] < 0) _sepUsed.Add(c);
+            _sepNext[i] = _sepHead[c];
+            _sepHead[c] = i;
         }
+    }
+
+    private (int X, int Y) SeparationCellOf(Vector2 p)
+    {
+        int x = (int)MathF.Floor((p.X + Terrain.HalfWidth) / SeparationCellSize);
+        int y = (int)MathF.Floor((p.Y + Terrain.HalfHeight) / SeparationCellSize);
+        return (Math.Clamp(x, 0, _sepCols - 1), Math.Clamp(y, 0, _sepRows - 1));
     }
 
     /// <summary>겹침 해소에서 self 가 떠안는 몫. 정지한 유닛이 길을 비켜준다.</summary>

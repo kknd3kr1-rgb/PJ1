@@ -17,7 +17,7 @@ public sealed record UnitStats
     public required float MoveSpeed { get; init; }
 
     /// <summary>충돌 반경 (m).</summary>
-    public float Radius { get; init; } = 0.45f;
+    public float Radius { get; init; } = 0.225f;
 
     /// <summary>1회 공격 기본 피해.</summary>
     public required float Damage { get; init; }

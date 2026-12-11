@@ -87,9 +87,45 @@ public sealed class Unit
     /// <summary>공격 이동 목표. 가는 길에 시야 안의 적과 싸우고, 다 잡으면 다시 이 지점으로 간다.</summary>
     internal Vector2? AttackMoveTarget { get; set; }
 
+    /// <summary>순찰 중이면 반대쪽 끝 (슬롯, 흐름장). 한쪽 끝에 도착하면 서로 바꿔 공격 이동을 이어 간다.</summary>
+    internal (Vector2 Slot, FlowField Flow)? PatrolOther { get; set; }
+
+    /// <summary>순찰 중인지.</summary>
+    public bool IsPatrolling => PatrolOther is not null;
+
     /// <summary>그룹 명령 시 맞춰 갈 속도 (가장 느린 유닛 기준). null 이면 자기 속도.</summary>
     internal float? GroupSpeed { get; set; }
 
-    /// <summary>현재 Path 가 명령(이동·공격 이동) 경로이면 true, 추격 경로이면 false.</summary>
-    internal bool PathIsOrder { get; set; }
+    /// <summary>이동·공격 이동 명령에 쓰는 공유 흐름장.</summary>
+    internal FlowField? Flow { get; set; }
+
+    /// <summary>명령 목표(슬롯)까지 직선으로 가도 되는지 (주기적으로 다시 확인).</summary>
+    internal bool OrderDirect { get; set; }
+    internal float OrderCheckTimer { get; set; }
+
+    /// <summary>이번 명령에서 슬롯에 가장 가까웠던 거리 (진척 판정용).</summary>
+    internal float OrderBestDistance { get; set; } = float.MaxValue;
+
+    /// <summary>슬롯에 더 가까워지지 못한 시간 (초).</summary>
+    internal float OrderStallTime { get; set; }
+
+    /// <summary>추격 대상까지 직선으로 가도 되는지. false 면 추격 흐름장(ChaseField)을 따른다.</summary>
+    internal bool ChaseDirect { get; set; } = true;
+
+    /// <summary>추격용 공유 흐름장 (대상 주변 구역마다 하나).</summary>
+    internal FlowField? ChaseField { get; set; }
+
+    /// <summary>지금 쫓는 대상 (바뀌면 추격 진척 기록을 새로 시작).</summary>
+    internal int? ChaseTargetId { get; set; }
+
+    /// <summary>이번 추격에서 대상에 가장 가까웠던 거리, 더 가까워지지 못한 시간 (초).</summary>
+    internal float ChaseBestDistance { get; set; } = float.MaxValue;
+    internal float ChaseStallTime { get; set; }
+
+    /// <summary>닿을 수 없어 잠시 무시하는 적과 남은 시간 (초).</summary>
+    internal int? IgnoredTargetId { get; set; }
+    internal float IgnoreTimer { get; set; }
+
+    /// <summary>대상이 없을 때 다음 탐색까지 남은 시간 (수천 유닛이 매 틱 탐색하지 않도록).</summary>
+    internal float SearchTimer { get; set; }
 }

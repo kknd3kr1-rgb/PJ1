@@ -1,0 +1,64 @@
+{
+	"name": "pj1-todo-tab",
+	"displayName": "PJ1 할 일",
+	"description": "PJ1 작업 폴더의 docs/TODO.md 를 오른쪽 사이드바에 표시 (PJ1 창에서만 동작)",
+	"version": "0.2.0",
+	"publisher": "local",
+	"engines": {
+		"vscode": "^1.100.0"
+	},
+	"categories": [
+		"Other"
+	],
+	"main": "./extension.js",
+	"activationEvents": [
+		"workspaceContains:docs/TODO.md"
+	],
+	"contributes": {
+		"viewsContainers": {
+			"secondarySidebar": [
+				{
+					"id": "pj1Todo",
+					"title": "PJ1 할 일",
+					"icon": "media/icon.svg"
+				}
+			]
+		},
+		"views": {
+			"pj1Todo": [
+				{
+					"type": "webview",
+					"id": "pj1Todo.view",
+					"name": "할 일",
+					"when": "pj1Todo.active"
+				}
+			]
+		},
+		"commands": [
+			{
+				"command": "pj1Todo.refresh",
+				"title": "PJ1 할 일 새로 고침",
+				"icon": "$(refresh)"
+			},
+			{
+				"command": "pj1Todo.open",
+				"title": "PJ1 할 일 파일 열기",
+				"icon": "$(go-to-file)"
+			}
+		],
+		"menus": {
+			"view/title": [
+				{
+					"command": "pj1Todo.refresh",
+					"when": "view == pj1Todo.view",
+					"group": "navigation"
+				},
+				{
+					"command": "pj1Todo.open",
+					"when": "view == pj1Todo.view",
+					"group": "navigation"
+				}
+			]
+		}
+	}
+}

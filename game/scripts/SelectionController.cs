@@ -1,20 +1,27 @@
 using Godot;
 using PJ1.Core;
+using NVec2 = System.Numerics.Vector2;
 
 namespace PJ1.Game;
 
+/// <summary>대기 중인 명령 단축키 (A·M·P 를 누른 뒤 좌클릭할 지점을 기다리는 상태).</summary>
+public enum PendingCommand { None, Attack, Move, Patrol }
+
 /// <summary>
-/// 마우스 입력 처리: 좌클릭·드래그로 아군 선택, 우클릭으로 이동 또는 공격 명령,
-/// Ctrl+우클릭으로 공격 이동 (A 는 카메라 이동 키와 겹쳐서 Ctrl 사용).
-/// Shift 를 누른 채 선택하면 기존 선택에 추가한다. H 키는 정지.
+/// 마우스·키 입력 처리.
+/// 좌클릭·드래그: 화면 안 아군 선택 (Shift 추가) / F2: 전군 선택 /
+/// 우클릭: 이동, 적 우클릭: 공격 / Ctrl+우클릭: 공격 이동 /
+/// 단축키: A 공격 · M 이동 · P 순찰 (누른 뒤 좌클릭으로 지점 지정, 우클릭·Esc 취소) / S 정지.
+/// 미니맵 명령은 <see cref="CommandAtMap"/> 으로 들어온다.
 /// </summary>
 public partial class SelectionController : Node
 {
     private const float DragThreshold = 6f;     // 이 이상 움직여야 드래그 선택으로 본다 (픽셀)
-    private const float ClickPickRadius = 28f;  // 클릭으로 유닛을 고르는 허용 거리 (픽셀)
+    private const float ClickPickRadius = 16f;  // 클릭으로 유닛을 고르는 허용 거리 (픽셀)
 
     private GameWorld _world = null!;
     private RtsCamera _camera = null!;
+    private TerrainView _terrain = null!;
     private SelectionOverlay _overlay = null!;
     private Node3D _markerParent = null!;
     private Dictionary<int, UnitView> _views = null!;
@@ -25,14 +32,18 @@ public partial class SelectionController : Node
 
     public int PlayerTeam { get; set; }
 
+    /// <summary>A·M·P 단축키로 지점 지정을 기다리는 명령.</summary>
+    public PendingCommand Pending { get; private set; }
+
     public IReadOnlyCollection<int> Selected => _selected;
 
     public int SelectedCount => _selected.Count;
 
-    public void Init(GameWorld world, RtsCamera camera, SelectionOverlay overlay, Node3D markerParent, Dictionary<int, UnitView> views)
+    public void Init(GameWorld world, RtsCamera camera, TerrainView terrain, SelectionOverlay overlay, Node3D markerParent, Dictionary<int, UnitView> views)
     {
         _world = world;
         _camera = camera;
+        _terrain = terrain;
         _overlay = overlay;
         _markerParent = markerParent;
         _views = views;
@@ -48,6 +59,11 @@ public partial class SelectionController : Node
     {
         switch (@event)
         {
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mb when Pending != PendingCommand.None:
+                // 단축키 명령의 지점 지정
+                ExecutePending(mb.Position);
+                break;
+
             case InputEventMouseButton { ButtonIndex: MouseButton.Left } mb:
                 if (mb.Pressed)
                 {
@@ -68,14 +84,94 @@ public partial class SelectionController : Node
                 break;
 
             case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } mb:
-                if (mb.CtrlPressed) CommandAttackMove(mb.Position);
+                if (Pending != PendingCommand.None) SetPending(PendingCommand.None);   // 우클릭은 단축키 명령 취소
+                else if (mb.CtrlPressed) CommandAttackMove(mb.Position);
                 else Command(mb.Position);
                 break;
 
-            case InputEventKey { Pressed: true, Echo: false, Keycode: Key.H }:
+            case InputEventKey { Pressed: true, Echo: false, Keycode: Key.A }:
+                SetPending(PendingCommand.Attack);
+                break;
+            case InputEventKey { Pressed: true, Echo: false, Keycode: Key.M }:
+                SetPending(PendingCommand.Move);
+                break;
+            case InputEventKey { Pressed: true, Echo: false, Keycode: Key.P }:
+                SetPending(PendingCommand.Patrol);
+                break;
+            case InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }:
+                SetPending(PendingCommand.None);
+                break;
+
+            case InputEventKey { Pressed: true, Echo: false, Keycode: Key.S }:
+                SetPending(PendingCommand.None);
                 _world.Stop(_selected);
                 break;
+
+            case InputEventKey { Pressed: true, Echo: false, Keycode: Key.F2 }:
+                SelectAllArmy();
+                break;
         }
+    }
+
+    /// <summary>F2: 살아 있는 아군 전체 선택.</summary>
+    public void SelectAllArmy()
+    {
+        _selected.Clear();
+        foreach (var view in PlayerViews()) _selected.Add(view.Unit.Id);
+        RefreshSelectionVisuals();
+    }
+
+    /// <summary>미니맵 우클릭: 지면 좌표로 이동 또는 공격 이동.</summary>
+    public void CommandAtMap(NVec2 point, bool attackMove)
+        => IssueAt(point, attackMove ? PendingCommand.Attack : PendingCommand.Move);
+
+    /// <summary>미니맵 좌클릭으로 단축키 명령의 지점을 지정.</summary>
+    public void ExecutePendingAtMap(NVec2 point)
+    {
+        var command = Pending;
+        SetPending(PendingCommand.None);
+        IssueAt(point, command);
+    }
+
+    /// <summary>단축키 명령 대기 상태를 바꾼다. 선택한 아군이 없으면 대기하지 않는다. 대기 중에는 십자 커서.</summary>
+    public void SetPending(PendingCommand command)
+    {
+        if (_selected.Count == 0) command = PendingCommand.None;
+        Pending = command;
+        Input.SetDefaultCursorShape(command == PendingCommand.None ? Input.CursorShape.Arrow : Input.CursorShape.Cross);
+    }
+
+    /// <summary>A·M·P 다음 좌클릭: A 는 적을 찍으면 그 적을 공격, 땅이면 공격 이동.</summary>
+    private void ExecutePending(Vector2 screen)
+    {
+        var command = Pending;
+        SetPending(PendingCommand.None);
+        if (_selected.Count == 0) return;
+
+        if (command == PendingCommand.Attack)
+        {
+            var enemy = PickNearest(screen, AliveViews().Where(v => v.Unit.Team != PlayerTeam));
+            if (enemy is not null)
+            {
+                _world.IssueAttack(_selected, enemy.Unit.Id);
+                _markerParent.AddChild(ClickMarker.Create(enemy.WorldPosition, attack: true));
+                return;
+            }
+        }
+        if (_camera.GroundPointFromScreen(screen) is not { } ground) return;
+        IssueAt(Conv.ToCore(ground), command);
+    }
+
+    private void IssueAt(NVec2 point, PendingCommand command)
+    {
+        if (_selected.Count == 0 || command == PendingCommand.None) return;
+        switch (command)
+        {
+            case PendingCommand.Attack: _world.IssueAttackMove(_selected, point); break;
+            case PendingCommand.Move: _world.IssueMove(_selected, point); break;
+            case PendingCommand.Patrol: _world.IssuePatrol(_selected, point); break;
+        }
+        _markerParent.AddChild(ClickMarker.Create(Conv.ToGodot(point, _terrain.HeightAt(point)), attack: command != PendingCommand.Move));
     }
 
     private void FinishSelection(Vector2 start, Vector2 end, bool additive)
@@ -107,7 +203,7 @@ public partial class SelectionController : Node
         if (enemy is not null)
         {
             _world.IssueAttack(_selected, enemy.Unit.Id);
-            _markerParent.AddChild(ClickMarker.Create(enemy.GlobalPosition, attack: true));
+            _markerParent.AddChild(ClickMarker.Create(enemy.WorldPosition, attack: true));
             return;
         }
 

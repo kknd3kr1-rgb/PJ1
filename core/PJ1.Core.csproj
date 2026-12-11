@@ -3,6 +3,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
+    <!-- 수천 기 시뮬레이션: 디버그 빌드에서도 최적화 (끄면 규칙 계산이 5~7배 느려짐) -->
+    <Optimize>true</Optimize>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>PJ1.Core</RootNamespace>
   </PropertyGroup>

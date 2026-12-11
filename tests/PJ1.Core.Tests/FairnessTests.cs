@@ -10,13 +10,15 @@ public class FairnessTests
     private static readonly Vector2 EastStart = new(15, 0);
 
     /// <summary>Main 과 같은 대열: 모든 병종 2기씩, 보병 앞·기병 가운데·궁병 뒤.</summary>
+    /// <summary>대열 간격 (m). 기본은 Main 과 같은 1.1m.</summary>
+    private static float Spacing = 1.1f;
     private static List<Unit> SpawnArmy(GameWorld world, int team, Vector2 center, Vector2 forward)
     {
         var order = UnitCatalog.All
             .OrderBy(s => s.Class switch { UnitClass.Infantry => 0, UnitClass.Cavalry => 1, _ => 2 })
             .SelectMany(s => new[] { s, s })
             .ToList();
-        var offsets = Formation.Grid(order.Count, 2.2f, forward);
+        var offsets = Formation.Grid(order.Count, Spacing, forward);
         return order.Select((stats, i) => world.Spawn(stats, team, center + offsets[i], forward)).ToList();
     }
 
@@ -45,19 +47,25 @@ public class FairnessTests
         return (world.CountAlive(0), world.CountAlive(1));
     }
 
-    /// <summary>대칭 전투가 "거의 비김" 으로 인정되는 최대 생존 수 차이.</summary>
-    private const int NearDrawMargin = 4;
-
+    /// <summary>
+    /// 스폰 순서를 바꿔도 결과가 똑같고, 대열 간격을 바꿔 가며 싸우면 승자가 한쪽으로 쏠리지 않아야 한다.
+    /// (같은 전력의 근접전은 작은 차이로 승패가 갈리므로 "생존 수 차이" 대신 승자 분포를 본다.)
+    /// </summary>
     [Fact]
-    public void 대칭_전투는_스폰_순서와_관계없이_거의_비긴다()
+    public void 대칭_전투는_스폰_순서와_관계없고_한쪽으로_쏠리지_않는다()
     {
-        var westFirst = MirrorBattle(westSpawnsFirst: true);
-        var eastFirst = MirrorBattle(westSpawnsFirst: false);
-
-        Assert.True(Math.Abs(westFirst.West - westFirst.East) <= NearDrawMargin,
-            $"서쪽 먼저 스폰한 대칭 전투가 한쪽으로 기움: (서, 동) = {westFirst}");
-        Assert.True(Math.Abs(eastFirst.West - eastFirst.East) <= NearDrawMargin,
-            $"동쪽 먼저 스폰한 대칭 전투가 한쪽으로 기움: (서, 동) = {eastFirst}");
+        int westWins = 0, eastWins = 0;
+        foreach (var spacing in new[] { 0.8f, 0.9f, 1.0f, 1.1f, 1.2f, 1.3f, 1.5f, 1.8f, 2.2f })
+        {
+            Spacing = spacing;
+            var westFirst = MirrorBattle(westSpawnsFirst: true);
+            var eastFirst = MirrorBattle(westSpawnsFirst: false);
+            Assert.True(westFirst == eastFirst, $"간격 {spacing}: 스폰 순서에 따라 결과가 다름 {westFirst} vs {eastFirst}");
+            if (westFirst.West > westFirst.East) westWins++;
+            else if (westFirst.East > westFirst.West) eastWins++;
+        }
+        Spacing = 1.1f;
+        Assert.True(westWins >= 2 && eastWins >= 2, $"승자가 한쪽으로 쏠림: 서 {westWins}승, 동 {eastWins}승");
     }
 
     [Fact]

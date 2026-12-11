@@ -84,4 +84,21 @@ public class PathfinderTests
         Assert.NotEmpty(path);
         Assert.True(map.IsPassable(path[^1]));
     }
+
+    [Fact]
+    public void 탐색_한도에_걸리면_목표에_가장_가까운_곳까지의_경로를_준다()
+    {
+        // 큰 맵에서 갈 수 없는 목표(절벽으로 둘러싸인 칸)를 한도 200칸으로 찾는다
+        var map = new TerrainMap(120, 120, 2f);
+        map.Fill(100, 100, 110, 110, TerrainType.Cliff);
+        map.Fill(103, 103, 107, 107, TerrainType.Field);
+        var from = map.CenterOf(5, 5);
+        var to = map.CenterOf(105, 105);
+
+        var path = Pathfinder.FindPath(map, from, to, mounted: false, maxExpansions: 200);
+
+        Assert.NotEmpty(path);
+        Assert.True(Vector2.Distance(path[^1], to) < Vector2.Distance(from, to), "목표 쪽으로 다가가는 경로여야 함");
+        AssertPathPassable(map, from, path);
+    }
 }

@@ -2,23 +2,21 @@ using Godot;
 
 namespace PJ1.Game;
 
-/// <summary>다친 유닛이나 선택된 유닛 머리 위에 체력바를 그린다.</summary>
+/// <summary>화면 안에서 다친 유닛이나 선택된 유닛 머리 위에 체력바를 그린다.</summary>
 public partial class HpBarOverlay : Control
 {
-    private static readonly Vector2 BarSize = new(30, 4);
+    private static readonly Vector2 BarSize = new(14, 2);
     private static readonly Color BackColor = new(0, 0, 0, 0.6f);
-    private static readonly Color PlayerColor = new(0.3f, 0.9f, 0.35f);
-    private static readonly Color EnemyColor = new(0.95f, 0.3f, 0.25f);
 
-    private Camera3D _camera = null!;
+    private RtsCamera _camera = null!;
     private Dictionary<int, UnitView> _views = null!;
-    private int _playerTeam;
+    private Func<int, Color> _teamColor = null!;
 
-    public void Init(Camera3D camera, Dictionary<int, UnitView> views, int playerTeam)
+    public void Init(RtsCamera camera, Dictionary<int, UnitView> views, Func<int, Color> teamColor)
     {
         _camera = camera;
         _views = views;
-        _playerTeam = playerTeam;
+        _teamColor = teamColor;
     }
 
     public override void _Ready()
@@ -31,16 +29,21 @@ public partial class HpBarOverlay : Control
 
     public override void _Draw()
     {
+        var screen = GetViewportRect().Grow(BarSize.X);
+        var visibleGround = _camera.VisibleRegion(4f);   // 화면 밖 유닛은 투영 계산 전에 거른다
         foreach (var view in _views.Values)
         {
             var unit = view.Unit;
             if (unit.IsDead || (unit.Hp >= unit.Stats.MaxHp && !view.Selected)) continue;
+            if (!visibleGround.Contains(unit.Position.X, unit.Position.Y)) continue;
 
-            var center = _camera.UnprojectPosition(view.TopPosition);
+            var center = _camera.Camera.UnprojectPosition(view.TopPosition);
+            if (!screen.HasPoint(center)) continue;
+
             var topLeft = center - BarSize / 2f;
             float ratio = Mathf.Clamp(unit.Hp / unit.Stats.MaxHp, 0f, 1f);
             DrawRect(new Rect2(topLeft - Vector2.One, BarSize + Vector2.One * 2), BackColor);
-            DrawRect(new Rect2(topLeft, new Vector2(BarSize.X * ratio, BarSize.Y)), unit.Team == _playerTeam ? PlayerColor : EnemyColor);
+            DrawRect(new Rect2(topLeft, new Vector2(BarSize.X * ratio, BarSize.Y)), _teamColor(unit.Team).Lightened(0.25f));
         }
     }
 }

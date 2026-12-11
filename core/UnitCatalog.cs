@@ -6,7 +6,7 @@ namespace PJ1.Core;
 /// </summary>
 public static class UnitCatalog
 {
-    private const float CavalryRadius = 0.9f;
+    private const float CavalryRadius = 0.45f;
 
     // ── 보병 ──────────────────────────────────────────────
 

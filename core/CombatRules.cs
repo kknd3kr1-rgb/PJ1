@@ -61,6 +61,13 @@ public static class CombatRules
         return damage;
     }
 
+    /// <summary>높이 1단계당 시야 증가율.</summary>
+    public const float SightBonusPerLevel = 0.1f;
+
+    /// <summary>지형을 반영한 시야. 높은 곳(산)에서는 단계당 +10%.</summary>
+    public static float EffectiveSight(UnitStats unit, TerrainInfo terrain)
+        => unit.SightRange * (1f + SightBonusPerLevel * Math.Max(0, terrain.Elevation));
+
     /// <summary>지형을 반영한 사거리. 원거리 유닛은 높은 곳에서 더 멀리 쏜다.</summary>
     public static float EffectiveRange(UnitStats attacker, TerrainInfo attackerTerrain, TerrainInfo defenderTerrain)
     {
