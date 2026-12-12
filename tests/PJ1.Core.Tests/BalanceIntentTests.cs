@@ -32,6 +32,19 @@ public class BalanceIntentTests
     [InlineData("swordsman", "dagger")]      // 검병 > 단검병
     [InlineData("spearman", "sword_cav")]    // 창병 > 기병(검)
     [InlineData("spearman", "lancer")]       // 창병 > 창기병
+    // 원거리 (2026-12-13): 방패 없는 느린 보병에 강하고, 단검병·방패·기병에 약하다
+    [InlineData("archer", "spearman")]
+    [InlineData("archer", "hammer")]
+    [InlineData("dagger", "archer")]
+    [InlineData("swordsman", "archer")]
+    [InlineData("sword_cav", "archer")]
+    [InlineData("longbow", "hammer")]
+    [InlineData("longbow", "horse_archer")]
+    [InlineData("dagger", "longbow")]
+    [InlineData("crossbow", "heavy_cav")]    // 석궁병 > 중갑기병
+    [InlineData("dagger", "crossbow")]
+    [InlineData("horse_archer", "hammer")]
+    [InlineData("spearman", "horse_archer")]
     public void 의도한_쪽이_이긴다(string winner, string loser)
         => Assert.True(SurvivorDiff(winner, loser) > 0, $"{winner} 가 {loser} 를 이겨야 함");
 }

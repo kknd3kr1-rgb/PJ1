@@ -34,7 +34,7 @@ public static class UnitCatalog
     public static readonly UnitStats Dagger = new()
     {
         Key = "dagger", Name = "단검병", Class = UnitClass.Infantry, Weapon = WeaponKind.Dagger,
-        Armor = ArmorType.Light, MaxHp = 80, MoveSpeed = 5.0f,
+        Armor = ArmorType.Light, MaxHp = 95, MoveSpeed = 5.0f,   // 95: 궁병 화살 7발 (궁병 피해 상향 후에도 궁병을 잡는 역할 유지)
         Damage = 8, DamageType = DamageType.Slash, AttackRange = 1.0f, AttackCooldown = 0.6f,
         ClassBonus = new Dictionary<UnitClass, float> { [UnitClass.Archer] = 1.8f },
         ForestDamageBonus = 1.3f,
@@ -66,27 +66,28 @@ public static class UnitCatalog
     {
         Key = "archer", Name = "궁병", Class = UnitClass.Archer, Weapon = WeaponKind.Bow,
         Armor = ArmorType.Light, MaxHp = 70, MoveSpeed = 3.8f,
-        Damage = 8, DamageType = DamageType.Pierce, AttackRange = 14f, AttackCooldown = 1.3f,
+        Damage = 15, DamageType = DamageType.Pierce, AttackRange = 14f, AttackCooldown = 1.3f,
         SightRange = 16f, ProjectileSpeed = 22f,
-        Strength = "빠른 연사, 경갑에 효과적", Weakness = "단검병, 기병, 방패",
+        Strength = "빠른 연사, 방패 없는 느린 보병에 강함", Weakness = "단검병, 기병, 방패",
     };
 
     public static readonly UnitStats Longbowman = new()
     {
         Key = "longbow", Name = "장궁병", Class = UnitClass.Archer, Weapon = WeaponKind.Longbow,
         Armor = ArmorType.Light, MaxHp = 75, MoveSpeed = 3.5f,
-        Damage = 11, DamageType = DamageType.Pierce, AttackRange = 20f, AttackCooldown = 2.2f,
+        Damage = 20, DamageType = DamageType.Pierce, AttackRange = 20f, AttackCooldown = 2.2f,
         SightRange = 22f, ProjectileSpeed = 25f, HighGroundRangeBonus = 3f,
-        Strength = "최장 사거리, 고지대 사거리 보너스 큼", Weakness = "근접전, 느린 연사",
+        Strength = "최장 사거리, 고지대 사거리 보너스 큼, 기마궁수에 강함", Weakness = "단검병, 기병, 방패",
     };
 
     public static readonly UnitStats Crossbowman = new()
     {
         Key = "crossbow", Name = "석궁병", Class = UnitClass.Archer, Weapon = WeaponKind.Crossbow,
         Armor = ArmorType.Medium, MaxHp = 85, MoveSpeed = 3.4f,
-        Damage = 20, DamageType = DamageType.Bolt, AttackRange = 12f, AttackCooldown = 3.0f,
+        Damage = 24, DamageType = DamageType.Bolt, AttackRange = 12f, AttackCooldown = 3.0f,
         SightRange = 14f, ProjectileSpeed = 35f,
-        Strength = "관통: 중갑에 1.4배", Weakness = "느린 장전, 짧은 사거리",
+        ArmorBonus = new Dictionary<ArmorType, float> { [ArmorType.Heavy] = 1.6f },   // 관통 1.4 × 1.6 ≈ 중장갑에 2.2배
+        Strength = "관통: 중장갑에 2.2배 (중갑기병 잡이)", Weakness = "느린 장전, 짧은 사거리, 단검병",
     };
 
     // ── 기병 ──────────────────────────────────────────────
@@ -117,9 +118,9 @@ public static class UnitCatalog
         Key = "horse_archer", Name = "기마궁수", Class = UnitClass.Cavalry, Weapon = WeaponKind.Bow,
         Armor = ArmorType.Light, Mounted = true, Radius = CavalryRadius,
         MaxHp = 110, MoveSpeed = 8.5f,
-        Damage = 7, DamageType = DamageType.Pierce, AttackRange = 12f, AttackCooldown = 1.2f,
+        Damage = 10, DamageType = DamageType.Pierce, AttackRange = 12f, AttackCooldown = 1.2f,
         SightRange = 15f, ProjectileSpeed = 22f,
-        Strength = "가장 빠름, 기동 원거리", Weakness = "창병, 석궁·장궁, 낮은 체력",
+        Strength = "가장 빠름, 기동 원거리, 느린 보병에 강함", Weakness = "창병, 장궁병, 근접 기병",
     };
 
     public static readonly UnitStats HeavyCavalry = new()

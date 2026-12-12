@@ -44,6 +44,8 @@ public partial class AutoTest : Node
     private float _nextReorder;
     private float _battleRealStart;
     private double _battleDroppedStart;
+    private bool _followCamera = true;
+    private Vector3? _lastFollowPos;
     private int _minimapCommandsBefore;
     private bool _minimapChecked;
 
@@ -255,13 +257,20 @@ public partial class AutoTest : Node
                 _battleMaxTickMs = Math.Max(_battleMaxTickMs, _main.LastTickMs);
                 _battleTicks++;
 
-                // 화면은 아군 중심을 따라간다 (프레임 기록 확인용)
+                // 화면은 아군 중심을 따라간다 (프레임 기록 확인용).
+                // 사람이 창에서 카메라를 움직이면(미니맵 클릭·방향키 등) 그때부터 따라가지 않는다 — 끌어당기면 조작이 안 먹는 것처럼 보인다.
+                if (_followCamera && _lastFollowPos is { } last && Camera.Position.DistanceTo(last) > 0.01f)
+                {
+                    _followCamera = false;
+                    Log("사람이 카메라를 움직여 아군 따라가기를 멈춤");
+                }
                 var mine = World.Units.Where(u => u.Team == Main.PlayerTeam).ToList();
                 var follow = mine.Count > 0 ? mine : World.Units.ToList();
-                if (follow.Count > 0)
+                if (_followCamera && follow.Count > 0)
                 {
                     var c = follow.Aggregate(NVec2.Zero, (s, u) => s + u.Position) / follow.Count;
                     Camera.CenterOn(Camera.Position.Lerp(Conv.ToGodot(c), 0.05f));
+                    _lastFollowPos = Camera.Position;
                 }
 
                 if (elapsed > 0.5f && elapsed < 1f && !World.Units.Any(u => u.Team == Main.PlayerTeam && u.IsMoving))

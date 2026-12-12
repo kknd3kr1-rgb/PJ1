@@ -172,7 +172,7 @@
 <rect x="1040" y="270" width="74" height="34" fill="#93bbe8" stroke="#ffffff" stroke-width="2"/>
 <text x="1077.0" y="292.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">180%</text>
 <rect x="24" y="304" width="128" height="34" fill="#f7f7f7" stroke="#c8c8c8"/>
-<text x="34" y="326.0" font-size="13" font-weight="700" fill="#191919">궁병 <tspan font-weight="400" fill="#666666">(8)</tspan></text>
+<text x="34" y="326.0" font-size="13" font-weight="700" fill="#191919">궁병 <tspan font-weight="400" fill="#666666">(15)</tspan></text>
 <rect x="152" y="304" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
 <text x="189.0" y="326.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
 <rect x="226" y="304" width="74" height="34" fill="#ed8787" stroke="#ffffff" stroke-width="2"/>
@@ -200,7 +200,7 @@
 <rect x="1040" y="304" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
 <text x="1077.0" y="326.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
 <rect x="24" y="338" width="128" height="34" fill="#f7f7f7" stroke="#c8c8c8"/>
-<text x="34" y="360.0" font-size="13" font-weight="700" fill="#191919">장궁병 <tspan font-weight="400" fill="#666666">(11)</tspan></text>
+<text x="34" y="360.0" font-size="13" font-weight="700" fill="#191919">장궁병 <tspan font-weight="400" fill="#666666">(20)</tspan></text>
 <rect x="152" y="338" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
 <text x="189.0" y="360.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
 <rect x="226" y="338" width="74" height="34" fill="#ed8787" stroke="#ffffff" stroke-width="2"/>
@@ -228,7 +228,7 @@
 <rect x="1040" y="338" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
 <text x="1077.0" y="360.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
 <rect x="24" y="372" width="128" height="34" fill="#f7f7f7" stroke="#c8c8c8"/>
-<text x="34" y="394.0" font-size="13" font-weight="700" fill="#191919">석궁병 <tspan font-weight="400" fill="#666666">(20)</tspan></text>
+<text x="34" y="394.0" font-size="13" font-weight="700" fill="#191919">석궁병 <tspan font-weight="400" fill="#666666">(24)</tspan></text>
 <rect x="152" y="372" width="74" height="34" fill="#e0e7ee" stroke="#ffffff" stroke-width="2"/>
 <text x="189.0" y="394.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">110%</text>
 <rect x="226" y="372" width="74" height="34" fill="#eea1a1" stroke="#ffffff" stroke-width="2"/>
@@ -251,8 +251,8 @@
 <text x="855.0" y="394.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">110%</text>
 <rect x="892" y="372" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
 <text x="929.0" y="394.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
-<rect x="966" y="372" width="74" height="34" fill="#bad1eb" stroke="#ffffff" stroke-width="2"/>
-<text x="1003.0" y="394.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">140%</text>
+<rect x="966" y="372" width="74" height="34" fill="#71a8e6" stroke="#ffffff" stroke-width="2"/>
+<text x="1003.0" y="394.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">224%</text>
 <rect x="1040" y="372" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
 <text x="1077.0" y="394.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
 <rect x="24" y="406" width="128" height="34" fill="#f7f7f7" stroke="#c8c8c8"/>
@@ -312,7 +312,7 @@
 <rect x="1040" y="440" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
 <text x="1077.0" y="462.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
 <rect x="24" y="474" width="128" height="34" fill="#f7f7f7" stroke="#c8c8c8"/>
-<text x="34" y="496.0" font-size="13" font-weight="700" fill="#191919">기마궁수 <tspan font-weight="400" fill="#666666">(7)</tspan></text>
+<text x="34" y="496.0" font-size="13" font-weight="700" fill="#191919">기마궁수 <tspan font-weight="400" fill="#666666">(10)</tspan></text>
 <rect x="152" y="474" width="74" height="34" fill="#efe1e1" stroke="#ffffff" stroke-width="2"/>
 <text x="189.0" y="496.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">90%</text>
 <rect x="226" y="474" width="74" height="34" fill="#ed8787" stroke="#ffffff" stroke-width="2"/>

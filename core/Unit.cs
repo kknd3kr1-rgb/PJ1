@@ -39,6 +39,9 @@ public sealed class Unit
 
     public bool IsDead { get; internal set; }
 
+    /// <summary>이 유닛을 향해 날아가는 중인 투사체 피해 합. 원거리 유닛이 이미 죽을 대상에 또 쏘지 않게 쓴다.</summary>
+    public float IncomingDamage { get; internal set; }
+
     /// <summary>이동 명령의 최종 목표 지점. null 이면 이동 명령 없음.</summary>
     public Vector2? MoveTarget { get; internal set; }
 

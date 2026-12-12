@@ -628,8 +628,16 @@ public sealed class GameWorld
 
         if (unit.Stats.IsRanged)
         {
+            // 날아가는 화살만으로 이미 죽을 대상이면 사거리 안의 다른 적을 쏜다 (낭비되는 화살 줄이기)
+            if (target.IncomingDamage >= target.Hp && FindUnreservedTargetInRange(unit) is { } other)
+            {
+                target = other;
+                targetTerrain = Terrain.InfoAt(other.TickStartPosition);
+                if (!unit.TargetIsManual) SetAutoTarget(unit, other);
+            }
             float damage = CombatRules.ComputeDamage(unit.Stats, target.Stats, myTerrain, targetTerrain, charging: false);
             _projectiles.Add(new Projectile(unit.Id, target.Id, unit.Position, target.TickStartPosition, unit.Stats.ProjectileSpeed, damage));
+            target.IncomingDamage += damage;
         }
         else
         {
@@ -740,6 +748,14 @@ public sealed class GameWorld
             SetAutoTarget(unit, attacker);
     }
 
+    /// <summary>사거리 안에서 날아오는 피해로 아직 죽지 않을 가장 가까운 적. 없으면 null.</summary>
+    private Unit? FindUnreservedTargetInRange(Unit unit)
+    {
+        float searchRange = unit.Stats.AttackRange + unit.Stats.HighGroundRangeBonus * CombatRules.MaxRangeBonusLevels + 1f;
+        return _grid.FindNearest(unit.TickStartPosition, searchRange,
+            u => u.Team != unit.Team && !u.IsDead && u.IncomingDamage < u.Hp && InRange(unit, u));
+    }
+
     private void UpdateProjectiles(float dt)
     {
         foreach (var p in _projectiles)
@@ -759,6 +775,7 @@ public sealed class GameWorld
             {
                 p.Position = target.Position;
                 _pendingDamage.Add((target, p.Damage, p.OwnerId));
+                target.IncomingDamage = MathF.Max(0f, target.IncomingDamage - p.Damage);
                 p.Done = true;
             }
             else
