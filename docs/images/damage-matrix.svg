@@ -340,17 +340,17 @@
 <rect x="1040" y="474" width="74" height="34" fill="#efefef" stroke="#ffffff" stroke-width="2"/>
 <text x="1077.0" y="496.0" font-size="14" font-weight="400" text-anchor="middle" fill="#191919">100%</text>
 <rect x="24" y="508" width="128" height="34" fill="#f7f7f7" stroke="#c8c8c8"/>
-<text x="34" y="530.0" font-size="13" font-weight="700" fill="#191919">중갑기병 <tspan font-weight="400" fill="#666666">(15)</tspan></text>
-<rect x="152" y="508" width="74" height="34" fill="#c6d8ec" stroke="#ffffff" stroke-width="2"/>
-<text x="189.0" y="530.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">130%</text>
-<rect x="226" y="508" width="74" height="34" fill="#c6d8ec" stroke="#ffffff" stroke-width="2"/>
-<text x="263.0" y="530.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">130%</text>
-<rect x="300" y="508" width="74" height="34" fill="#e9ecef" stroke="#ffffff" stroke-width="2"/>
-<text x="337.0" y="530.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">104%</text>
-<rect x="374" y="508" width="74" height="34" fill="#c6d8ec" stroke="#ffffff" stroke-width="2"/>
-<text x="411.0" y="530.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">130%</text>
-<rect x="448" y="508" width="74" height="34" fill="#e9ecef" stroke="#ffffff" stroke-width="2"/>
-<text x="485.0" y="530.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">104%</text>
+<text x="34" y="530.0" font-size="13" font-weight="700" fill="#191919">중갑기병 <tspan font-weight="400" fill="#666666">(13)</tspan></text>
+<rect x="152" y="508" width="74" height="34" fill="#d9e3ed" stroke="#ffffff" stroke-width="2"/>
+<text x="189.0" y="530.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">115%</text>
+<rect x="226" y="508" width="74" height="34" fill="#d9e3ed" stroke="#ffffff" stroke-width="2"/>
+<text x="263.0" y="530.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">115%</text>
+<rect x="300" y="508" width="74" height="34" fill="#efe4e4" stroke="#ffffff" stroke-width="2"/>
+<text x="337.0" y="530.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">92%</text>
+<rect x="374" y="508" width="74" height="34" fill="#d9e3ed" stroke="#ffffff" stroke-width="2"/>
+<text x="411.0" y="530.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">115%</text>
+<rect x="448" y="508" width="74" height="34" fill="#efe4e4" stroke="#ffffff" stroke-width="2"/>
+<text x="485.0" y="530.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">92%</text>
 <rect x="522" y="508" width="74" height="34" fill="#eed2d2" stroke="#ffffff" stroke-width="2"/>
 <text x="559.0" y="530.0" font-size="14" font-weight="700" text-anchor="middle" fill="#191919">80%</text>
 <rect x="596" y="508" width="74" height="34" fill="#eed2d2" stroke="#ffffff" stroke-width="2"/>

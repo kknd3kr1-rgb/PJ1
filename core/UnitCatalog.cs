@@ -127,10 +127,10 @@ public static class UnitCatalog
     {
         Key = "heavy_cav", Name = "중갑기병", Class = UnitClass.Cavalry, Weapon = WeaponKind.Hammer,
         Armor = ArmorType.Heavy, Mounted = true, Radius = CavalryRadius,
-        MaxHp = 200, MoveSpeed = 6.0f,
-        Damage = 15, DamageType = DamageType.Blunt, AttackRange = 1.5f, AttackCooldown = 1.6f,
-        ClassBonus = new Dictionary<UnitClass, float> { [UnitClass.Infantry] = 1.3f },
-        Strength = "최고 체력·중갑, 보병에 1.3배", Weakness = "망치병, 석궁병",
+        MaxHp = 170, MoveSpeed = 6.0f,
+        Damage = 13, DamageType = DamageType.Blunt, AttackRange = 1.5f, AttackCooldown = 1.6f,
+        ClassBonus = new Dictionary<UnitClass, float> { [UnitClass.Infantry] = 1.15f },
+        Strength = "최고 체력·중장갑, 보병에 1.15배", Weakness = "망치병, 석궁병, 창병",
     };
 
     /// <summary>기병 정찰대: 모든 병종 중 가장 빠르고 시야가 가장 넓다.</summary>
