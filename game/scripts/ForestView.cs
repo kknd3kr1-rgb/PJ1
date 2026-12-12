@@ -17,8 +17,9 @@ public partial class ForestView : Node3D
     /// <summary>나무 높이 (m). 유닛(약 0.9m)보다 조금 높게 해 숲인 걸 알아보되 유닛을 많이 가리지 않게.</summary>
     private const float TreeHeight = 1.35f;
 
-    private static readonly Color LeafColor = new("#3f7d3a");
-    private static readonly Color TrunkColor = new("#6b4a2f");
+    // 정점 색은 선형 색으로 (sRGB 그대로 넣으면 하얗게 바랜다)
+    private static readonly Color LeafColor = new Color("#3f7d3a").SrgbToLinear();
+    private static readonly Color TrunkColor = new Color("#6b4a2f").SrgbToLinear();
     private static readonly Vector3 LightDir = new Vector3(-0.45f, 0.8f, -0.4f).Normalized();
 
     private const string TreeShader = @"

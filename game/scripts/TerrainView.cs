@@ -44,7 +44,7 @@ public partial class TerrainView : MeshInstance3D
     /// <summary>산 단계별 색 (1~5). 높을수록 흙 → 바위 → 흰 봉우리, 4단계부터(기병 통행 불가) 회색빛.</summary>
     private static readonly Color[] MountainColors =
     {
-        new("#d3d69a"), new("#dcc893"), new("#d9b58c"), new("#c4ad9c"), new("#ebe5dc"),
+        new("#d3d69a"), new("#dcc893"), new("#d9b58c"), new("#c4ad9c"), new("#ddd6cb"),
     };
 
     /// <summary>칸의 색 (미니맵도 같은 색을 쓴다).</summary>
@@ -172,7 +172,8 @@ void fragment() {
             for (int x = 0; x < w; x++)
             {
                 _center[y * w + x] = HeightOf(_map, x, y);
-                _cellColor[y * w + x] = ColorOf(_map, x, y);
+                // 정점 색은 선형 색으로 넣어야 화면에 지정한 sRGB 색 그대로 나온다 (그대로 넣으면 하얗게 바랜다)
+                _cellColor[y * w + x] = ColorOf(_map, x, y).SrgbToLinear();
             }
 
         _corner = new float[(w + 1) * (h + 1)];
@@ -194,6 +195,16 @@ void fragment() {
                 _corner[cy * (w + 1) + cx] = sum / n;
                 _cornerColor[cy * (w + 1) + cx] = new Color(r / n, g / n, b / n);
             }
+
+        // 칸 중심을 주변 모서리 쪽으로 절반 끌어내려 칸마다 생기는 마름모 굴곡을 줄인다 (화면 표현만, 게임 규칙의 높이는 그대로)
+        var smoothed = new float[w * h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                float around = (Corner(x, y) + Corner(x + 1, y) + Corner(x, y + 1) + Corner(x + 1, y + 1)) * 0.25f;
+                smoothed[y * w + x] = (_center[y * w + x] + around) * 0.5f;
+            }
+        _center = smoothed;
     }
 
     /// <summary>32×32칸씩 조각 메시를 만들어 자식으로 붙인다 (화면 밖 조각은 Godot 가 그리지 않는다).</summary>
@@ -201,7 +212,7 @@ void fragment() {
     {
         int w = _map.Width, h = _map.Height;
         float cs = _map.CellSize;
-        var skirt = new Color("#b8a78c");
+        var skirt = new Color("#b8a78c").SrgbToLinear();
 
         for (int y0 = 0; y0 < h; y0 += ChunkCells)
         {
