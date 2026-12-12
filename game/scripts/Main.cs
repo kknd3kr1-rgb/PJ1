@@ -341,8 +341,18 @@ public partial class Main : Node3D
 
     private void BuildLabels(CanvasLayer ui)
     {
-        _hud = new Label { Position = new Vector2(14, 10) };
+        _hud = new Label { Position = new Vector2(10, 8), MouseFilter = Control.MouseFilterEnum.Ignore };
         Outline(_hud, 4);
+        // 밝은 지형 위에서도 읽히도록 반투명 어두운 바탕을 깐다
+        _hud.AddThemeStyleboxOverride("normal", new StyleBoxFlat
+        {
+            BgColor = new Color(0.06f, 0.07f, 0.09f, 0.62f),
+            CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6,
+            ContentMarginLeft = 10, ContentMarginRight = 10, ContentMarginTop = 6, ContentMarginBottom = 6,
+        });
+        _hud.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.7f));
+        _hud.AddThemeConstantOverride("shadow_offset_x", 1);
+        _hud.AddThemeConstantOverride("shadow_offset_y", 2);
         ui.AddChild(_hud);
 
         _result = new Label

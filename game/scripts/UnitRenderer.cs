@@ -79,6 +79,7 @@ public partial class UnitRenderer : Node3D
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         float dt = (float)delta * Main.GameSpeed;   // 걷기·사망 연출도 게임 속도에 맞춘다
+        UnitView.AdvanceClock(dt);
         var visible = _camera.VisibleRegion(VisibleMargin);
         _sink.Clear();
         int drawn = 0;
@@ -117,6 +118,8 @@ public partial class UnitRenderer : Node3D
             drawn++;
         }
         VisibleUnits = drawn;
+        // 다음 프레임 자세에 반영. 기준선 근처에서 깜빡이지 않게 끌 때는 기준보다 200 적을 때
+        UnitView.Crowded = drawn >= (UnitView.Crowded ? UnitView.CrowdedThreshold - 200 : UnitView.CrowdedThreshold);
         long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
 
         for (int k = 0; k < PartSink.KindCount; k++) Upload(k);
