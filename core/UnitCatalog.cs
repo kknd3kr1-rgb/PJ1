@@ -13,11 +13,12 @@ public static class UnitCatalog
     public static readonly UnitStats Spearman = new()
     {
         Key = "spearman", Name = "창병", Class = UnitClass.Infantry, Weapon = WeaponKind.Spear,
-        Armor = ArmorType.Medium, MaxHp = 110, MoveSpeed = 3.6f,
-        Damage = 11, DamageType = DamageType.Pierce, AttackRange = 1.8f, AttackCooldown = 1.4f,
-        ClassBonus = new Dictionary<UnitClass, float> { [UnitClass.Cavalry] = 2.2f },
+        Armor = ArmorType.Medium, MaxHp = 120, MoveSpeed = 3.6f,
+        // 기본 피해를 올리고 기병 배율을 낮춰, 기병 상대 초당 피해는 이전(11×2.2/1.4초)과 같게 두고 보병전만 보강 (2026-12-13)
+        Damage = 15, DamageType = DamageType.Pierce, AttackRange = 1.8f, AttackCooldown = 1.2f,
+        ClassBonus = new Dictionary<UnitClass, float> { [UnitClass.Cavalry] = 1.4f },
         BracesAgainstCharge = true,
-        Strength = "기병에 2.2배 피해, 돌격 무효", Weakness = "검병, 궁병",
+        Strength = "기병에 1.4배 피해, 돌격 무효, 경갑 보병에 강함", Weakness = "검병, 망치병, 궁병",
     };
 
     public static readonly UnitStats Swordsman = new()
@@ -43,9 +44,10 @@ public static class UnitCatalog
     public static readonly UnitStats Hammerman = new()
     {
         Key = "hammer", Name = "망치병", Class = UnitClass.Infantry, Weapon = WeaponKind.Hammer,
-        Armor = ArmorType.Medium, MaxHp = 130, MoveSpeed = 3.4f,
+        Armor = ArmorType.Medium, MaxHp = 125, MoveSpeed = 3.4f,
         Damage = 22, DamageType = DamageType.Blunt, AttackRange = 1.3f, AttackCooldown = 1.5f,
-        Strength = "둔기: 중갑에 1.6배", Weakness = "궁병, 경갑 상대로 약함",
+        ArmorBonus = new Dictionary<ArmorType, float> { [ArmorType.Light] = 0.75f },   // 무거운 망치는 날랜 경갑을 잘 못 맞힌다
+        Strength = "둔기: 중장갑에 1.6배, 검병에 강함", Weakness = "궁병, 경갑(피해 75%)",
     };
 
     /// <summary>보병 정찰병: 보병 중 가장 빠르고(그래도 어떤 기병보다 느림) 시야가 넓다. 숲에서 덜 느려진다.</summary>

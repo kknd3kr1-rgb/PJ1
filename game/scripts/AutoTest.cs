@@ -166,6 +166,23 @@ public partial class AutoTest : Node
                 Check(selectedTypes.Count > 0 && cardNames.SequenceEqual(selectedTypes), "선택한 병종마다 하단 카드가 한 장씩 있어야 함");
                 var cardsRect = _main.UnitCards.GetGlobalRect();
                 Check(!cardsRect.Intersects(_main.Minimap.GetGlobalRect()), "병종 카드가 미니맵과 겹치면 안 됨");
+                var screenSize = GetViewport().GetVisibleRect().Size;
+                var cardTops = _main.UnitCards.GetChildren().OfType<Control>().SelectMany(c => c.GetChildren().OfType<Control>())
+                    .Select(c => Mathf.RoundToInt(c.GlobalPosition.Y + c.Size.Y)).Distinct().Count();
+                Log($"병종 카드 배치: 폭 {_main.UnitCards.CardWidthNow:F0}px, 영역 ({cardsRect.Position.X:F0}, {cardsRect.Position.Y:F0}) 크기 {cardsRect.Size.X:F0}×{cardsRect.Size.Y:F0} (화면 {screenSize.X:F0}×{screenSize.Y:F0}), 아래 끝 {cardTops}가지");
+                Check(cardsRect.End.X <= screenSize.X + 0.5f, "병종 카드가 화면 오른쪽을 넘으면 안 됨 (한 줄에 다 들어가야 함)");
+                Check(cardTops == 1, "병종 카드는 한 줄이어야 함");
+                Check(cardsRect.Size.Y <= _main.Minimap.GetGlobalRect().Size.Y + 1f, "병종 카드 높이는 미니맵 높이를 넘지 않아야 함");
+
+                // 줌: 휠 위로 줌인은 되고, 기본 크기보다 줌아웃은 안 된다
+                for (int i = 0; i < 20; i++) Camera.ZoomIn();
+                Camera.SnapZoom();
+                float zoomedIn = Camera.CurrentViewSize;
+                for (int i = 0; i < 20; i++) Camera.ZoomOut();
+                Camera.SnapZoom();
+                Log($"줌: 줌인 최대 {zoomedIn:F1}m, 줌아웃 최대 {Camera.CurrentViewSize:F1}m (기본 {RtsCamera.ViewSize}m)");
+                Check(Mathf.IsEqualApprox(zoomedIn, RtsCamera.MinViewSize), "휠 위로 줌인되어야 함");
+                Check(Mathf.IsEqualApprox(Camera.CurrentViewSize, RtsCamera.ViewSize), "줌아웃은 기본 화면 크기까지만 되어야 함");
                 var start = _main.StartOf(Main.PlayerTeam);
                 var patrolPoint = start + NVec2.Normalize(-start) * 20f;
                 var screen = Camera.Camera.UnprojectPosition(Conv.ToGodot(patrolPoint));

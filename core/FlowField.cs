@@ -98,17 +98,22 @@ public sealed class FlowField
         float here = _cost[y * w + x];
         if (float.IsPositiveInfinity(here)) return Goal;
 
+        // 비용이 가장 낮은 이웃 칸. 비용이 같으면 칸 중심이 목표에 더 가까운 쪽 — 이웃 목록 순서(+x 먼저 등)에
+        // 따라 고르면 방향에 따라 길이 달라져 좌우 대칭 전투가 한쪽으로 기운다.
         int bestX = x, bestY = y;
-        float best = here;
+        float best = here, bestGoalDist = float.PositiveInfinity;
         foreach (var (dx, dy, _) in Neighbors)
         {
             int nx = x + dx, ny = y + dy;
             if (!_map.InBounds(nx, ny)) continue;
             if (dx != 0 && dy != 0 && (!_map.IsPassable(x + dx, y, Mounted) || !_map.IsPassable(x, y + dy, Mounted))) continue;
             float c = _cost[ny * w + nx];
-            if (c < best)
+            if (c > best) continue;
+            float goalDist = Vector2.DistanceSquared(_map.CenterOf(nx, ny), Goal);
+            if (c < best || goalDist < bestGoalDist)
             {
                 best = c;
+                bestGoalDist = goalDist;
                 bestX = nx;
                 bestY = ny;
             }

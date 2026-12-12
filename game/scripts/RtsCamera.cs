@@ -3,7 +3,7 @@ using Godot;
 namespace PJ1.Game;
 
 /// <summary>
-/// RTS 쿼터뷰 카메라. 줌 없이 고정 크기로 비스듬히 내려다본다.
+/// RTS 쿼터뷰 카메라. 기본 크기(가장 넓은 화면)에서 마우스 휠로 줌인만 할 수 있다 (줌아웃은 기본 크기까지).
 /// 이 노드는 지면 위 초점 위치이고 Y축으로 돌아가며(수평 회전), 자식 직교 카메라가 내려다본다.
 /// 기본 방향은 45° (화면 위 = 북동쪽). Q/E 로 45°씩 부드럽게 회전.
 /// 방향키·화면 가장자리로 이동(화면 기준 방향, WASD 는 명령 단축키라 쓰지 않음), 미니맵 클릭으로 바로 이동(<see cref="CenterOn"/>).
@@ -12,7 +12,10 @@ public partial class RtsCamera : Node3D
 {
     private const float Pitch = 35f;        // 내려다보는 각도 (도)
     private const float Distance = 100f;    // 초점에서 카메라까지 거리
-    private const float ViewSize = 54f;     // 화면 세로에 보이는 크기 (m, 고정)
+    public const float ViewSize = 54f;      // 화면 세로에 보이는 크기 (m). 가장 넓은 화면 = 기본값, 이보다 줌아웃하지 않는다
+    public const float MinViewSize = 18f;   // 가장 줌인한 크기 (3배 확대)
+    private const float ZoomStep = 0.85f;   // 휠 한 칸에 바뀌는 크기 비율
+    private const float ZoomSpeed = 10f;    // 목표 크기로 따라가는 빠르기 (1/초)
     private const float PanSpeed = 68f;     // 이동 속도 (m/초)
     private const int EdgeMargin = 8;       // 가장자리 스크롤 감지 폭 (픽셀)
     private const float DefaultYaw = -45f;  // 기본 수평 각도 (도). 화면 위가 북동쪽(+X, -Z)
@@ -24,6 +27,19 @@ public partial class RtsCamera : Node3D
 
     private float _yaw = DefaultYaw;
     private float _targetYaw = DefaultYaw;
+    private float _targetSize = ViewSize;
+
+    /// <summary>지금 화면 세로에 보이는 크기 (m).</summary>
+    public float CurrentViewSize => Camera.Size;
+
+    /// <summary>휠 위: 줌인 (최대 <see cref="MinViewSize"/>).</summary>
+    public void ZoomIn() => _targetSize = Mathf.Max(MinViewSize, _targetSize * ZoomStep);
+
+    /// <summary>휠 아래: 줌아웃. 기본 크기(<see cref="ViewSize"/>)보다 넓어지지 않는다.</summary>
+    public void ZoomOut() => _targetSize = Mathf.Min(ViewSize, _targetSize / ZoomStep);
+
+    /// <summary>줌을 바로 적용한다 (테스트용, 부드러운 전환 없이).</summary>
+    public void SnapZoom() => Camera.Size = _targetSize;
 
     public Camera3D Camera { get; private set; } = null!;
 
@@ -61,6 +77,11 @@ public partial class RtsCamera : Node3D
             if (key.Keycode == Key.Q) _targetYaw += YawStep;
             else if (key.Keycode == Key.E) _targetYaw -= YawStep;
         }
+        else if (@event is InputEventMouseButton { Pressed: true } wheel)
+        {
+            if (wheel.ButtonIndex == MouseButton.WheelUp) ZoomIn();
+            else if (wheel.ButtonIndex == MouseButton.WheelDown) ZoomOut();
+        }
     }
 
     public override void _Process(double delta)
@@ -69,6 +90,12 @@ public partial class RtsCamera : Node3D
         {
             _yaw = Mathf.MoveToward(_yaw, _targetYaw, YawSpeed * (float)delta);
             RotationDegrees = new Vector3(0, _yaw, 0);
+        }
+
+        if (!Mathf.IsEqualApprox(Camera.Size, _targetSize))
+        {
+            float t = 1f - Mathf.Exp(-ZoomSpeed * (float)delta);
+            Camera.Size = Mathf.Abs(Camera.Size - _targetSize) < 0.05f ? _targetSize : Mathf.Lerp(Camera.Size, _targetSize, t);
         }
 
         var input = Vector2.Zero;
@@ -80,7 +107,7 @@ public partial class RtsCamera : Node3D
         if (input == Vector2.Zero) return;
 
         // 화면 기준 방향을 회전된 지면 방향으로 바꾼다 (화면 위 = 이 노드의 -Z)
-        var move = (Basis * new Vector3(input.X, 0, -input.Y)).Normalized() * PanSpeed * (float)delta;
+        var move = (Basis * new Vector3(input.X, 0, -input.Y)).Normalized() * PanSpeed * (Camera.Size / ViewSize) * (float)delta;   // 줌인하면 그만큼 천천히
         CenterOn(Position + move);
     }
 

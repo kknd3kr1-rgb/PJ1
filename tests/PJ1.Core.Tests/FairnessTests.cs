@@ -82,4 +82,42 @@ public class FairnessTests
         Assert.Equal(a.Hp, b.Hp, 3);
         Assert.True(a.Hp < UnitCatalog.Swordsman.MaxHp);
     }
+
+    /// <summary>
+    /// 같은 병종 100 대 100 을 점대칭으로 배치하면 (칸 경계에 걸리지 않는 좌표) 두 팀의 결과가 정확히 같아야 한다.
+    /// 좌표 방향(동서·남북)에 따라 이동·전투 계산이 달라지면 여기서 잡힌다.
+    /// 참고: 시작점·목표점이 정확히 칸 경계(2m 칸이면 짝수 좌표)에 있으면 칸 번호가 내림으로 정해져
+    /// 대칭이 깨진다 — 실제 게임 좌표에서는 거의 생기지 않지만, 대칭 실험을 짤 때는 피해야 한다.
+    /// </summary>
+    [Theory]
+    [InlineData("swordsman")]
+    [InlineData("dagger")]
+    [InlineData("spearman")]
+    [InlineData("hammer")]
+    [InlineData("archer")]
+    [InlineData("lancer")]
+    [InlineData("scout")]
+    public void 점대칭_배치의_같은_병종_전투는_정확히_비긴다(string key)
+    {
+        var stats = UnitCatalog.All.Single(s => s.Key == key);
+        foreach (var (a, b) in new[] { (new Vector2(-20.3f, 0.3f), new Vector2(20.3f, -0.3f)), (new Vector2(0.3f, -20.3f), new Vector2(-0.3f, 20.3f)) })
+        {
+            var world = new GameWorld(new TerrainMap(100, 100, 2f, TerrainType.Field));
+            var ua = Formation.Grid(100, 1.1f, b - a).Select(o => world.Spawn(stats, 0, a + o, b - a)).ToList();
+            var ub = Formation.Grid(100, 1.1f, a - b).Select(o => world.Spawn(stats, 1, b + o, a - b)).ToList();
+            world.IssueAttackMove(ua.Select(u => u.Id), b);
+            world.IssueAttackMove(ub.Select(u => u.Id), a);
+            for (int i = 0; i < 120 * 60 && world.CountAlive(0) > 0 && world.CountAlive(1) > 0; i++)
+            {
+                world.Tick(1f / 60f);
+                if (i % 30 != 0) continue;
+                for (int k = 0; k < ua.Count; k++)
+                {
+                    Assert.True((ua[k].Position + ub[k].Position).Length() < 1e-3f, $"{key} {i}틱 유닛 {k}: 위치가 점대칭이 아님 {ua[k].Position} / {ub[k].Position}");
+                    Assert.Equal(ua[k].Hp, ub[k].Hp);
+                }
+            }
+            Assert.Equal(world.CountAlive(0), world.CountAlive(1));
+        }
+    }
 }

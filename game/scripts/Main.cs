@@ -77,7 +77,7 @@ public partial class Main : Node3D
     public double RenderMs => _renderer.LastMs;
 
     /// <summary>그리기 내역 (자세 ms, 올리기 ms, 화면 유닛 수, 부품 수).</summary>
-    public string RenderBreakdown => $"자세 {_renderer.PoseMs:F1} + 올리기 {_renderer.UploadMs:F1}ms, 화면 유닛 {_renderer.VisibleUnits}, 부품 {_renderer.PartCount}";
+    public string RenderBreakdown => $"자세 {_renderer.PoseMs:F1} [갱신 {_renderer.UpdateMs:F1}·자세 {_renderer.RebuildMs:F1}·곱 {_renderer.EmitMs:F1}] + 올리기 {_renderer.UploadMs:F1}ms, 화면 유닛 {_renderer.VisibleUnits}, 부품 {_renderer.PartCount}, 캐시 자세 {UnitView.CachedPoseCount}";
 
     public static Color TeamColor(int team) => TeamColors[team % TeamColors.Length];
 

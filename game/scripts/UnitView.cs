@@ -38,12 +38,34 @@ public sealed class UnitView
     private Quaternion _rotation;
     private bool _snap = true;   // 화면 밖에 있다 들어오면 높이·방향을 바로 맞춘다
 
-    // 자세 캐시: 유닛 기준(로컬) 부품 목록. 몇 프레임에 한 번만 다시 계산하고, 매 프레임에는 위치·방향(root)만 곱한다.
-    private PartMesh[] _kinds = new PartMesh[24];
-    private Color[] _colors = new Color[24];
-    private float[] _locals = new float[24 * 12];   // 부품마다 행 우선 3x4
-    private int _partCount = -1;   // -1 = 아직 계산 안 함
+    // 자세 공유 캐시: 자세는 병종·팀 색과 몇 단계로 끊은 동작 값(걸음 단계·흔들림·공격 진행·활 당김)만으로 정해진다.
+    // 같은 키의 자세(유닛 기준 로컬 부품 목록)는 한 번만 계산해 모든 유닛이 함께 쓰고, 매 프레임에는 위치·방향(root)만 곱한다.
+    private const int PhaseSteps = 32;    // 걸음 한 주기를 나누는 단계
+    private const int SwingSteps = 2;     // 걷기 흔들림 0~1 (멈춤·반·완전)
+    private const int AttackSteps = 8;    // 공격 동작 0~1
+    private const int DrawSteps = 8;      // 활 시위 당김 0~1
+    private const int MaxCachedPoses = 20000;   // 넘으면 비운다 (자세 하나 약 1.6KB → 최대 약 32MB)
+
+    private sealed class Pose
+    {
+        public PartMesh[] Kinds = new PartMesh[24];
+        public Color[] Colors = new Color[24];
+        public float[] Locals = new float[24 * 12];   // 부품마다 행 우선 3x4
+        public int Count;
+    }
+
+    private static readonly Dictionary<(UnitStats, Color), Dictionary<int, Pose>> PoseCache = new();
+    private static int _cachedPoses;
+    private readonly Dictionary<int, Pose> _poses;
+    private Pose? _pose;      // 지금 자세 (공유 객체, 고치지 않는다)
+    private Pose _building = null!;
     private static readonly float[] RootRows = new float[12];   // 그리기는 메인 스레드 하나에서만
+
+    // 자세 계산 입력 (단계로 끊은 값)
+    private float _pPhase, _pSwing, _pAttackT, _pDrawn;
+
+    /// <summary>캐시에 있는 자세 수 (성능 확인용).</summary>
+    public static int CachedPoseCount => _cachedPoses;
 
     public UnitView(Unit unit, Color teamColor, TerrainView terrain)
     {
@@ -54,6 +76,8 @@ public sealed class UnitView
         _armorColor = teamColor.Darkened(0.35f);
         _height = terrain.HeightAt(unit.Position);
         _rotation = FacingRotation();
+        if (!PoseCache.TryGetValue((unit.Stats, teamColor), out _poses!))
+            PoseCache[(unit.Stats, teamColor)] = _poses = new Dictionary<int, Pose>();
     }
 
     public Unit Unit { get; }
@@ -109,9 +133,10 @@ public sealed class UnitView
     /// 현재 자세의 부품들을 sink 에 넣는다 (화면 안일 때만 호출).
     /// repose 가 false 면 지난번에 계산한 자세를 그대로 쓰고 위치·방향만 새로 맞춘다.
     /// </summary>
-    public void Emit(PartSink sink, bool repose)
+    public void Emit(PartSink sink)
     {
-        if (repose || _partCount < 0) RebuildPose();
+        if (_pose is null) RebuildPose();
+        var pose = _pose!;
 
         var basis = new Basis(_rotation);
         if (IsDying)
@@ -126,15 +151,54 @@ public sealed class UnitView
             sink.Add(PartMesh.Ring, root * new Transform3D(Basis.FromScale(Vector3.One * (Unit.Stats.Radius / (0.45f * VisualScale))), new Vector3(0, 0.03f, 0)), RingColor);
 
         PartSink.ToRows(root, RootRows, 0);
-        for (int i = 0; i < _partCount; i++)
-            sink.AddProduct(_kinds[i], RootRows, _locals, i * 12, _colors[i]);
+        for (int i = 0; i < pose.Count; i++)
+            sink.AddProduct(pose.Kinds[i], RootRows, pose.Locals, i * 12, pose.Colors[i]);
     }
 
-    /// <summary>걷기·공격 자세를 다시 계산해 로컬 부품 목록을 채운다.</summary>
-    private void RebuildPose()
+    /// <summary>
+    /// 지금 동작 상태에 맞는 자세를 고른다. 동작 값을 단계로 끊은 키로 공유 캐시를 찾고, 없을 때만 새로 계산한다.
+    /// </summary>
+    public void RebuildPose()
     {
-        _partCount = 0;
+        var stats = Unit.Stats;
+        bool bow = stats.Weapon is WeaponKind.Bow or WeaponKind.Longbow;
+        bool crossbow = stats.Weapon == WeaponKind.Crossbow;
+
+        int swingQ = Mathf.RoundToInt(Mathf.Clamp(_swingAmount, 0f, 1f) * SwingSteps);
+        int phaseQ = 0;
+        if (swingQ > 0)   // 흔들림이 없으면 걸음 단계는 자세에 영향이 없다
+        {
+            float cycle = Unit.DistanceTravelled / (stats.Mounted ? HorseStrideLength : StrideLength);
+            phaseQ = (int)((cycle - Mathf.Floor(cycle)) * PhaseSteps) % PhaseSteps;
+        }
+        int attackQ = 0;
+        if (!bow && !crossbow && Unit.TimeSinceAttack < AttackAnimTime)
+            attackQ = 1 + Math.Min(AttackSteps - 1, (int)(Unit.TimeSinceAttack / AttackAnimTime * AttackSteps));
+        if (attackQ > 0) phaseQ = swingQ = 0;   // 근접 공격 동작 중에는 걸음을 멈춘 자세로 (경우의 수 줄이기)
+        int drawQ = bow ? Mathf.RoundToInt(Mathf.Clamp(Unit.TimeSinceAttack / (stats.AttackCooldown * 0.8f), 0f, 1f) * DrawSteps) : 0;
+
+        int key = phaseQ | swingQ << 6 | attackQ << 10 | drawQ << 14;
+        if (_poses.TryGetValue(key, out var cached))
+        {
+            _pose = cached;
+            return;
+        }
+
+        if (_cachedPoses >= MaxCachedPoses)
+        {
+            foreach (var set in PoseCache.Values) set.Clear();
+            _cachedPoses = 0;
+        }
+
+        _pPhase = (float)phaseQ / PhaseSteps * Mathf.Tau;
+        _pSwing = (float)swingQ / SwingSteps;
+        _pAttackT = attackQ == 0 ? 1f : (attackQ - 0.5f) / AttackSteps;
+        _pDrawn = (float)drawQ / DrawSteps;
+        _building = new Pose();
         EmitBody();
+        _poses[key] = _building;
+        _cachedPoses++;
+        _pose = _building;
     }
 
     /// <summary>바라보는 방향 회전 (-Z 가 Facing 을 향하도록 Y축 회전). LookingAt 보다 싸다.</summary>
@@ -148,16 +212,16 @@ public sealed class UnitView
     private void EmitBody()
     {
         var stats = Unit.Stats;
-        float phase = Unit.DistanceTravelled / StrideLength * Mathf.Tau;
-        float swing = Mathf.Sin(phase) * 0.55f * _swingAmount;
-        float attackT = Unit.TimeSinceAttack / AttackAnimTime;
+        float phase = _pPhase;
+        float swing = Mathf.Sin(phase) * 0.55f * _pSwing;
+        float attackT = _pAttackT;
         float attack = attackT < 1f ? Mathf.Sin(attackT * Mathf.Pi) : 0f;
 
         Vector3 hip, shoulder;
         if (stats.Mounted)
         {
-            float horsePhase = Unit.DistanceTravelled / HorseStrideLength * Mathf.Tau;
-            float bob = Mathf.Abs(Mathf.Sin(horsePhase)) * 0.06f * _swingAmount;
+            float horsePhase = _pPhase;
+            float bob = Mathf.Abs(Mathf.Sin(horsePhase)) * 0.06f * _pSwing;
             EmitHorse(horsePhase);
             hip = new Vector3(0, 1.5f + bob, 0.1f);
             shoulder = hip + new Vector3(0, 0.5f, 0);
@@ -200,9 +264,9 @@ public sealed class UnitView
 
     private void EmitWalkingLegs(Vector3 hip, float phase)
     {
-        float swing = Mathf.Sin(phase) * 0.55f * _swingAmount;
-        float kneeL = 0.5f * _swingAmount * Mathf.Max(0f, -Mathf.Sin(phase));
-        float kneeR = 0.5f * _swingAmount * Mathf.Max(0f, Mathf.Sin(phase));
+        float swing = Mathf.Sin(phase) * 0.55f * _pSwing;
+        float kneeL = 0.5f * _pSwing * Mathf.Max(0f, -Mathf.Sin(phase));
+        float kneeR = 0.5f * _pSwing * Mathf.Max(0f, Mathf.Sin(phase));
 
         var kneeLPos = Limb(hip, swing, ThighLength, -0.08f);
         var footLPos = Limb(kneeLPos, swing - kneeL, ShinLength, -0.04f);
@@ -226,7 +290,7 @@ public sealed class UnitView
 
     private void EmitHorse(float phase)
     {
-        float swing = Mathf.Sin(phase) * 0.5f * _swingAmount;
+        float swing = Mathf.Sin(phase) * 0.5f * _pSwing;
         const float legLength = 1.25f;
 
         Bone(new Vector3(0, 1.3f, 0.65f), new Vector3(0, 1.35f, -0.6f), HorseColor, 2.2f);
@@ -319,7 +383,7 @@ public sealed class UnitView
         Bone(shoulder, elbowL, _team);
         Bone(elbowL, handL, _team);
 
-        float drawn = Mathf.Clamp(Unit.TimeSinceAttack / (stats.AttackCooldown * 0.8f), 0f, 1f);
+        float drawn = _pDrawn;
         var handR = new Vector3(0.06f, shoulder.Y + 0.05f, Mathf.Lerp(handL.Z + 0.1f, shoulder.Z - 0.05f, drawn));
         var elbowR = new Vector3(0.22f, shoulder.Y - 0.05f, handR.Z + 0.25f);
         Bone(shoulder, elbowR, _team);
@@ -372,15 +436,16 @@ public sealed class UnitView
 
     private void Add(PartMesh kind, Transform3D local, Color color)
     {
-        if (_partCount == _kinds.Length)
+        var p = _building;
+        if (p.Count == p.Kinds.Length)
         {
-            Array.Resize(ref _kinds, _kinds.Length * 2);
-            Array.Resize(ref _colors, _colors.Length * 2);
-            Array.Resize(ref _locals, _locals.Length * 2);
+            Array.Resize(ref p.Kinds, p.Kinds.Length * 2);
+            Array.Resize(ref p.Colors, p.Colors.Length * 2);
+            Array.Resize(ref p.Locals, p.Locals.Length * 2);
         }
-        _kinds[_partCount] = kind;
-        _colors[_partCount] = color;
-        PartSink.ToRows(local, _locals, _partCount * 12);
-        _partCount++;
+        p.Kinds[p.Count] = kind;
+        p.Colors[p.Count] = color;
+        PartSink.ToRows(local, p.Locals, p.Count * 12);
+        p.Count++;
     }
 }

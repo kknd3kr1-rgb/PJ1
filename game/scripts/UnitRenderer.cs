@@ -60,28 +60,29 @@ public partial class UnitRenderer : Node3D
         }
     }
 
-    /// <summary>자세(걷기·공격 동작)를 다시 계산하는 간격 (프레임).</summary>
-    private const int PoseInterval = 3;
-
     /// <summary>전장의 안개 (없으면 모두 그림).</summary>
     public PlayerSight? Sight { get; set; }
-    private long _frame;
 
     public void Add(UnitView view) => _views.Add(view);
 
     /// <summary>마지막 프레임의 자세 계산·부품 생성 시간, 버퍼 올리기 시간 (ms), 부품 수.</summary>
     public double PoseMs { get; private set; }
     public double UploadMs { get; private set; }
+
+    /// <summary>자세 시간 세부: 상태 갱신(높이·회전), 자세 다시 계산, 부품 행렬 곱 (ms).</summary>
+    public double UpdateMs { get; private set; }
+    public double RebuildMs { get; private set; }
+    public double EmitMs { get; private set; }
     public int PartCount { get; private set; }
 
     public override void _Process(double delta)
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        _frame++;
         float dt = (float)delta * Main.GameSpeed;   // 걷기·사망 연출도 게임 속도에 맞춘다
         var visible = _camera.VisibleRegion(VisibleMargin);
         _sink.Clear();
         int drawn = 0;
+        long updateTicks = 0, poseTicks = 0, emitTicks = 0;
 
         for (int i = _views.Count - 1; i >= 0; i--)
         {
@@ -102,9 +103,17 @@ public partial class UnitRenderer : Node3D
                 view.MarkHidden();
                 continue;
             }
+            long a = System.Diagnostics.Stopwatch.GetTimestamp();
             if (!view.Unit.IsDead) view.Update(dt);
-            // 자세는 유닛마다 돌아가며 PoseInterval 프레임에 한 번만 다시 계산한다 (위치·방향은 매 프레임)
-            view.Emit(_sink, repose: (_frame + view.Unit.Id) % PoseInterval == 0);
+            long b = System.Diagnostics.Stopwatch.GetTimestamp();
+            // 자세는 공유 캐시에서 고른다 (매 프레임, 처음 나온 동작 단계만 새로 계산)
+            view.RebuildPose();
+            long c = System.Diagnostics.Stopwatch.GetTimestamp();
+            view.Emit(_sink);
+            long d = System.Diagnostics.Stopwatch.GetTimestamp();
+            updateTicks += b - a;
+            poseTicks += c - b;
+            emitTicks += d - c;
             drawn++;
         }
         VisibleUnits = drawn;
@@ -114,6 +123,9 @@ public partial class UnitRenderer : Node3D
         long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
         double f = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         PoseMs = (t1 - t0) * f;
+        UpdateMs = updateTicks * f;
+        RebuildMs = poseTicks * f;
+        EmitMs = emitTicks * f;
         UploadMs = (t2 - t1) * f;
         LastMs = (t2 - t0) * f;
         PartCount = 0;

@@ -61,6 +61,9 @@ public sealed record UnitStats
     /// <summary>대상 병종별 추가 피해 배율.</summary>
     public IReadOnlyDictionary<UnitClass, float> ClassBonus { get; init; } = new Dictionary<UnitClass, float>();
 
+    /// <summary>대상 방어구 등급별 추가 피해 배율 (피해 종류×방어구 표에 더해 이 병종에만 적용).</summary>
+    public IReadOnlyDictionary<ArmorType, float> ArmorBonus { get; init; } = new Dictionary<ArmorType, float>();
+
     /// <summary>표시용 강점 설명.</summary>
     public string Strength { get; init; } = "";
 

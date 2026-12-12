@@ -59,6 +59,9 @@ public static class CombatRules
         if (attacker.ClassBonus.TryGetValue(defender.Class, out float bonus))
             damage *= bonus;
 
+        if (attacker.ArmorBonus.TryGetValue(defender.Armor, out float armorBonus))
+            damage *= armorBonus;
+
         if (attacker.IsScout && defender.IsScout)
             damage *= ScoutVsScoutBonus;
 
