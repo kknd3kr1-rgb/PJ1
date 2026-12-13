@@ -47,6 +47,8 @@ void fragment() {
 
     public void Init(TerrainMap map, TerrainView terrain, Texture2D fog)
     {
+        // 성능 비교용: --no-trees 면 나무를 세우지 않는다
+        if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--no-trees") >= 0) return;
         var broadleaf = BuildBroadleafMesh();
         var conifer = BuildTreeMesh();
         var material = new ShaderMaterial { Shader = new Shader { Code = TreeShader } };

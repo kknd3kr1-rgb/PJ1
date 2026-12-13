@@ -114,6 +114,7 @@ public partial class Main : Node3D
         _terrainView.Init(map);
         GD.Print($"[시작] 맵 생성 {mapMs:F0}ms, 지형 메시 {startWatch.Elapsed.TotalMilliseconds:F0}ms");
         FitWindowToScreen();
+        ApplyRenderArgs();
 
         Camera = new RtsCamera { Name = "RtsCamera", Bound = map.HalfWidth, HeightAt = _terrainView.HeightAt };
         AddChild(Camera);
@@ -215,6 +216,29 @@ public partial class Main : Node3D
     }
 
     private static bool HasArg(string flag) => OS.GetCmdlineUserArgs().Contains(flag);
+
+    /// <summary>
+    /// 끊김 원인 비교용 실행 옵션: --msaa=0|2|4|8 (3D 안티앨리어싱 배수, 0 이면 끄고 FXAA),
+    /// --vsync=on|off|adaptive. 주지 않으면 project.godot 설정 그대로. 렌더러는 Godot 옵션 --rendering-method mobile.
+    /// </summary>
+    private void ApplyRenderArgs()
+    {
+        var viewport = GetViewport();
+        if (IntArg("--msaa=") is int msaa)
+        {
+            viewport.Msaa3D = msaa switch { 0 => Viewport.Msaa.Disabled, 2 => Viewport.Msaa.Msaa2X, 8 => Viewport.Msaa.Msaa8X, _ => Viewport.Msaa.Msaa4X };
+            viewport.ScreenSpaceAA = msaa == 0 ? Viewport.ScreenSpaceAAEnum.Fxaa : Viewport.ScreenSpaceAAEnum.Disabled;
+        }
+        var vsyncArg = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--vsync="));
+        if (vsyncArg is not null)
+            DisplayServer.WindowSetVsyncMode(vsyncArg["--vsync=".Length..] switch
+            {
+                "off" => DisplayServer.VSyncMode.Disabled,
+                "adaptive" => DisplayServer.VSyncMode.Adaptive,
+                _ => DisplayServer.VSyncMode.Enabled,
+            });
+        GD.Print($"[시작] 렌더: {RenderingServer.GetCurrentRenderingMethod()}, MSAA {viewport.Msaa3D}, 화면 AA {viewport.ScreenSpaceAA}, VSync {DisplayServer.WindowGetVsyncMode()}, 화면 {viewport.GetVisibleRect().Size}");
+    }
 
     /// <summary>플레이어 시야가 바뀌었으면 지형 안개 텍스처를 갱신한다.</summary>
     private void UpdateFog()

@@ -98,6 +98,7 @@ public partial class TerrainView : MeshInstance3D
         _material.SetShaderParameter("fog", _fogTexture);
         _material.SetShaderParameter("map_half", new Vector2(map.HalfWidth, map.HalfHeight));
         _material.SetShaderParameter("cell_tex", BuildCellTexture());
+        _material.SetShaderParameter("plain", System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--plain-terrain") >= 0);
         _material.SetShaderParameter("cell_uv", new Vector2(1f / map.Width, 1f / map.Height));
         _material.SetShaderParameter("dirt_col", DirtColor.SrgbToLinear());
         _material.SetShaderParameter("rock_col", RockColor.SrgbToLinear());
@@ -120,6 +121,7 @@ uniform vec2 cell_uv;
 uniform vec3 dirt_col;
 uniform vec3 rock_col;
 uniform vec3 rock_dark;
+uniform bool plain = false;   // 성능 비교용 (--plain-terrain): 잡음·텍스처 없이 정점 색만
 varying vec3 world_pos;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vnoise(vec2 p) {
@@ -132,20 +134,25 @@ void fragment() {
     vec3 n = normalize(cross(dFdx(world_pos), dFdy(world_pos)));
     if (n.y < 0.0) n = -n;
     vec2 q = world_pos.xz;
-    float m = fbm(q * 0.3);                    // 풀빛 얼룩
-    float d = fbm(q * 0.09 + vec2(7.0, 3.0));  // 흙 자국
-    float s = vnoise(q * 2.4);                 // 잔결
-    // 칸 색: 잡음으로 흔든 좌표에서 읽어 경계를 불규칙하게 번지게 한다
-    vec2 warp = (vec2(fbm(q * 0.22), fbm(q * 0.22 + 17.0)) - 0.5) * cell_uv * 1.3;
-    vec4 cell = texture(cell_tex, (q + map_half) / (map_half * 2.0) + warp);
-    float detail = cell.a * COLOR.a;
-    vec3 c = mix(COLOR.rgb, cell.rgb, COLOR.a);
-    c = mix(c, c * vec3(1.15, 1.08, 0.72), smoothstep(0.45, 0.75, m) * detail);   // 마른 풀 기운
-    c = mix(c, dirt_col, smoothstep(0.66, 0.82, d) * detail * 0.5);
-    // 비탈은 바위, 아주 가파르면 어두운 바위
-    float rock = clamp((0.78 - n.y) * 3.0, 0.0, 0.9);
-    c = mix(c, mix(rock_col, rock_dark, step(n.y, 0.5)), rock);
-    c *= 0.86 + 0.24 * m + 0.08 * (s - 0.5);
+    vec3 c;
+    if (plain) {
+        c = COLOR.rgb;   // 성능 비교용: 잡음·텍스처 없이
+    } else {
+        float m = fbm(q * 0.3);                    // 풀빛 얼룩
+        float d = fbm(q * 0.09 + vec2(7.0, 3.0));  // 흙 자국
+        float s = vnoise(q * 2.4);                 // 잔결
+        // 칸 색: 잡음으로 흔든 좌표에서 읽어 경계를 불규칙하게 번지게 한다
+        vec2 warp = (vec2(fbm(q * 0.22), fbm(q * 0.22 + 17.0)) - 0.5) * cell_uv * 1.3;
+        vec4 cell = texture(cell_tex, (q + map_half) / (map_half * 2.0) + warp);
+        float detail = cell.a * COLOR.a;
+        c = mix(COLOR.rgb, cell.rgb, COLOR.a);
+        c = mix(c, c * vec3(1.15, 1.08, 0.72), smoothstep(0.45, 0.75, m) * detail);   // 마른 풀 기운
+        c = mix(c, dirt_col, smoothstep(0.66, 0.82, d) * detail * 0.5);
+        // 비탈은 바위, 아주 가파르면 어두운 바위
+        float rock = clamp((0.78 - n.y) * 3.0, 0.0, 0.9);
+        c = mix(c, mix(rock_col, rock_dark, step(n.y, 0.5)), rock);
+        c *= 0.86 + 0.24 * m + 0.08 * (s - 0.5);
+    }
     // 햇빛 음영 (빛은 북서쪽 위에서): 높낮이가 이것으로 보인다
     c *= 0.6 + 0.52 * max(dot(n, normalize(vec3(-0.45, 0.8, -0.4))), 0.0);
     float f = texture(fog, (world_pos.xz + map_half) / (map_half * 2.0)).r;   // 0 미탐색, 0.5 탐색됨, 1 보임

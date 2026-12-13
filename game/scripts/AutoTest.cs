@@ -27,6 +27,9 @@ public partial class AutoTest : Node
     private float _time;
     private float _stepStart;
     private float _nextReport;
+    private double _frameMaxMs;      // 보고 구간 안에서 가장 긴 프레임 (ms)
+    private int _slowFrames;         // 보고 구간 안에서 50ms 를 넘긴 프레임 수
+    private int[] _gcBefore = new int[3];
     private int _step;
     private bool _hotkeyStopPending;
     private int _subStep;
@@ -66,7 +69,9 @@ public partial class AutoTest : Node
 
     public override void _Ready()
     {
-        ProcessMode = ProcessModeEnum.Always;   // F10 메뉴로 일시 정지한 동안에도 확인을 이어 간다
+        ProcessMode = ProcessModeEnum.Always;
+        // GPU·CPU 렌더 시간 측정 (끊김 원인 확인용, 헤드리스에서는 0)
+        RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), true);   // F10 메뉴로 일시 정지한 동안에도 확인을 이어 간다
         // 헤드리스 실행에서도 프로젝트 기준 해상도로 맞춘다 (창이 작으면 미니맵이 화면 대부분을 덮는다)
         // 창 모드에서는 Main.FitWindowToScreen 이 모니터에 맞춰 다시 줄일 수 있다
         if (DisplayServer.GetName() == "headless") GetWindow().Size = new Vector2I(1600, 900);
@@ -75,6 +80,8 @@ public partial class AutoTest : Node
     public override void _Process(double delta)
     {
         _time += (float)delta;
+        _frameMaxMs = Math.Max(_frameMaxMs, delta * 1000);
+        if (delta > 0.05) _slowFrames++;
 
         switch (_step)
         {
@@ -298,6 +305,7 @@ public partial class AutoTest : Node
                 {
                     _nextReport += ReportInterval;
                     Log($"게임 {elapsed:F0}초 (실제 {realElapsed:F0}초): {Counts()} | 프레임당 Tick 평균 {_battleTickMs / Math.Max(1, _battleTicks):F2}ms 최대 {_battleMaxTickMs:F2}ms, 그리기 {_main.RenderMs:F1}ms ({_main.RenderBreakdown}), FPS {Engine.GetFramesPerSecond()}");
+                    LogFrameStats();
                     Log($"  대기(대상 없음·정지): {Idle()}");
                     Log($"  단계별: {World.Profile.Report()}");
                     World.Profile.Reset();
@@ -542,6 +550,25 @@ public partial class AutoTest : Node
     }
 
     private static void Log(string message) => GD.Print($"[autotest] {message}");
+
+    /// <summary>
+    /// 끊김 원인 확인용: 렌더 시간(GPU·CPU), 보고 구간의 가장 긴 프레임과 50ms 넘는 프레임 수,
+    /// 그리기 호출·면 수, 구간 동안의 GC 횟수(세대별). 측정 후 구간 값을 비운다.
+    /// </summary>
+    private void LogFrameStats()
+    {
+        var rid = GetViewport().GetViewportRid();
+        double gpu = RenderingServer.ViewportGetMeasuredRenderTimeGpu(rid);
+        double cpu = RenderingServer.ViewportGetMeasuredRenderTimeCpu(rid);
+        double draws = Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame);
+        double prims = Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame);
+        var gc = Enumerable.Range(0, 3).Select(GC.CollectionCount).ToArray();
+        Log($"  프레임: 렌더 GPU {gpu:F1}ms · CPU {cpu:F1}ms, 가장 긴 프레임 {_frameMaxMs:F0}ms, 50ms 넘는 프레임 {_slowFrames}개, "
+            + $"그리기 호출 {draws:F0}, 면 {prims / 1000:F0}천, GC 0/1/2세대 +{gc[0] - _gcBefore[0]}/+{gc[1] - _gcBefore[1]}/+{gc[2] - _gcBefore[2]}");
+        _gcBefore = gc;
+        _frameMaxMs = 0;
+        _slowFrames = 0;
+    }
 
     /// <summary>자동 테스트가 만든 입력 표시. 이 장치 번호가 아닌 입력(실제 마우스·키보드)은 테스트 중 무시한다.</summary>
     private const int TestDevice = 4242;
