@@ -48,6 +48,9 @@ public partial class AutoTest : Node
     private Vector3? _lastFollowPos;
     private int _minimapCommandsBefore;
     private bool _minimapChecked;
+    private bool _quitRequested;
+    private double _menuGameTime = -1;
+    private float _menuYaw;
 
     public static bool Requested => OS.GetCmdlineUserArgs().Contains("--autotest");
 
@@ -59,6 +62,7 @@ public partial class AutoTest : Node
 
     public override void _Ready()
     {
+        ProcessMode = ProcessModeEnum.Always;   // F10 메뉴로 일시 정지한 동안에도 확인을 이어 간다
         // 헤드리스 실행에서도 프로젝트 기준 해상도로 맞춘다 (창이 작으면 미니맵이 화면 대부분을 덮는다)
         // 창 모드에서는 Main.FitWindowToScreen 이 모니터에 맞춰 다시 줄일 수 있다
         if (DisplayServer.GetName() == "headless") GetWindow().Size = new Vector2I(1600, 900);
@@ -338,6 +342,45 @@ public partial class AutoTest : Node
             {
                 Log($"카메라 회전: {_yawBefore:F1}° → {Camera.Yaw:F1}° (Q)");
                 Check(Mathf.IsEqualApprox(Camera.Yaw, _yawBefore + 45f), "Q 를 누르면 카메라가 45° 돌아야 함");
+
+                // F10 메뉴: 열면 일시 정지
+                _main.Menu.QuitAction = () => _quitRequested = true;   // 실제 종료 대신 기록
+                Input.ParseInputEvent(new InputEventKey { Keycode = Key.F10, Pressed = true });
+                Next();
+                break;
+            }
+            case 9 when _time - _stepStart > 0.2f:
+            {
+                if (_menuGameTime < 0)
+                {
+                    Log($"F10 메뉴: 열림 {_main.Menu.IsOpen}, 일시 정지 {GetTree().Paused}");
+                    Check(_main.Menu.IsOpen && GetTree().Paused, "F10 을 누르면 메뉴가 열리고 게임이 멈춰야 함");
+                    _menuGameTime = _main.GameTime;
+                    _stepStart = _time;
+                    break;
+                }
+                Log($"메뉴가 열린 동안 게임 시간 변화 {_main.GameTime - _menuGameTime:F3}초");
+                Check(_main.GameTime == _menuGameTime, "메뉴가 열린 동안 게임 시간이 멈춰야 함");
+                _menuYaw = Camera.Yaw;
+                // 메뉴에서 Q → 종료 (카메라 회전으로 가지 않아야 함)
+                Input.ParseInputEvent(new InputEventKey { Keycode = Key.Q, Pressed = true });
+                Next();
+                break;
+            }
+            case 10 when _time - _stepStart > 0.2f:
+            {
+                Log($"메뉴에서 Q: 종료 요청 {_quitRequested}, 카메라 각도 {_menuYaw:F1}° → {Camera.Yaw:F1}°");
+                Check(_quitRequested, "메뉴에서 Q 를 누르면 게임이 끝나야 함");
+                Check(Mathf.IsEqualApprox(Camera.Yaw, _menuYaw), "메뉴가 열린 동안 Q 가 카메라를 돌리면 안 됨");
+                // F10 다시 → 닫히고 이어 감
+                Input.ParseInputEvent(new InputEventKey { Keycode = Key.F10, Pressed = true });
+                Next();
+                break;
+            }
+            case 11 when _time - _stepStart > 0.2f:
+            {
+                Log($"F10 다시: 열림 {_main.Menu.IsOpen}, 일시 정지 {GetTree().Paused}");
+                Check(!_main.Menu.IsOpen && !GetTree().Paused, "F10 을 다시 누르면 메뉴가 닫히고 게임이 이어져야 함");
                 GD.Print(_failed ? "[autotest] 실패" : "[autotest] 통과");
                 GetTree().Quit(_failed ? 1 : 0);
                 _step++;

@@ -53,6 +53,7 @@ public partial class Main : Node3D
     public SelectionController Selection { get; private set; } = null!;
     public Minimap Minimap { get; private set; } = null!;
     public UnitCardBar UnitCards { get; private set; } = null!;
+    public GameMenu Menu { get; private set; } = null!;
     public PlayerSight Sight { get; private set; } = null!;
     private int _fogVersion = -1;
     public IReadOnlyDictionary<int, UnitView> Views => _views;
@@ -156,6 +157,10 @@ public partial class Main : Node3D
         GD.Print($"전장의 안개: {(Sight.FogEnabled ? "켜짐 (실제 게임)" : "꺼짐 (시뮬레이터)")}");
 
         BuildLabels(ui);
+
+        // F10 메뉴는 HUD 위에 덮이도록 마지막에 추가
+        Menu = new GameMenu { Name = "Menu" };
+        ui.AddChild(Menu);
 
         if (AutoTest.Requested)
         {
@@ -311,7 +316,7 @@ public partial class Main : Node3D
         };
         _hud.Text = "좌클릭/드래그: 선택 (Shift 추가)   F2: 전군 선택   우클릭: 이동 · 적 우클릭: 공격   Ctrl+우클릭: 공격 이동\n"
                   + "A: 공격   M: 이동   P: 순찰   S: 정지   Ctrl+숫자: 부대 지정 · 숫자: 부대 선택(두 번: 화면 이동) · Shift+숫자: 부대에 추가" + pending + "\n"
-                  + $"방향키·화면 가장자리: 카메라   Q/E: 회전   미니맵: 좌클릭 이동 · 우클릭 명령   F5: 새 맵 (시드 {Seed})   게임 속도 ×{GameSpeed:0.0#}   {(Sight.FogEnabled ? "전장의 안개" : "시뮬레이터: 맵 전체 공개")}\n"
+                  + $"방향키·화면 가장자리: 카메라   Q/E: 회전   미니맵: 좌클릭 이동 · 우클릭 명령   F5: 새 맵 (시드 {Seed})   F10: 메뉴   게임 속도 ×{GameSpeed:0.0#}   {(Sight.FogEnabled ? "전장의 안개" : "시뮬레이터: 맵 전체 공개")}\n"
                   + $"{armies}   |   Tick {LastTickMs:F1}ms  FPS {Engine.GetFramesPerSecond()}  화면 유닛 {_renderer.VisibleUnits}\n"
                   + $"선택({Selection.SelectedCount}): {string.Join(", ", selected.Take(11))}\n"
                   + (Selection.GroupNumbers.Any() ? "부대: " + string.Join("  ", Selection.GroupNumbers.Select(n => $"{n}번({Selection.GroupCount(n)})")) + "\n" : "")
