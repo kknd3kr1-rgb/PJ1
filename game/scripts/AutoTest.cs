@@ -58,7 +58,11 @@ public partial class AutoTest : Node
     private RtsCamera Camera => _main.Camera;
     private SelectionController Selection => _main.Selection;
 
-    public void Init(Main main) => _main = main;
+    public void Init(Main main)
+    {
+        _main = main;
+        Camera.EdgeScrollEnabled = false;   // 실제 마우스가 화면 가장자리에 있으면 카메라가 흘러가 확인이 틀어진다
+    }
 
     public override void _Ready()
     {
@@ -112,7 +116,7 @@ public partial class AutoTest : Node
                     .Select(v => v.Unit.Id).ToList();
 
                 SendMouse(MouseButton.Left, true, min);
-                Input.ParseInputEvent(new InputEventMouseMotion { Position = max, GlobalPosition = max });
+                Send(new InputEventMouseMotion { Position = max, GlobalPosition = max });
                 SendMouse(MouseButton.Left, false, max);
                 Next();
                 break;
@@ -143,7 +147,7 @@ public partial class AutoTest : Node
                 if (movers.Count == 0)
                 {
                     Check(false, "이동 확인 대상(선택된 아군)이 0명");
-                    Input.ParseInputEvent(new InputEventKey { Keycode = Key.F2, Pressed = true });
+                    Send(new InputEventKey { Keycode = Key.F2, Pressed = true });
                     Next();
                     break;
                 }
@@ -157,7 +161,7 @@ public partial class AutoTest : Node
                 Check(stopped && maxDist <= allowed, "선택한 아군이 목표 근처에 도착해 멈춰야 함");
 
                 // 단축키 P(순찰) → 좌클릭으로 지점 지정
-                Input.ParseInputEvent(new InputEventKey { Keycode = Key.P, Pressed = true });
+                Send(new InputEventKey { Keycode = Key.P, Pressed = true });
                 Next();
                 break;
             }
@@ -206,7 +210,7 @@ public partial class AutoTest : Node
                 Check(movers.Count > 0 && patrolling == movers.Count, "선택한 아군이 모두 순찰해야 함 (좌클릭이 선택을 바꾸지 않아야 함)");
 
                 // 단축키 S(정지)
-                Input.ParseInputEvent(new InputEventKey { Keycode = Key.S, Pressed = true });
+                Send(new InputEventKey { Keycode = Key.S, Pressed = true });
                 _hotkeyStopPending = true;
                 Next();
                 break;
@@ -230,7 +234,7 @@ public partial class AutoTest : Node
                     .Select(_main.StartOf).MinBy(p => NVec2.Distance(p, me));
                 var screen = _main.Minimap.MapToScreen(target);
                 _minimapCommandsBefore = _main.Minimap.CommandsReceived;
-                Input.ParseInputEvent(new InputEventKey { Keycode = Key.A, Pressed = true });
+                Send(new InputEventKey { Keycode = Key.A, Pressed = true });
                 SendMouse(MouseButton.Left, true, screen);
                 SendMouse(MouseButton.Left, false, screen);
                 Log($"단축키 A + 미니맵 좌클릭 공격 이동 명령: ({target.X:F0}, {target.Y:F0}) → 화면 ({screen.X:F0}, {screen.Y:F0})");
@@ -332,20 +336,20 @@ public partial class AutoTest : Node
                 Log($"성능: 전투 중 Tick 평균 {_battleTickMs / Math.Max(1, _battleTicks):F2}ms, 최대 {_battleMaxTickMs:F2}ms ({_battleTicks}프레임), 전체 평균 {_main.TotalTickMs / Math.Max(1, _main.TickCount):F2}ms");
 
                 // 카메라 회전: 기본 45°(-45) 에서 Q 한 번 → 0°
-                Check(Mathf.IsEqualApprox(Camera.Yaw, -45f), $"카메라 기본 각도는 -45° 여야 함 (현재 {Camera.Yaw:F1})");
+                Check(SameAngle(Camera.Yaw, -45f), $"카메라 기본 각도는 -45° 여야 함 (현재 {Camera.Yaw:F1})");
                 _yawBefore = Camera.Yaw;
-                Input.ParseInputEvent(new InputEventKey { Keycode = Key.Q, Pressed = true });
+                Send(new InputEventKey { Keycode = Key.Q, Pressed = true });
                 Next();
                 break;
             }
             case 8 when _time - _stepStart > 0.6f:
             {
                 Log($"카메라 회전: {_yawBefore:F1}° → {Camera.Yaw:F1}° (Q)");
-                Check(Mathf.IsEqualApprox(Camera.Yaw, _yawBefore + 45f), "Q 를 누르면 카메라가 45° 돌아야 함");
+                Check(SameAngle(Camera.Yaw, _yawBefore + 45f), "Q 를 누르면 카메라가 45° 돌아야 함");
 
                 // F10 메뉴: 열면 일시 정지
                 _main.Menu.QuitAction = () => _quitRequested = true;   // 실제 종료 대신 기록
-                Input.ParseInputEvent(new InputEventKey { Keycode = Key.F10, Pressed = true });
+                Send(new InputEventKey { Keycode = Key.F10, Pressed = true });
                 Next();
                 break;
             }
@@ -363,7 +367,7 @@ public partial class AutoTest : Node
                 Check(_main.GameTime == _menuGameTime, "메뉴가 열린 동안 게임 시간이 멈춰야 함");
                 _menuYaw = Camera.Yaw;
                 // 메뉴에서 Q → 종료 (카메라 회전으로 가지 않아야 함)
-                Input.ParseInputEvent(new InputEventKey { Keycode = Key.Q, Pressed = true });
+                Send(new InputEventKey { Keycode = Key.Q, Pressed = true });
                 Next();
                 break;
             }
@@ -371,9 +375,9 @@ public partial class AutoTest : Node
             {
                 Log($"메뉴에서 Q: 종료 요청 {_quitRequested}, 카메라 각도 {_menuYaw:F1}° → {Camera.Yaw:F1}°");
                 Check(_quitRequested, "메뉴에서 Q 를 누르면 게임이 끝나야 함");
-                Check(Mathf.IsEqualApprox(Camera.Yaw, _menuYaw), "메뉴가 열린 동안 Q 가 카메라를 돌리면 안 됨");
+                Check(SameAngle(Camera.Yaw, _menuYaw), "메뉴가 열린 동안 Q 가 카메라를 돌리면 안 됨");
                 // F10 다시 → 닫히고 이어 감
-                Input.ParseInputEvent(new InputEventKey { Keycode = Key.F10, Pressed = true });
+                Send(new InputEventKey { Keycode = Key.F10, Pressed = true });
                 Next();
                 break;
             }
@@ -405,22 +409,22 @@ public partial class AutoTest : Node
                 Check(patrolling == 0, "S 를 누르면 순찰이 끝나야 함");
                 _hotkeyStopPending = false;
                 _groupSize = Selection.SelectedCount;
-                Input.ParseInputEvent(new InputEventKey { Keycode = Key.Key1, Pressed = true, CtrlPressed = true });
+                Send(new InputEventKey { Keycode = Key.Key1, Pressed = true, CtrlPressed = true });
                 break;
             }
             case 1:
                 Log($"Ctrl+1 부대 지정: 1번 부대 {Selection.GroupCount(1)}명 (선택 {_groupSize}명)");
                 Check(_groupSize > 0 && Selection.GroupCount(1) == _groupSize, "Ctrl+1 로 선택한 유닛이 1번 부대가 되어야 함");
-                Input.ParseInputEvent(new InputEventKey { Keycode = Key.F2, Pressed = true });
+                Send(new InputEventKey { Keycode = Key.F2, Pressed = true });
                 break;
             case 2:
             {
                 Check(Selection.SelectedCount == World.CountAlive(Main.PlayerTeam), "F2 로 전군이 선택되어야 함");
                 // 부대에서 먼 곳으로 화면을 옮겨 둔 뒤 1 을 두 번 → 부대 선택 + 부대로 화면 이동
                 Camera.CenterOn(Vector3.Zero);
-                Input.ParseInputEvent(new InputEventKey { Keycode = Key.Key1, Pressed = true });
-                Input.ParseInputEvent(new InputEventKey { Keycode = Key.Key1, Pressed = false });
-                Input.ParseInputEvent(new InputEventKey { Keycode = Key.Key1, Pressed = true });
+                Send(new InputEventKey { Keycode = Key.Key1, Pressed = true });
+                Send(new InputEventKey { Keycode = Key.Key1, Pressed = false });
+                Send(new InputEventKey { Keycode = Key.Key1, Pressed = true });
                 break;
             }
             case 3:
@@ -448,7 +452,7 @@ public partial class AutoTest : Node
                 Log($"미니맵 좌클릭: 화면 중심과 클릭 지점 거리 {camDist:F1}m (허용 {cell * 1.5f:F1}m), 선택 {Selection.SelectedCount}명");
                 Check(camDist <= cell * 1.5f, "미니맵을 좌클릭하면 그 위치로 화면이 이동해야 함");
                 Check(Selection.SelectedCount == _groupSize, "미니맵 좌클릭이 뒤의 맵으로 새어 선택이 바뀌면 안 됨");
-                Input.ParseInputEvent(new InputEventKey { Keycode = Key.F2, Pressed = true });
+                Send(new InputEventKey { Keycode = Key.F2, Pressed = true });
                 break;
             }
         }
@@ -539,9 +543,32 @@ public partial class AutoTest : Node
 
     private static void Log(string message) => GD.Print($"[autotest] {message}");
 
+    /// <summary>자동 테스트가 만든 입력 표시. 이 장치 번호가 아닌 입력(실제 마우스·키보드)은 테스트 중 무시한다.</summary>
+    private const int TestDevice = 4242;
+
+    /// <summary>자동 테스트 입력을 보낸다.</summary>
+    private static void Send(InputEvent e)
+    {
+        e.Device = TestDevice;
+        Input.ParseInputEvent(e);
+    }
+
+    /// <summary>
+    /// 창·전체화면 실행에서 실제 마우스·키보드 입력이 가상 입력과 섞이지 않게 막는다
+    /// (마우스를 움직이거나 F5·Q 를 누르면 선택·대기 명령·카메라가 바뀌어 확인이 틀어진다).
+    /// </summary>
+    public override void _Input(InputEvent @event)
+    {
+        if (@event is (InputEventMouse or InputEventKey or InputEventJoypadButton or InputEventJoypadMotion) && @event.Device != TestDevice)
+            GetViewport().SetInputAsHandled();
+    }
+
+    /// <summary>각도가 같은지 (315° 와 -45° 처럼 360° 차이는 같은 각도).</summary>
+    private static bool SameAngle(float a, float b) => Mathf.Abs(Mathf.Wrap(a - b, -180f, 180f)) < 0.01f;
+
     private static void SendMouse(MouseButton button, bool pressed, Vector2 position, bool ctrl = false)
     {
-        Input.ParseInputEvent(new InputEventMouseButton
+        Send(new InputEventMouseButton
         {
             ButtonIndex = button,
             Pressed = pressed,

@@ -18,6 +18,9 @@ public partial class RtsCamera : Node3D
     private const float ZoomSpeed = 10f;    // 목표 크기로 따라가는 빠르기 (1/초)
     private const float PanSpeed = 68f;     // 이동 속도 (m/초)
     private const int EdgeMargin = 8;       // 가장자리 스크롤 감지 폭 (픽셀)
+
+    /// <summary>화면 가장자리 스크롤 사용 여부. 자동 테스트는 끈다.</summary>
+    public bool EdgeScrollEnabled { get; set; } = true;
     private const float DefaultYaw = -45f;  // 기본 수평 각도 (도). 화면 위가 북동쪽(+X, -Z)
     private const float YawStep = 45f;      // Q/E 한 번에 도는 각도
     private const float YawSpeed = 240f;    // 회전 속도 (도/초)
@@ -201,7 +204,7 @@ public partial class RtsCamera : Node3D
 
     private Vector2 EdgeScrollInput()
     {
-        if (!DisplayServer.WindowIsFocused()) return Vector2.Zero;
+        if (!EdgeScrollEnabled || !DisplayServer.WindowIsFocused()) return Vector2.Zero;
 
         var viewport = GetViewport();
         var mouse = viewport.GetMousePosition();
