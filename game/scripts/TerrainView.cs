@@ -5,9 +5,11 @@ using NVec2 = System.Numerics.Vector2;
 namespace PJ1.Game;
 
 /// <summary>
-/// 지형을 매끈한 면 + 등고선으로 그린다 (사용자 선택 스타일 "부드러운 등고선").
+/// 지형을 클래식 쿼터뷰 RTS 풍 회화 스타일로 그린다 (사용자 선택 "개선안 A. 자연스러운 회화풍").
 /// 칸 중심은 그 칸의 높이 그대로, 칸 모서리는 이웃 4칸의 평균 높이라서 단계 사이가 경사로 이어진다.
-/// 등고선은 산 단계 경계 높이(0.6m + 1.2m × k)마다 셰이더로 긋는다.
+/// 셰이더가 잡음으로 풀빛 얼룩·흙 자국·잔결을 넣고, 비탈은 바위색, 높이는 햇빛 음영으로 보인다.
+/// 칸 색은 칸 하나 = 한 픽셀인 텍스처로 넘겨, 잡음으로 흔든 좌표에서 부드럽게 읽는다 (칸 경계가 자연스럽게 번지고 삼각형 무늬가 생기지 않음).
+/// 텍스처 알파 = 얼룩 세기 (들판 1, 길·절벽 0). 정점 색 알파 0 = 가장자리 단면 (정점 색 그대로).
 /// 넓은 맵을 화면 밖에서 잘라낼 수 있게 32×32칸 조각 메시로 나눈다. 숲 나무는 <see cref="ForestView"/>.
 /// </summary>
 public partial class TerrainView : MeshInstance3D
@@ -41,10 +43,26 @@ public partial class TerrainView : MeshInstance3D
         _ => 0f,
     };
 
-    /// <summary>산 단계별 색 (1~5). 높을수록 흙 → 바위 → 흰 봉우리, 4단계부터(기병 통행 불가) 회색빛.</summary>
+    /// <summary>산 단계별 색 (1~5). 높을수록 풀 언덕 → 마른 풀 → 흙 → 바위, 4단계부터(기병 통행 불가) 회색빛.</summary>
     private static readonly Color[] MountainColors =
     {
-        new("#d3d69a"), new("#dcc893"), new("#d9b58c"), new("#c4ad9c"), new("#ddd6cb"),
+        new("#8fa953"), new("#a7a35e"), new("#b08f62"), new("#9c8a74"), new("#bdb3a3"),
+    };
+
+    /// <summary>셰이더가 섞는 흙·바위 색 (sRGB).</summary>
+    private static readonly Color DirtColor = new("#a88f5f");
+    private static readonly Color RockColor = new("#8f8475");
+    private static readonly Color RockDarkColor = new("#6e6458");
+
+    /// <summary>칸 종류별 얼룩 세기 (정점 색 알파). 풀밭일수록 얼룩·흙 자국이 많다.</summary>
+    private static float DetailOf(TerrainMap map, int x, int y) => map[x, y] switch
+    {
+        TerrainType.Field => 1f,
+        TerrainType.Valley => 1f,
+        TerrainType.Forest => 0.4f,
+        TerrainType.Mountain => map.MountainLevelAt(x, y) <= 2 ? 0.6f : 0.3f,
+        TerrainType.Canyon => 0.3f,
+        _ => 0f,
     };
 
     /// <summary>칸의 색 (미니맵도 같은 색을 쓴다).</summary>
@@ -57,14 +75,14 @@ public partial class TerrainView : MeshInstance3D
 
     public static Color ColorOf(TerrainType type) => type switch
     {
-        TerrainType.Field => new Color("#bcd897"),
-        TerrainType.DirtRoad => new Color("#d2bb8e"),
-        TerrainType.PavedRoad => new Color("#c9c6bf"),
-        TerrainType.Forest => new Color("#8fbd73"),
+        TerrainType.Field => new Color("#7fa84e"),
+        TerrainType.DirtRoad => new Color("#b39a68"),
+        TerrainType.PavedRoad => new Color("#b5b0a6"),
+        TerrainType.Forest => new Color("#56803a"),
         TerrainType.Mountain => MountainColors[0],
-        TerrainType.Cliff => new Color("#a39a8e"),
-        TerrainType.Valley => new Color("#a6cc95"),
-        TerrainType.Canyon => new Color("#c9a582"),
+        TerrainType.Cliff => new Color("#8f8475"),
+        TerrainType.Valley => new Color("#6f9a46"),
+        TerrainType.Canyon => new Color("#b08f62"),
         _ => Colors.Magenta,
     };
 
@@ -79,7 +97,11 @@ public partial class TerrainView : MeshInstance3D
         _material = new ShaderMaterial { Shader = new Shader { Code = FogShader } };
         _material.SetShaderParameter("fog", _fogTexture);
         _material.SetShaderParameter("map_half", new Vector2(map.HalfWidth, map.HalfHeight));
-        _material.SetShaderParameter("step_h", MountainStepHeight);
+        _material.SetShaderParameter("cell_tex", BuildCellTexture());
+        _material.SetShaderParameter("cell_uv", new Vector2(1f / map.Width, 1f / map.Height));
+        _material.SetShaderParameter("dirt_col", DirtColor.SrgbToLinear());
+        _material.SetShaderParameter("rock_col", RockColor.SrgbToLinear());
+        _material.SetShaderParameter("rock_dark", RockDarkColor.SrgbToLinear());
         Mesh = null;
         BuildChunks();
 
@@ -93,21 +115,39 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 uniform sampler2D fog : filter_linear;
 uniform vec2 map_half;
-uniform float step_h = 1.2;
+uniform sampler2D cell_tex : source_color, filter_linear, repeat_disable;
+uniform vec2 cell_uv;
+uniform vec3 dirt_col;
+uniform vec3 rock_col;
+uniform vec3 rock_dark;
 varying vec3 world_pos;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p) { return vnoise(p) * 0.6 + vnoise(p * 2.1 + 5.0) * 0.3 + vnoise(p * 4.3 + 11.0) * 0.1; }
 void vertex() { world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
-    // 면 기울기에 따른 약한 명암 (빛은 북서쪽 위에서)
     vec3 n = normalize(cross(dFdx(world_pos), dFdy(world_pos)));
     if (n.y < 0.0) n = -n;
-    float lit = 0.84 + 0.2 * max(dot(n, normalize(vec3(-0.45, 0.8, -0.4))), 0.0);
-    vec3 c = COLOR.rgb * lit;
-    // 등고선: 산 단계 경계 높이 (0.6 + 1.2k). 평지에서는 높이 변화가 없어 그려지지 않는다
-    float v = (world_pos.y - step_h * 0.5) / step_h;
-    float w = fwidth(v);
-    float d = abs(fract(v + 0.5) - 0.5) / max(w, 1e-4);
-    float line = (1.0 - smoothstep(0.6, 1.5, d)) * step(1e-4, w);
-    c = mix(c, c * vec3(0.55, 0.47, 0.36), line * 0.85);
+    vec2 q = world_pos.xz;
+    float m = fbm(q * 0.3);                    // 풀빛 얼룩
+    float d = fbm(q * 0.09 + vec2(7.0, 3.0));  // 흙 자국
+    float s = vnoise(q * 2.4);                 // 잔결
+    // 칸 색: 잡음으로 흔든 좌표에서 읽어 경계를 불규칙하게 번지게 한다
+    vec2 warp = (vec2(fbm(q * 0.22), fbm(q * 0.22 + 17.0)) - 0.5) * cell_uv * 1.3;
+    vec4 cell = texture(cell_tex, (q + map_half) / (map_half * 2.0) + warp);
+    float detail = cell.a * COLOR.a;
+    vec3 c = mix(COLOR.rgb, cell.rgb, COLOR.a);
+    c = mix(c, c * vec3(1.15, 1.08, 0.72), smoothstep(0.45, 0.75, m) * detail);   // 마른 풀 기운
+    c = mix(c, dirt_col, smoothstep(0.66, 0.82, d) * detail * 0.5);
+    // 비탈은 바위, 아주 가파르면 어두운 바위
+    float rock = clamp((0.78 - n.y) * 3.0, 0.0, 0.9);
+    c = mix(c, mix(rock_col, rock_dark, step(n.y, 0.5)), rock);
+    c *= 0.86 + 0.24 * m + 0.08 * (s - 0.5);
+    // 햇빛 음영 (빛은 북서쪽 위에서): 높낮이가 이것으로 보인다
+    c *= 0.6 + 0.52 * max(dot(n, normalize(vec3(-0.45, 0.8, -0.4))), 0.0);
     float f = texture(fog, (world_pos.xz + map_half) / (map_half * 2.0)).r;   // 0 미탐색, 0.5 탐색됨, 1 보임
     vec3 explored = vec3(dot(c, vec3(0.3, 0.59, 0.11)) * 0.55);
     vec3 dark = mix(vec3(0.0), explored, clamp(f * 2.0, 0.0, 1.0));
@@ -162,6 +202,16 @@ void fragment() {
 
     private float Corner(int cx, int cz) => _corner[cz * (_map.Width + 1) + cx];
 
+    /// <summary>칸 하나 = 한 픽셀 색 텍스처 (sRGB 색, 알파 = 얼룩 세기).</summary>
+    private ImageTexture BuildCellTexture()
+    {
+        var img = Image.CreateEmpty(_map.Width, _map.Height, false, Image.Format.Rgba8);
+        for (int y = 0; y < _map.Height; y++)
+            for (int x = 0; x < _map.Width; x++)
+                img.SetPixel(x, y, ColorOf(_map, x, y) with { A = DetailOf(_map, x, y) });
+        return ImageTexture.CreateFromImage(img);
+    }
+
     /// <summary>칸 중심·모서리 높이와 색을 미리 계산한다.</summary>
     private void BuildHeights()
     {
@@ -181,7 +231,7 @@ void fragment() {
         for (int cy = 0; cy <= h; cy++)
             for (int cx = 0; cx <= w; cx++)
             {
-                float sum = 0, r = 0, g = 0, b = 0;
+                float sum = 0, r = 0, g = 0, b = 0, a = 0;
                 int n = 0;
                 for (int y = cy - 1; y <= cy; y++)
                     for (int x = cx - 1; x <= cx; x++)
@@ -189,11 +239,11 @@ void fragment() {
                         if (!_map.InBounds(x, y)) continue;
                         int i = y * w + x;
                         sum += _center[i];
-                        r += _cellColor[i].R; g += _cellColor[i].G; b += _cellColor[i].B;
+                        r += _cellColor[i].R; g += _cellColor[i].G; b += _cellColor[i].B; a += _cellColor[i].A;
                         n++;
                     }
                 _corner[cy * (w + 1) + cx] = sum / n;
-                _cornerColor[cy * (w + 1) + cx] = new Color(r / n, g / n, b / n);
+                _cornerColor[cy * (w + 1) + cx] = new Color(r / n, g / n, b / n, a / n);
             }
 
         // 칸 중심을 주변 모서리 쪽으로 절반 끌어내려 칸마다 생기는 마름모 굴곡을 줄인다 (화면 표현만, 게임 규칙의 높이는 그대로)
@@ -212,7 +262,7 @@ void fragment() {
     {
         int w = _map.Width, h = _map.Height;
         float cs = _map.CellSize;
-        var skirt = new Color("#b8a78c").SrgbToLinear();
+        var skirt = new Color("#7a6448").SrgbToLinear() with { A = 0f };
 
         for (int y0 = 0; y0 < h; y0 += ChunkCells)
         {

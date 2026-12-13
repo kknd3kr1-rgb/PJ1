@@ -28,6 +28,9 @@ public sealed partial class UnitView
     private bool _snap = true;   // 화면 밖에 있다 들어오면 높이·방향을 바로 맞춘다
     private float _lastHp;
     private float _hitTime = 99f;   // 마지막으로 체력이 준 뒤 지난 시간 (화면 쪽에서 감지)
+
+    /// <summary>마지막으로 체력이 준 뒤 지난 시간(초). 체력바 표시에 쓴다.</summary>
+    public float SinceHit => _hitTime;
     private readonly float _idleOffset;   // 대기 동작을 유닛마다 어긋나게
 
     /// <summary>모든 유닛이 함께 쓰는 대기 동작 시계 (초). <see cref="UnitRenderer"/> 가 프레임마다 한 번 진행한다.</summary>

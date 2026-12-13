@@ -81,7 +81,7 @@ public partial class AutoTest : Node
             case 0 when _time > 0.3f:
             {
                 foreach (int t in Enumerable.Range(0, _main.TeamCount)) _startCounts[t] = World.CountAlive(t);
-                Log($"시작: 시드 {_main.Seed}, 팀 {_main.TeamCount}, 팀당 {_main.UnitsPerTeam}기, 전체 {World.Units.Count}기");
+                Log($"시작: 시드 {_main.Seed}, 팀 {_main.TeamCount}, 팀당 {_main.UnitsPerTeam}기, 전체 {World.Units.Count}기, 나무 {_main.GetNodeOrNull<ForestView>("Terrain/Forest")?.TreeCount ?? -1}그루");
 
                 // 시야: 시작 시 자기 진영은 보이고 적 진영은 미탐색 (화면 공개 여부와 별개로 Core 시야 격자는 계산됨)
                 var vision = _main.Sight.Vision;

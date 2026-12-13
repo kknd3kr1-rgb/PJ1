@@ -37,6 +37,7 @@ public partial class UnitRenderer : Node3D
         {
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
             VertexColorUseAsAlbedo = true,   // 인스턴스 색을 그대로 쓴다
+            VertexColorIsSrgb = true,        // 색 값은 sRGB 로 적었으므로 선형으로 바꿔 지정한 색 그대로 보이게 (안 하면 옅게 바래 풀밭에 묻힌다)
         };
 
         _instances = new MultiMeshInstance3D[PartSink.KindCount];

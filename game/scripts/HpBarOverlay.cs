@@ -2,11 +2,17 @@ using Godot;
 
 namespace PJ1.Game;
 
-/// <summary>화면 안에서 다친 유닛이나 선택된 유닛 머리 위에 체력바를 그린다.</summary>
+/// <summary>
+/// 화면 안 유닛 머리 위에 체력바를 그린다.
+/// 밀집 교전에서 바가 유닛을 가리지 않도록, 최근에 맞은 유닛(서서히 사라짐)과 선택된 다친 유닛만 그린다.
+/// 체력이 가득한 유닛은 선택돼 있어도 그리지 않는다 (선택 표시는 발밑 고리).
+/// </summary>
 public partial class HpBarOverlay : Control
 {
     private static readonly Vector2 BarSize = new(14, 2);
     private static readonly Color BackColor = new(0, 0, 0, 0.6f);
+    private const float ShowAfterHit = 2.5f;   // 맞은 뒤 이 시간 동안 보임
+    private const float FadeTime = 0.8f;       // 그중 마지막 구간에서 흐려짐
 
     private RtsCamera _camera = null!;
     private Dictionary<int, UnitView> _views = null!;
@@ -37,7 +43,9 @@ public partial class HpBarOverlay : Control
         foreach (var view in _views.Values)
         {
             var unit = view.Unit;
-            if (unit.IsDead || (unit.Hp >= unit.Stats.MaxHp && !view.Selected)) continue;
+            if (unit.IsDead || unit.Hp >= unit.Stats.MaxHp) continue;
+            float alpha = view.Selected ? 1f : Mathf.Clamp((ShowAfterHit - view.SinceHit) / FadeTime, 0f, 1f);
+            if (alpha <= 0f) continue;
             if (!visibleGround.Contains(unit.Position.X, unit.Position.Y)) continue;
             if (Sight is not null && !Sight.IsShown(unit)) continue;
 
@@ -46,8 +54,8 @@ public partial class HpBarOverlay : Control
 
             var topLeft = center - BarSize / 2f;
             float ratio = Mathf.Clamp(unit.Hp / unit.Stats.MaxHp, 0f, 1f);
-            DrawRect(new Rect2(topLeft - Vector2.One, BarSize + Vector2.One * 2), BackColor);
-            DrawRect(new Rect2(topLeft, new Vector2(BarSize.X * ratio, BarSize.Y)), _teamColor(unit.Team).Lightened(0.25f));
+            DrawRect(new Rect2(topLeft - Vector2.One, BarSize + Vector2.One * 2), BackColor with { A = BackColor.A * alpha });
+            DrawRect(new Rect2(topLeft, new Vector2(BarSize.X * ratio, BarSize.Y)), _teamColor(unit.Team).Lightened(0.25f) with { A = alpha });
         }
     }
 }
