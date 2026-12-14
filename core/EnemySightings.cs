@@ -79,7 +79,7 @@ public sealed class EnemySightings
         _now.Clear();
         foreach (var u in _world.Units)
         {
-            if (u.IsDead || u.Team == Team || !_vision.IsVisible(u.Position)) continue;
+            if (u.IsDead || u.Team == Team || u.IsHiddenFrom(Team) || !_vision.IsVisible(u.Position)) continue;
             long key = KeyOf(u.Position, u.Team);
             var e = _now.GetValueOrDefault(key);
             _now[key] = (e.Sum + u.Position, e.Count + 1);

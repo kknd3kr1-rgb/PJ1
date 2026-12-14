@@ -9,6 +9,9 @@ namespace PJ1.Core;
 ///   다른 탐색 정찰대가 이미 가고 있는 구역은 피해서 여럿이 흩어진다.
 /// · 싸우는 중이면 기다리고, 도착했거나 너무 오래 걸리면(막힘) 다음 구역을 고른다.
 /// · 적 정찰대가 쫓아오면 돌아서서 맞서 싸운다 (같은 속도끼리 끝없이 쫓고 쫓기지 않게, 정찰대끼리 교전).
+/// · 안개 속 미탐색 우선: 팀 시야로 한 번도 못 본 구역을 먼저 간다 (본대가 이미 본 곳은 뒤로).
+/// · 적 본대 회피: 보이는 적 본대(정찰대 제외 <see cref="DangerUnits"/> 기 이상)가 있는 구역과 그 이웃은 목표로 고르지 않고,
+///   가는 길의 목표가 위험해지면 다른 곳으로 바꾼다.
 /// 전장의 안개와 따로 자기 기억으로 판단하므로 시뮬레이터(맵 전체 공개)에서도 같은 방식으로 돌아다닌다.
 /// 계산량은 판단마다 (탐색 정찰대 수 × 구역 수) — 1024m 맵에서 구역 1024개.
 /// </summary>
@@ -29,8 +32,12 @@ public sealed class ScoutExplorer
     /// <summary>거리 1m 를 "안 간 시간" 몇 초로 칠지. 클수록 가까운 곳을 먼저 간다.</summary>
     private const float SecondsPerMeter = 0.4f;
 
-    /// <summary>한 번도 안 간 구역의 "안 간 시간".</summary>
+    /// <summary>한 번도 안 간 구역의 "안 간 시간". 팀 시야로도 못 본 곳(미탐색)이 가장 크다.</summary>
     private const float NeverVisitedAge = 100000f;
+    private const float SeenByTeamAge = 300f;
+
+    /// <summary>구역에 보이는 적 본대가 이만큼 있으면 위험 구역으로 피한다.</summary>
+    public const int DangerUnits = 5;
 
     private readonly GameWorld _world;
     private readonly int _cols, _rows;
@@ -99,6 +106,9 @@ public sealed class ScoutExplorer
                     (chasedBy ??= new Dictionary<int, int>()).TryAdd(t, e.Id);
         }
 
+        var danger = scouts.Count > 0 ? DangerRegions() : new HashSet<int>();
+        foreach (int r in danger) _lastVisit[r] = _time;   // 위험한 곳은 "방금 본 곳"으로 쳐서 한동안 고르지 않는다
+
         var reserved = new HashSet<int>(_jobs.Values.Select(j => j.Region));
         int dispatched = 0;
         foreach (var u in scouts)
@@ -114,7 +124,9 @@ public sealed class ScoutExplorer
             {
                 bool arrived = Vector2.Distance(u.Position, job.Target) < RegionSize * 0.4f;
                 bool stuck = _time > job.Deadline || (u.MoveTarget is null && !u.IsMoving);
-                if (!arrived && !stuck) continue;
+                bool risky = danger.Contains(job.Region);
+                if (risky) Evasions++;
+                if (!arrived && !stuck && !risky) continue;
                 _lastVisit[job.Region] = _time;   // 막혀서 못 간 곳도 들른 것으로 쳐서 같은 곳을 계속 고르지 않게
                 _jobs.Remove(u.Id);
                 reserved.Remove(job.Region);
@@ -140,11 +152,14 @@ public sealed class ScoutExplorer
     {
         int best = -1;
         float bestScore = float.NegativeInfinity;
+        var vision = _world.VisionOf(Team);
         for (int i = 0; i < _lastVisit.Length; i++)
         {
-            if (reserved.Contains(i)) continue;
-            float age = float.IsNegativeInfinity(_lastVisit[i]) ? NeverVisitedAge : _time - _lastVisit[i];
-            float score = age - Vector2.Distance(u.Position, CenterOf(i % _cols, i / _cols)) * SecondsPerMeter;
+            if (reserved.Contains(i) || _danger.Contains(i)) continue;
+            var center = CenterOf(i % _cols, i / _cols);
+            float age = !float.IsNegativeInfinity(_lastVisit[i]) ? _time - _lastVisit[i]
+                : vision.At(center) == Visibility.Unexplored ? NeverVisitedAge : SeenByTeamAge;
+            float score = age - Vector2.Distance(u.Position, center) * SecondsPerMeter;
             if (score > bestScore)
             {
                 bestScore = score;
@@ -162,6 +177,37 @@ public sealed class ScoutExplorer
         Trips++;
         return true;
     }
+
+    private HashSet<int> _danger = new();
+
+    /// <summary>보이는 적 본대가 <see cref="DangerUnits"/> 기 이상 있는 구역과 그 8방향 이웃 (유닛 수에 비례하는 한 번 훑기).</summary>
+    private HashSet<int> DangerRegions()
+    {
+        var vision = _world.VisionOf(Team);
+        var counts = new Dictionary<int, int>();
+        foreach (var e in _world.Units)
+        {
+            if (e.IsDead || e.Team == Team || e.Stats.IsScout || e.IsHiddenFrom(Team) || !vision.IsVisible(e.Position)) continue;
+            var (c, r) = RegionOf(e.Position);
+            int key = r * _cols + c;
+            counts[key] = counts.GetValueOrDefault(key) + 1;
+        }
+        var danger = new HashSet<int>();
+        foreach (var (key, n) in counts)
+        {
+            if (n < DangerUnits) continue;
+            int c = key % _cols, r = key / _cols;
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                    if (c + dx >= 0 && c + dx < _cols && r + dy >= 0 && r + dy < _rows)
+                        danger.Add((r + dy) * _cols + c + dx);
+        }
+        _danger = danger;
+        return danger;
+    }
+
+    /// <summary>적 본대를 피해 목표를 바꾼 횟수 (확인용).</summary>
+    public int Evasions { get; private set; }
 
     private (int Col, int Row) RegionOf(Vector2 p)
         => (Math.Clamp((int)((p.X + _world.Terrain.HalfWidth) / RegionSize), 0, _cols - 1),

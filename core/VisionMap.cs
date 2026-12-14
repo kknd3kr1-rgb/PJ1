@@ -74,7 +74,7 @@ public sealed class VisionMap
             if (unit.Team != Team || unit.IsDead) continue;
             var (x, y) = _map.CellOf(unit.Position);
             if (!_map.InBounds(x, y)) continue;
-            float sight = CombatRules.EffectiveSight(unit.Stats, _map.InfoAt(unit.Position));
+            float sight = CombatRules.UnitSight(unit, _map.InfoAt(unit.Position));
             int r = Math.Max(1, (int)MathF.Ceiling(sight / cs));
             int c = y * w + x;
             if (_cellRadius[c] == 0) _sources.Add(c);

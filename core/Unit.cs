@@ -102,6 +102,31 @@ public sealed class Unit
     /// </summary>
     public bool AutoExplore { get; set; }
 
+    /// <summary>
+    /// 숲 은신 중인지 (정찰대가 숲에서 <see cref="ForestStealth.ConcealDelay"/> 초 이상 멈춰 있고 싸우지 않음).
+    /// 은신 중이면 적은 <see cref="ForestStealth.RevealRange"/> 안에 들어와야 본다.
+    /// </summary>
+    public bool Concealed { get; internal set; }
+
+    /// <summary>은신 중에도 이 유닛을 보는 팀 (비트, 가까이 온 적 팀).</summary>
+    internal int RevealedTo { get; set; }
+
+    /// <summary>숲에서 멈춰 있은 시간 (초).</summary>
+    internal float StillInForest { get; set; }
+    internal Vector2 StealthCheckPosition { get; set; }
+
+    /// <summary>이 팀에게 숨겨져 있는지 (숲 은신 중이고 그 팀 유닛이 가까이 없음).</summary>
+    public bool IsHiddenFrom(int team) => Concealed && team != Team && (RevealedTo & (1 << (team & 31))) == 0;
+
+    /// <summary>
+    /// AI 가 이 유닛을 지키라고 둔 요충지 위치 (없으면 null). 주둔 병력은 싸운 뒤에도 시야 안 적만 찾아,
+    /// 맵 멀리 있는 적을 쫓아가 요충지를 비우지 않는다.
+    /// </summary>
+    public Vector2? GarrisonPoint { get; internal set; }
+
+    /// <summary>주둔해 보너스를 받고 있는 요충지 (없으면 null). <see cref="GameWorld"/> 가 주기적으로 갱신한다.</summary>
+    public StrategicPoint? HeldPoint { get; internal set; }
+
     /// <summary>그룹 명령 시 맞춰 갈 속도 (가장 느린 유닛 기준). null 이면 자기 속도.</summary>
     internal float? GroupSpeed { get; set; }
 

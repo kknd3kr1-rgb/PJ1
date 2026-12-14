@@ -138,6 +138,15 @@ public sealed class GameWorld
 
     public int CountAlive(int team) => _aliveByTeam.GetValueOrDefault(team);
 
+    /// <summary>요충지 (있으면 주기적으로 주둔 팀·보너스를 갱신). 맵을 만든 쪽이 정해 준다.</summary>
+    public StrategicPoints? Strategic { get; set; }
+
+    /// <summary>요충지별 주둔 팀 (-1 = 없음). <see cref="Strategic"/> 이 있을 때 <see cref="HoldIntervalTicks"/> 마다 갱신.</summary>
+    public int[] StrategicHolders { get; private set; } = Array.Empty<int>();
+
+    /// <summary>주둔 판정 간격 (틱).</summary>
+    public const int HoldIntervalTicks = 30;
+
     /// <summary>시야를 다시 계산하는 간격 (틱).</summary>
     public const int VisionIntervalTicks = 10;
     private readonly Dictionary<int, VisionMap> _visions = new();
@@ -374,8 +383,13 @@ public sealed class GameWorld
         long t7 = TickProfile.Now();
 
         // 팀별 시야는 몇 틱에 한 번만 (사람 눈에는 충분히 자주, 수천 기에서도 싸게)
+        if (Strategic is not null && _tickNumber % HoldIntervalTicks == 2)
+            StrategicHolders = Strategic.ApplyHolds(_units);
         if (_tickNumber % VisionIntervalTicks == 1)
+        {
+            UpdateConcealment(dt * VisionIntervalTicks);
             foreach (var vision in _visions.Values) vision.Update(_units);
+        }
         long t8 = TickProfile.Now();
 
         var p = Profile;
@@ -479,16 +493,18 @@ public sealed class GameWorld
     private Unit? CurrentTarget(Unit unit, float dt)
     {
         var target = unit.AttackTargetId is { } id ? Find(id) : null;
-        if (target is null || target.IsDead || target.Team == unit.Team)
+        if (target is null || target.IsDead || target.Team == unit.Team || target.IsHiddenFrom(unit.Team))   // 숲에 숨으면 놓친다
         {
             unit.AttackTargetId = null;
             unit.TargetIsManual = false;
 
             unit.SearchTimer -= dt;
             if (unit.SearchTimer > 0) return null;
+            if (unit.Concealed && unit.AttackMoveTarget is null) return null;   // 숲에 숨은 정찰대는 먼저 덤비지 않는다 (맞거나 명령받으면 움직임)
 
             // 공격 이동 중이면 시야 안만, 이미 싸운 유닛은 남은 적이 어디 있든 찾아간다
-            float range = unit.AttackMoveTarget is null && unit.HasEngaged ? float.MaxValue : SightOf(unit);
+            // 요충지 주둔 병력은 시야 안만 (멀리 쫓아가 요충지를 비우지 않게)
+            float range = unit.AttackMoveTarget is null && unit.HasEngaged && unit.GarrisonPoint is null ? float.MaxValue : SightOf(unit);
             target = FindNearestEnemy(unit, range);
             if (target is not null) SetAutoTarget(unit, target);
             else unit.SearchTimer = SearchInterval;
@@ -685,6 +701,8 @@ public sealed class GameWorld
         unit.Cooldown = unit.Stats.AttackCooldown;
         unit.TimeSinceAttack = 0;
         unit.HasEngaged = true;
+        unit.Concealed = false;   // 공격하면 바로 숨은 상태가 풀린다
+        unit.StillInForest = 0f;
 
         if (unit.Stats.IsRanged)
         {
@@ -695,14 +713,14 @@ public sealed class GameWorld
                 targetTerrain = Terrain.InfoAt(other.TickStartPosition);
                 if (!unit.TargetIsManual) SetAutoTarget(unit, other);
             }
-            float damage = CombatRules.ComputeDamage(unit.Stats, target.Stats, myTerrain, targetTerrain, charging: false);
+            float damage = CombatRules.ComputeDamage(unit.Stats, target.Stats, myTerrain, targetTerrain, charging: false) * HoldDamageMultiplier(target);
             _projectiles.Add(new Projectile(unit.Id, target.Id, unit.Position, target.TickStartPosition, unit.Stats.ProjectileSpeed, damage));
             target.IncomingDamage += damage;
         }
         else
         {
             bool charging = unit.RunDistance >= CombatRules.ChargeDistance;
-            float damage = CombatRules.ComputeDamage(unit.Stats, target.Stats, myTerrain, targetTerrain, charging);
+            float damage = CombatRules.ComputeDamage(unit.Stats, target.Stats, myTerrain, targetTerrain, charging) * HoldDamageMultiplier(target);
             _pendingDamage.Add((target, damage, unit.Id));
         }
 
@@ -720,7 +738,9 @@ public sealed class GameWorld
         foreach (var (target, damage, _) in _pendingDamage)
         {
             if (target.IsDead) continue;
-            target.Hp -= damage;
+            target.Hp -= damage;   // 협로·협곡 주둔 보너스는 공격할 때 피해에 이미 곱함 (화살 예약 피해와 맞추려고)
+            target.Concealed = false;   // 맞으면 바로 숨은 상태가 풀린다
+            target.StillInForest = 0f;
             target.HasEngaged = true;
         }
 
@@ -813,7 +833,7 @@ public sealed class GameWorld
     {
         float searchRange = unit.Stats.AttackRange + unit.Stats.HighGroundRangeBonus * CombatRules.MaxRangeBonusLevels + 1f;
         return _grid.FindNearest(unit.TickStartPosition, searchRange,
-            u => u.Team != unit.Team && !u.IsDead && u.IncomingDamage < u.Hp && InRange(unit, u));
+            u => u.Team != unit.Team && !u.IsDead && !u.IsHiddenFrom(unit.Team) && u.IncomingDamage < u.Hp && InRange(unit, u));
     }
 
     private void UpdateProjectiles(float dt)
@@ -858,7 +878,34 @@ public sealed class GameWorld
     }
 
     /// <summary>지형 높이를 반영한 시야 (틱 시작 위치 기준).</summary>
-    private float SightOf(Unit unit) => CombatRules.EffectiveSight(unit.Stats, Terrain.InfoAt(unit.TickStartPosition));
+    /// <summary>
+    /// 숲 은신 갱신 (시야 갱신과 같은 주기). 은신할 수 있는 유닛만 보고, 은신 중인 유닛 주변
+    /// <see cref="ForestStealth.RevealRange"/> 안의 적 팀을 "보는 팀"으로 표시한다.
+    /// </summary>
+    private void UpdateConcealment(float elapsed)
+    {
+        foreach (var unit in _units)
+        {
+            if (unit.IsDead || !ForestStealth.CanConceal(unit.Stats)) continue;
+            bool still = Vector2.DistanceSquared(unit.Position, unit.StealthCheckPosition) < 0.05f
+                         && unit.AttackTargetId is null && unit.TimeSinceAttack >= ForestStealth.ConcealDelay;
+            unit.StealthCheckPosition = unit.Position;
+            unit.StillInForest = still && Terrain.TypeAt(unit.Position) == TerrainType.Forest ? unit.StillInForest + elapsed : 0f;
+            unit.Concealed = unit.StillInForest >= ForestStealth.ConcealDelay;
+            unit.RevealedTo = 0;
+            if (!unit.Concealed) continue;
+            _queryBuffer.Clear();
+            _grid.Query(unit.Position, ForestStealth.RevealRange + 1f, _queryBuffer);
+            foreach (var other in _queryBuffer)
+                if (other.Team != unit.Team && !other.IsDead && Vector2.Distance(other.Position, unit.Position) <= ForestStealth.RevealRange)
+                    unit.RevealedTo |= 1 << (other.Team & 31);
+        }
+    }
+
+    /// <summary>협로·협곡 주둔 보너스: 받는 피해 배율.</summary>
+    private static float HoldDamageMultiplier(Unit target) => target.HeldPoint?.DamageTakenMultiplier ?? 1f;
+
+    private float SightOf(Unit unit) => CombatRules.UnitSight(unit, Terrain.InfoAt(unit.TickStartPosition));
 
     /// <summary>한 지점을 향해 이동. 다음 위치가 통행 불가면 멈춘다.</summary>
     private void MoveToward(Unit unit, Vector2 point, float dt, bool useGroupSpeed)
@@ -886,11 +933,11 @@ public sealed class GameWorld
         {
             int? skip = unit.IgnoredTargetId;
             var scout = _grid.FindNearest(unit.TickStartPosition, range,
-                other => other.Team != unit.Team && !other.IsDead && other.Stats.IsScout && other.Id != skip);
+                other => other.Team != unit.Team && !other.IsDead && other.Stats.IsScout && other.Id != skip && !other.IsHiddenFrom(unit.Team));
             if (scout is not null) return scout;
         }
         if (unit.IgnoredTargetId is { } ignored)
-            return _grid.FindNearest(unit.TickStartPosition, range, other => other.Team != unit.Team && !other.IsDead && other.Id != ignored);
+            return _grid.FindNearest(unit.TickStartPosition, range, other => other.Team != unit.Team && !other.IsDead && other.Id != ignored && !other.IsHiddenFrom(unit.Team));
         return _grid.FindNearestEnemy(unit.TickStartPosition, range, unit.Team);
     }
 

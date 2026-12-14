@@ -340,12 +340,26 @@ public partial class AutoTest : Node
                     Log($"AI 팀{ai.Team}: 판단 {ai.Thinks}회, 그룹 명령 {ai.OrdersIssued}회, 명령한 유닛 {ai.UnitsOrdered}기, 정찰 보냄 {ai.ScoutsSent}기, 적 정찰대 사냥꾼 {ai.HuntersSent}기");
                 Log($"정찰 정보: 아는 요충지 {_main.Intel.KnownCount}/{_main.Intel.Strategic.Points.Count}, 적 마지막 목격 {_main.Intel.Sightings.StaleCount}곳 (보이는 중 포함 {_main.Intel.Sightings.Count})");
                 Check(_main.Ais.Where(a => a.Team != Main.PlayerTeam).All(a => a.ScoutsSent > 0), "다른 팀 AI 는 정찰대를 자동 탐색에 보내야 함");
+
+                // 정찰 다듬기: 주둔 보너스·숲 은신·AI 실제 게임 모드·자동 탐색 회피 (기능 확인)
+                int heldUnits = World.Units.Count(u => !u.IsDead && u.HeldPoint is not null);
+                int concealed = World.Units.Count(u => !u.IsDead && u.Concealed);
+                Log($"정찰 다듬기: 실제 게임 모드 {Main.RealGame}, 주둔 보너스 받는 유닛 {heldUnits}기, 숲 은신 {concealed}기, 주둔 팀 [{string.Join(",", World.StrategicHolders)}], " +
+                    $"AI 요충지 확보 보낸 유닛 [{string.Join(",", _main.Ais.Select(a => $"팀{a.Team} {a.GarrisonUnitsSent}"))}], 아는 적 무리 [{string.Join(",", _main.Ais.Select(a => $"팀{a.Team} {a.KnownEnemyGroups}"))}], " +
+                    $"탐색 회피 {_main.Explorers.Sum(e => e.Evasions)}회");
+                Check(World.StrategicHolders.Length == _main.Intel.Strategic.Points.Count, "주둔 판정이 GameWorld 에서 돌아야 함");
+                Check(_main.Ais.Where(a => a.Team != Main.PlayerTeam).All(a => a.UseFog == Main.RealGame && a.SeizeStrategicPoints == Main.RealGame),
+                    "실제 게임 모드에서만 AI 가 안개를 따르고 요충지를 확보해야 함");
+                if (Main.RealGame)
+                    Check(_main.Ais.Where(a => a.Team != Main.PlayerTeam).All(a => a.GarrisonUnitsSent > 0), "실제 게임 AI 는 아는 요충지에 주둔 병력을 보내야 함");
                 Check(_main.Ais.Count == _main.TeamCount, "모든 팀에 기본 AI 가 있어야 함");
                 Check(_main.Ais.All(a => a.Thinks > 0), "기본 AI 가 전투 중 판단해야 함");
                 Check(_main.Ais.Where(a => a.Team != Main.PlayerTeam).All(a => a.OrdersIssued > 0), "다른 팀 AI 는 적에게 공격 이동 명령을 내려야 함");
 
                 int teamsLeft = Enumerable.Range(0, _main.TeamCount).Count(t => World.CountAlive(t) > 0);
-                Check(teamsLeft <= 1, $"게임 시간 {BattleTimeLimit}초 안에 한 팀만 남거나 모두 전멸해야 함");
+                // 전투 끝까지 확인은 시뮬레이터에서만 (실제 게임 AI 는 안개 속에서 요충지를 지키므로 다르게 흘러간다. 전투 테스트는 밸런스 조정 때)
+                if (!Main.RealGame)
+                    Check(teamsLeft <= 1, $"게임 시간 {BattleTimeLimit}초 안에 한 팀만 남거나 모두 전멸해야 함");
                 if (teamsLeft > 1)
                 {
                     // 끝나지 않았으면 가장 적게 남은 팀의 유닛이 무엇을 하는지 남긴다 (원인 확인용)

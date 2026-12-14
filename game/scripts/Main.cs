@@ -67,6 +67,12 @@ public partial class Main : Node3D
     /// <summary>플레이어가 아닌 팀의 기본 AI (autotest 는 전투 시작 때 플레이어 팀 AI 도 붙인다).</summary>
     public List<TeamAi> Ais { get; } = new();
 
+    /// <summary>
+    /// 실제 게임 모드 (전장의 안개, AI 도 맵이 안 보이고 요충지를 확보). 시뮬레이터(자동 테스트·--reveal)는 false: 맵 전체 공개, 단순한 AI.
+    /// 자동 테스트에서도 --fog 를 주면 실제 게임 모드.
+    /// </summary>
+    public static bool RealGame => !(HasArg("--reveal") || (AutoTest.Requested && !HasArg("--fog")));
+
     /// <summary>플레이어 팀 정찰 정보 (요충지·적 마지막 목격).</summary>
     public IntelState Intel { get; private set; } = null!;
 
@@ -143,7 +149,7 @@ public partial class Main : Node3D
         _renderer.Init(Camera);
         for (int t = 0; t < TeamCount; t++) SpawnArmy(t);
         for (int t = 0; t < TeamCount; t++)
-            if (t != PlayerTeam) Ais.Add(new TeamAi(World, t));
+            if (t != PlayerTeam) Ais.Add(new TeamAi(World, t) { UseFog = RealGame, SeizeStrategicPoints = RealGame });
         for (int t = 0; t < TeamCount; t++) Explorers.Add(new ScoutExplorer(World, t));
 
         var projectiles = new ProjectileView { Name = "Projectiles" };
@@ -186,13 +192,13 @@ public partial class Main : Node3D
 
         // 전장의 안개: 실제 게임은 맵 전체 미탐색에서 시작, 시뮬레이터(자동 테스트·--reveal)는 모두 공개.
         // 자동 테스트에서도 --fog 를 주면 안개를 켠다.
-        bool reveal = HasArg("--reveal") || (AutoTest.Requested && !HasArg("--fog"));
-        Sight = new PlayerSight(World.VisionOf(PlayerTeam), PlayerTeam, fogEnabled: !reveal);
+        Sight = new PlayerSight(World.VisionOf(PlayerTeam), PlayerTeam, fogEnabled: RealGame);
         _renderer.Sight = projectiles.Sight = hpBars.Sight = Selection.Sight = Minimap.Sight = Sight;
 
         // 정찰 정보: 요충지(맵마다 한 번 찾음)와 적 마지막 목격
         startWatch.Restart();
         var strategic = StrategicPoints.Find(map);
+        World.Strategic = strategic;   // 주둔 팀·보너스를 틱마다 주기적으로 갱신
         GD.Print($"[시작] 요충지 {strategic.Points.Count}곳 (고지 {strategic.Points.Count(p => p.Kind == StrategicKind.HighGround)} · 협로 {strategic.Points.Count(p => p.Kind == StrategicKind.Pass)} · 협곡 {strategic.Points.Count(p => p.Kind == StrategicKind.Canyon)}) 찾기 {startWatch.Elapsed.TotalMilliseconds:F0}ms");
         Intel = new IntelState(World, strategic, new EnemySightings(World, World.VisionOf(PlayerTeam)), Sight);
         intelOverlay.Init(Intel, Camera, _terrainView.HeightAt, TeamColor);

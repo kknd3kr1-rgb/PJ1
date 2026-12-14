@@ -21,6 +21,8 @@ public sealed partial class UnitView
     private static readonly Color QuiverColor = new(0.42f, 0.27f, 0.15f);
     private static readonly Color BoltColor = new(0.3f, 0.23f, 0.15f);
     private static readonly Color RingColor = new(0.3f, 1f, 0.35f);
+    private static readonly Color CamoColor = new("#2f4a2a");     // 숲 은신 때 섞는 색 (유닛 재질은 정점 색을 sRGB 로 받는다)
+    private static readonly Color ConcealRingColor = new(0.12f, 0.32f, 0.2f);
 
     private enum Act { Idle, Walk, Attack, Hit, Die }
 

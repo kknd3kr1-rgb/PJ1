@@ -17,6 +17,17 @@ public enum StrategicKind
 /// <param name="Value">고지면 산 단계, 협로·협곡이면 대략의 폭(m).</param>
 public sealed record StrategicPoint(int Index, StrategicKind Kind, Vector2 Position, int Value)
 {
+    /// <summary>주둔한 유닛의 시야 증가 비율 (고지).</summary>
+    public float SightBonus => Kind == StrategicKind.HighGround ? StrategicPoints.HighGroundSightBonus : 0f;
+
+    /// <summary>주둔한 유닛이 받는 피해 배율 (협로·협곡).</summary>
+    public float DamageTakenMultiplier => Kind == StrategicKind.HighGround ? 1f : 1f - StrategicPoints.PassDamageReduction;
+
+    /// <summary>주둔 시 붙는 능력치 (화면 표시용).</summary>
+    public string BonusLabel => Kind == StrategicKind.HighGround
+        ? $"주둔 시 시야 +{StrategicPoints.HighGroundSightBonus * 100:0}%"
+        : $"주둔 시 받는 피해 -{StrategicPoints.PassDamageReduction * 100:0}%";
+
     /// <summary>화면 표시용 이름.</summary>
     public string Label => Kind switch
     {
@@ -54,7 +65,13 @@ public sealed class StrategicPoints
     /// <summary>요충지끼리 이보다 가까우면 하나만 남긴다 (칸).</summary>
     private const int MergeCells = 20;
 
-    /// <summary>주둔 판정 반경 (m)과 최소 유닛 수.</summary>
+    /// <summary>고지 주둔 보너스: 시야 +15% (처음 제안 +30% 의 절반, 사용자 결정 2026-12-14).</summary>
+    public const float HighGroundSightBonus = 0.15f;
+
+    /// <summary>협로·협곡 주둔 보너스: 받는 피해 -10% (처음 제안 -20% 의 절반, 사용자 결정 2026-12-14).</summary>
+    public const float PassDamageReduction = 0.10f;
+
+    /// <summary>주둔 판정 반경 (m)과 최소 유닛 수. 주둔 팀 유닛 중 이 반경 안에 있는 유닛만 보너스를 받는다.</summary>
     public const float HoldRadius = 16f;
     public const int HoldMinUnits = 5;
 
@@ -100,6 +117,31 @@ public sealed class StrategicPoints
             if (n < HoldMinUnits || n <= best[point]) continue;
             best[point] = n;
             holders[point] = team;
+        }
+        return holders;
+    }
+
+    /// <summary>
+    /// 주둔 팀을 정하고, 주둔 팀 유닛 중 반경 안에 있는 유닛에 <see cref="Unit.HeldPoint"/> 를 붙인다 (나머지는 지운다).
+    /// 반환값은 <see cref="Holders"/> 와 같다.
+    /// </summary>
+    public int[] ApplyHolds(IReadOnlyList<Unit> units)
+    {
+        var holders = Holders(units);
+        float r2 = HoldRadius * HoldRadius;
+        foreach (var u in units)
+        {
+            StrategicPoint? held = null;
+            if (!u.IsDead)
+            {
+                foreach (var p in Points)
+                {
+                    if (holders[p.Index] != u.Team || Vector2.DistanceSquared(u.Position, p.Position) > r2) continue;
+                    held = p;
+                    break;
+                }
+            }
+            u.HeldPoint = held;
         }
         return holders;
     }

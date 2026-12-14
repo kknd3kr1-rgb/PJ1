@@ -71,6 +71,7 @@ public partial class Minimap : Control
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Stop;
+        TooltipText = " ";   // 비어 있으면 _GetTooltip 이 불리지 않는다
         TextureFilter = TextureFilterEnum.Nearest;
         Layout();
     }
@@ -181,6 +182,23 @@ public partial class Minimap : Control
             int holder = Intel.HolderOf(p);
             IntelMarks.DrawPoint(this, MapToLocal(p.Position), p.Kind, 3.5f, holder < 0 ? null : _teamColor(holder));
         }
+    }
+
+    /// <summary>미니맵의 요충지 마크에 마우스를 올리면 이름·주둔 팀·주둔 시 능력치를 보여 준다.</summary>
+    public override string _GetTooltip(Vector2 atPosition)
+    {
+        if (Intel is null) return "";
+        StrategicPoint? best = null;
+        float bestD = 8f;
+        foreach (var p in Intel.Strategic.Points)
+        {
+            if (!Intel.Knows(p)) continue;
+            float d = MapToLocal(p.Position).DistanceTo(atPosition);
+            if (d < bestD) { bestD = d; best = p; }
+        }
+        if (best is null) return "";
+        int holder = Intel.HolderOf(best);
+        return $"{best.Label}{(holder < 0 ? "" : $" · {Main.TeamName(holder)} 주둔")}\n{best.BonusLabel} (반경 {StrategicPoints.HoldRadius:0}m 안 {StrategicPoints.HoldMinUnits}기 이상)";
     }
 
     public override void _GuiInput(InputEvent @event)

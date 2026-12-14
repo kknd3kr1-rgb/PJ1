@@ -84,6 +84,10 @@ public static class CombatRules
     public const float SightBonusPerLevel = 0.1f;
 
     /// <summary>지형을 반영한 시야. 높은 곳(산)에서는 단계당 +10%.</summary>
+    /// <summary>유닛의 실제 시야: 지형 높이 보정 × 요충지(고지) 주둔 보너스.</summary>
+    public static float UnitSight(Unit unit, TerrainInfo terrain)
+        => EffectiveSight(unit.Stats, terrain) * (1f + (unit.HeldPoint?.SightBonus ?? 0f));
+
     public static float EffectiveSight(UnitStats unit, TerrainInfo terrain)
         => unit.SightRange * (1f + SightBonusPerLevel * Math.Max(0, terrain.Elevation));
 

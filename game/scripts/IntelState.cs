@@ -47,7 +47,8 @@ public sealed class IntelState
         _timer -= delta;
         if (_timer > 0) return;
         _timer = RefreshInterval;
-        var holders = Strategic.Holders(_world.Units);
+        // 주둔 판정은 GameWorld 가 보너스와 함께 주기적으로 한다 (없으면 여기서 계산)
+        var holders = _world.StrategicHolders.Length == Strategic.Points.Count ? _world.StrategicHolders : Strategic.Holders(_world.Units);
         foreach (var p in Strategic.Points)
             if (Sight.IsShown(p.Position)) _lastHolder[p.Index] = holders[p.Index];
     }

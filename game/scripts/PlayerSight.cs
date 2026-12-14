@@ -23,8 +23,8 @@ public sealed class PlayerSight
     /// <summary>false 면 시뮬레이터 모드 (모두 보임).</summary>
     public bool FogEnabled { get; }
 
-    /// <summary>이 유닛을 화면·미니맵에 그려도 되는지. 아군은 항상, 적은 지금 시야 안일 때만.</summary>
-    public bool IsShown(Unit unit) => !FogEnabled || unit.Team == PlayerTeam || Vision.IsVisible(unit.Position);
+    /// <summary>이 유닛을 화면·미니맵에 그려도 되는지. 아군은 항상, 적은 지금 시야 안이고 숲에 숨지 않았을 때만 (시뮬레이터는 모두).</summary>
+    public bool IsShown(Unit unit) => !FogEnabled || unit.Team == PlayerTeam || Vision.IsVisible(unit.Position) && !unit.IsHiddenFrom(PlayerTeam);
 
     /// <summary>이 지점이 지금 보이는지 (투사체 등).</summary>
     public bool IsShown(NVec2 point) => !FogEnabled || Vision.IsVisible(point);

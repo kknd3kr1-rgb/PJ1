@@ -160,9 +160,14 @@ public sealed partial class UnitView
             sink.Add(PartMesh.Ring, root * new Transform3D(Basis.FromScale(Vector3.One * (Unit.Stats.Radius / (0.45f * VisualScale))), new Vector3(0, 0.03f, 0)), RingColor);
         }
 
+        // 숲 은신 중: 몸 색을 짙은 숲색으로 반쯤 섞고, 발밑에 어두운 녹색 고리 (반투명 재질 없이 구분)
+        bool hidden = Unit.Concealed && !IsDying;
+        if (hidden && !Selected)
+            sink.Add(PartMesh.Ring, root * new Transform3D(Basis.FromScale(Vector3.One * (Unit.Stats.Radius / (0.45f * VisualScale))), new Vector3(0, 0.03f, 0)), ConcealRingColor);
+
         PartSink.ToRows(root, RootRows, 0);
         for (int i = 0; i < pose.Count; i++)
-            sink.AddProduct(pose.Kinds[i], RootRows, pose.Locals, i * 12, pose.Colors[i]);
+            sink.AddProduct(pose.Kinds[i], RootRows, pose.Locals, i * 12, hidden ? pose.Colors[i].Lerp(CamoColor, 0.55f) : pose.Colors[i]);
     }
 
     /// <summary>바라보는 방향 회전 (-Z 가 Facing 을 향하도록 Y축 회전). LookingAt 보다 싸다.</summary>

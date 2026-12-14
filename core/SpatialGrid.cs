@@ -102,7 +102,7 @@ internal sealed class SpatialGrid
                     NearestChecks += cell.Count;
                     foreach (var unit in cell)
                     {
-                        if (filter is not null ? !filter(unit) : (unit.Team == excludeTeam || unit.IsDead)) continue;
+                        if (filter is not null ? !filter(unit) : (unit.Team == excludeTeam || unit.IsDead || unit.IsHiddenFrom(excludeTeam))) continue;
                         float d = Vector2.Distance(center, unit.TickStartPosition) - unit.Stats.Radius;
                         if (d < bestDist || (best is not null && d == bestDist && Prefer(unit, best)))
                         {

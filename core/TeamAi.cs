@@ -14,6 +14,10 @@ namespace PJ1.Core;
 /// · 정찰 차단: <see cref="HuntInterval"/> 마다 자기 군대 근처(<see cref="HuntRadius"/>)에 들어온 적 정찰대를 찾아,
 ///   가장 빨리 닿을 수 있는 대기 유닛·자기 정찰대 <see cref="HuntersPerScout"/> 기를 붙여 잡는다 (공격 이동 중인 본대는 빼 오지 않음).
 ///   출발점에서 <see cref="HuntRadius"/>×2 넘게 멀어지면 그만둔다.
+/// · 실제 게임 모드 (사용자 결정 2026-12-14, 시뮬레이터와 다르게):
+///   - <see cref="UseFog"/>: 맵이 안 보인다. 자기 시야 안의 적과 "적 마지막 목격"(<see cref="EnemySightings"/>)으로만 판단한다.
+///   - <see cref="SeizeStrategicPoints"/>: 이기기 위한 수단으로 아는 요충지를 확보한다. 가까운 순(고지 우선)으로 최대 <see cref="MaxGarrisons"/> 곳에
+///     <see cref="GarrisonSize"/> 기씩 보내고, 그 자리의 유닛은 공격에 빼 가지 않는다.
 /// </summary>
 public sealed class TeamAi
 {
@@ -38,6 +42,12 @@ public sealed class TeamAi
     /// <summary>본대(정찰대 제외)가 이보다 적어지면 탐색 정찰대를 불러들여 함께 싸운다.</summary>
     public const int RecallArmySize = 20;
 
+    /// <summary>요충지 하나에 둘 주둔 병력 (실제 게임 모드).</summary>
+    public const int GarrisonSize = 20;
+
+    /// <summary>동시에 확보할 요충지 최대 수 (실제 게임 모드).</summary>
+    public const int MaxGarrisons = 3;
+
     /// <summary>판단 한 번에 사냥할 적 정찰대 최대 수.</summary>
     private const int MaxHuntsPerThink = 6;
 
@@ -47,6 +57,9 @@ public sealed class TeamAi
     private readonly Dictionary<int, (int Target, Vector2 Start)> _huntTargetOf = new();   // 사냥꾼 id → (적 정찰대 id, 출발 위치)
     private readonly Dictionary<int, (Vector2 Sum, int Count)> _enemyScoutCells = new();
     private readonly Dictionary<int, List<Unit>> _ownCells = new();
+    private readonly Dictionary<int, List<int>> _garrisonOrders = new();   // 요충지 번호 → 그리로 보낸 유닛 id
+    private VisionMap? _vision;
+    private EnemySightings? _sightings;
 
     // 재사용 버퍼 (판단마다 새로 만들지 않음)
     private readonly Dictionary<int, (Vector2 Sum, int Count)> _enemyCells = new();
@@ -63,6 +76,26 @@ public sealed class TeamAi
     }
 
     public int Team { get; }
+
+    /// <summary>실제 게임 모드: 맵이 안 보이고 자기 시야·마지막 목격으로만 판단한다.</summary>
+    public bool UseFog { get; init; }
+
+    /// <summary>실제 게임 모드: 아는 요충지를 확보·유지한다 (<see cref="GameWorld.Strategic"/> 이 있어야 함).</summary>
+    public bool SeizeStrategicPoints { get; init; }
+
+    /// <summary>이 AI 가 쓰는 적 마지막 목격 기록 (<see cref="UseFog"/> 일 때만).</summary>
+    public EnemySightings? Sightings => UseFog ? _sightings ??= new EnemySightings(_world, Vision!) : null;
+
+    private VisionMap? Vision => UseFog ? _vision ??= _world.VisionOf(Team) : null;
+
+    /// <summary>이 AI 가 이 적 유닛을 지금 아는지: 숲에 숨지 않았고, 안개 모드면 자기 시야 안.</summary>
+    public bool Knows(Unit enemy) => !enemy.IsHiddenFrom(Team) && (Vision is not { } v || v.IsVisible(enemy.Position));
+
+    /// <summary>요충지 확보에 보낸 유닛 수 합계 (확인용).</summary>
+    public int GarrisonUnitsSent { get; private set; }
+
+    /// <summary>지난 판단 때 알던 적 무리 수 (확인용).</summary>
+    public int KnownEnemyGroups { get; private set; }
 
     /// <summary>지금까지 내린 그룹 명령 수 (확인용).</summary>
     public int OrdersIssued { get; private set; }
@@ -86,6 +119,7 @@ public sealed class TeamAi
     /// <summary>게임 시간 dt 만큼 진행. 주기가 되면 판단한다.</summary>
     public void Update(float dt)
     {
+        Sightings?.Update(dt);
         _huntTimer -= dt;
         if (_huntTimer <= 0f)
         {
@@ -116,7 +150,7 @@ public sealed class TeamAi
             if (u.IsDead) continue;
             if (u.Team != Team)
             {
-                if (u.Stats.IsScout) (enemyScouts ??= new List<Unit>()).Add(u);
+                if (u.Stats.IsScout && Knows(u)) (enemyScouts ??= new List<Unit>()).Add(u);
                 continue;
             }
             int cx = Math.Clamp((int)((u.Position.X + halfW) / ClusterSize), 0, cols - 1);
@@ -203,6 +237,7 @@ public sealed class TeamAi
             return cy * cols + cx;
         }
 
+        Sightings?.Refresh();
         _enemyCells.Clear();
         _enemyScoutCells.Clear();
         foreach (var list in _idleCells.Values) list.Clear();
@@ -214,6 +249,7 @@ public sealed class TeamAi
             if (unit.AutoExplore) explorers++;
         }
         bool hasArmy = army >= RecallArmySize;
+        var idle = new List<Unit>();
 
         foreach (var unit in _world.Units)
         {
@@ -221,6 +257,7 @@ public sealed class TeamAi
             int cell = CellOf(unit.Position);
             if (unit.Team != Team)
             {
+                if (!Knows(unit)) continue;   // 안개 모드: 못 본 적은 모른다
                 // 본대는 적 본대를 노린다 (빠른 정찰대 쫓기는 HuntScouts 몫). 적이 정찰대만 남으면 그때 노린다.
                 var cells = unit.Stats.IsScout ? _enemyScoutCells : _enemyCells;
                 var e = cells.GetValueOrDefault(cell);
@@ -240,12 +277,36 @@ public sealed class TeamAi
             }
             else if (IsIdle(unit))
             {
-                if (!_idleCells.TryGetValue(cell, out var list)) _idleCells[cell] = list = new List<Unit>();
-                list.Add(unit);
+                idle.Add(unit);
             }
         }
+
+        // 안개 모드: 지금은 안 보이지만 마지막으로 본 적 무리도 노린다
+        if (Sightings is { } sightings)
+            foreach (var s in sightings.All)
+            {
+                if (!sightings.IsStale(s)) continue;
+                int cell = CellOf(s.Position);
+                var e = _enemyCells.GetValueOrDefault(cell);
+                _enemyCells[cell] = (e.Sum + s.Position * s.Count, e.Count + s.Count);
+            }
         if (_enemyCells.Count == 0)
             foreach (var (cell, e) in _enemyScoutCells) _enemyCells[cell] = e;
+        KnownEnemyGroups = _enemyCells.Count;
+
+        // 실제 게임 모드: 요충지를 먼저 확보하고, 그 자리 병력은 남겨 둔다
+        if (SeizeStrategicPoints && _world.Strategic is { } strategic && hasArmy)
+            AssignGarrisons(strategic, idle);
+        else if (SeizeStrategicPoints)
+            foreach (var u in _world.Units)   // 본대가 줄면 주둔을 풀어 남은 적을 끝까지 찾게 한다
+                if (u.Team == Team) u.GarrisonPoint = null;
+
+        foreach (var unit in idle)
+        {
+            int cell = CellOf(unit.Position);
+            if (!_idleCells.TryGetValue(cell, out var list)) _idleCells[cell] = list = new List<Unit>();
+            list.Add(unit);
+        }
         if (_enemyCells.Count == 0) return;
 
         foreach (var list in _ordersByTarget.Values) list.Clear();
@@ -283,5 +344,66 @@ public sealed class TeamAi
             OrdersIssued++;
             UnitsOrdered += ids.Count;
         }
+    }
+
+    /// <summary>
+    /// 아는 요충지 중 확보할 곳을 고르고(자기 본대 중심에서 가까운 순, 고지는 단계만큼 우대), 모자란 주둔 병력을
+    /// 가까운 대기 유닛으로 채운다. 이미 그 자리에 있는 대기 유닛은 주둔 병력으로 남기고 <paramref name="idle"/> 에서 뺀다.
+    /// </summary>
+    private void AssignGarrisons(StrategicPoints strategic, List<Unit> idle)
+    {
+        var own = _world.Units.Where(u => !u.IsDead && u.Team == Team).ToList();
+        var armyUnits = own.Where(u => !u.Stats.IsScout).ToList();
+        if (armyUnits.Count == 0) return;
+        var center = armyUnits.Aggregate(Vector2.Zero, (sum, u) => sum + u.Position) / armyUnits.Count;
+
+        var known = strategic.Points
+            .Where(p => Vision is not { } v || StrategicPoints.IsDiscovered(v, p))
+            .OrderBy(p => Vector2.Distance(center, p.Position) - (p.Kind == StrategicKind.HighGround ? p.Value * 20f : 40f))
+            .ThenBy(p => p.Index)
+            .Take(MaxGarrisons)
+            .ToList();
+        float r2 = StrategicPoints.HoldRadius * StrategicPoints.HoldRadius;
+        var idleSet = new HashSet<Unit>(idle);
+        foreach (var u in own) u.GarrisonPoint = null;   // 이번에 고른 요충지 병력만 다시 표시한다
+
+        foreach (var p in known)
+        {
+            // 이미 있는 병력과 가는 중인 병력
+            var here = own.Where(u => !u.Stats.IsScout && Vector2.DistanceSquared(u.Position, p.Position) <= r2).Take(GarrisonSize).ToList();
+            foreach (var u in here) u.GarrisonPoint = p.Position;
+            int present = here.Count;
+            var sent = _garrisonOrders.TryGetValue(p.Index, out var list) ? list : _garrisonOrders[p.Index] = new List<int>();
+            sent.RemoveAll(id => _world.Find(id) is not { IsDead: false } u
+                || (u.AttackMoveTarget is null && u.MoveTarget is null && u.AttackTargetId is null)
+                || Vector2.DistanceSquared(u.Position, p.Position) <= r2);
+            foreach (int id in sent) _world.Find(id)!.GarrisonPoint = p.Position;
+
+            // 그 자리에 있는 대기 유닛은 주둔 병력으로 남긴다
+            int kept = 0;
+            foreach (var u in idle.Where(u => idleSet.Contains(u) && Vector2.DistanceSquared(u.Position, p.Position) <= r2).ToList())
+            {
+                if (kept >= GarrisonSize) break;
+                idleSet.Remove(u);
+                kept++;
+            }
+
+            int need = GarrisonSize - present - sent.Count;
+            if (need <= 0) continue;
+            var go = idle.Where(u => idleSet.Contains(u) && !u.Stats.IsScout)
+                .OrderBy(u => Vector2.DistanceSquared(u.Position, p.Position)).ThenBy(u => u.Id)
+                .Take(need).ToList();
+            if (go.Count == 0) continue;
+            foreach (var u in go)
+            {
+                idleSet.Remove(u);
+                u.GarrisonPoint = p.Position;
+            }
+            _world.IssueAttackMove(go.Select(u => u.Id).ToList(), p.Position);
+            sent.AddRange(go.Select(u => u.Id));
+            GarrisonUnitsSent += go.Count;
+            OrdersIssued++;
+        }
+        idle.RemoveAll(u => !idleSet.Contains(u));
     }
 }
