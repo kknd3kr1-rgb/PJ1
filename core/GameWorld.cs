@@ -75,8 +75,10 @@ public sealed class GameWorld
     /// 이동 명령의 흐름장은 큰 맵에서 한 개 40ms 이상 걸려 화면이 멈추므로 다른 스레드에서 만든다.
     /// 결과는 스레드 속도와 상관없이 항상 명령 후 이 틱 수가 지난 틱에 붙인다 (재현성 유지, 덜 끝났으면 그때 기다림).
     /// 그동안 유닛은 슬롯을 향해 직선으로 간다.
+    /// 느린 프레임에서는 한 프레임에 여러 틱(최대 4)을 몰아 진행하므로, 틱 수를 넉넉히 둬야 계산이 덜 끝나 기다리는 일이 없다
+    /// (60틱/초 기준 약 0.33초, 큰 맵 흐름장 한 개 약 45ms).
     /// </summary>
-    public const int FlowApplyDelayTicks = 4;
+    public const int FlowApplyDelayTicks = 20;
     private readonly List<FlowRequest> _flowRequests = new();
 
     // 밀어내기용 촘촘한 격자 (칸별 연결 목록: 머리 → 다음)
@@ -86,7 +88,16 @@ public sealed class GameWorld
     private readonly List<int> _sepUsed = new();
     private long _nextWidenTick;
     private Vector2[] _pushes = Array.Empty<Vector2>();
-    private readonly List<(long Key, Vector2 Push)> _contributions = new();
+    private List<(long Key, Vector2 Push)>[] _chunkContributions = Array.Empty<List<(long Key, Vector2 Push)>>();
+    private Vector2[] _sepPos = Array.Empty<Vector2>();
+    private float[] _sepRadius = Array.Empty<float>();
+    private int[] _sepTeam = Array.Empty<int>();
+    private int[] _sepTeamIndex = Array.Empty<int>();
+    private bool[] _sepMoving = Array.Empty<bool>();
+    private bool[] _sepAlive = Array.Empty<bool>();
+
+    /// <summary>밀어내기를 스레드에 나눌 때 한 묶음의 유닛 수, 그리고 나누기 시작하는 유닛 수.</summary>
+    private const int SeparationChunk = 256, SeparationParallelMin = 1500;
     private static readonly Comparison<(long Key, Vector2 Push)> ByKey = (x, y) => x.Key.CompareTo(y.Key);
 
     public GameWorld(TerrainMap terrain)
@@ -566,15 +577,24 @@ public sealed class GameWorld
         {
             unit.RepathTimer = RepathInterval;
             Profile.DirectChecks++;
+            bool wasDirect = unit.ChaseDirect;
             unit.ChaseDirect = Pathfinder.IsLinePassable(Terrain, unit.Position, target.TickStartPosition, unit.Stats.Mounted);
+            // 직선 ↔ 흐름장으로 바뀌면 진척을 재는 잣대(직선 거리 ↔ 남은 비용)가 바뀌므로 기준값만 다시 잡는다 (멈춘 시간은 이어서)
+            if (unit.ChaseDirect && !wasDirect) unit.ChaseBestDistance = distance;
             if (!unit.ChaseDirect)
             {
                 var field = ChaseFieldFor(target.TickStartPosition, unit.Stats.Mounted, unit.Position, distance);
                 if (field is null) unit.RepathTimer = 0;   // 이번 틱 생성 예산이 없으면 다음 틱에
                 else if (field.Reachable(unit.Position))
                 {
-                    // 따르는 흐름장이 바뀌면 비용 기준도 바뀌므로 진척 기록을 새로 시작
-                    if (!ReferenceEquals(unit.ChaseField, field)) unit.ChaseBestDistance = float.MaxValue;
+                    // 따르는 흐름장이 바뀌면 비용 기준도 바뀌므로 기준값만 새 흐름장으로 다시 잡는다.
+                    // 멈춘 시간은 이어서 센다: 흐름장은 몇 초마다 새로 만들어지므로(ChaseFieldLifetimeTicks)
+                    // 여기서 0 으로 돌리면 ChaseGiveUpTime 에 영영 닿지 않아 끝없이 쫓는다.
+                    if (!ReferenceEquals(unit.ChaseField, field) || wasDirect)
+                    {
+                        float remaining = field.CostAt(unit.Position);
+                        unit.ChaseBestDistance = float.IsPositiveInfinity(remaining) ? float.MaxValue : remaining;
+                    }
                     unit.ChaseField = field;
                 }
                 else if (field.Complete)
@@ -884,49 +904,28 @@ public sealed class GameWorld
     /// 겹친 유닛끼리 서로 밀어낸다. 밀림량은 유닛마다 따로 계산해 동시에 적용하고,
     /// 더하는 순서도 (같은 팀 먼저, 팀 안 순번) 으로 고정해 소수점 반올림까지 팀 간 대칭이 되게 한다.
     /// 밀린 자리가 통행 불가면 밀지 않는다.
+    /// 유닛마다 자기 밀림량만 쓰므로 여러 스레드로 나눠 계산해도 결과는 한 스레드와 똑같다
+    /// (후반에 수천 기가 한곳에 뭉치면 이 단계가 가장 비싸다).
     /// </summary>
     private void SeparateUnits()
     {
         int n = _units.Count;
         if (_pushes.Length < n) _pushes = new Vector2[Math.Max(n, _pushes.Length * 2)];
         Array.Clear(_pushes, 0, n);
-        var contributions = _contributions;
 
-        for (int i = 0; i < n; i++)
+        int chunks = (n + SeparationChunk - 1) / SeparationChunk;
+        if (_chunkContributions.Length < chunks)
         {
-            var self = _units[i];
-            if (self.IsDead) continue;
-            contributions.Clear();
-
-            var (cx, cy) = SeparationCellOf(self.Position);
-            for (int y = Math.Max(0, cy - 1); y <= Math.Min(_sepRows - 1, cy + 1); y++)
-            {
-                for (int x = Math.Max(0, cx - 1); x <= Math.Min(_sepCols - 1, cx + 1); x++)
-                {
-                    for (int j = _sepHead[y * _sepCols + x]; j >= 0; j = _sepNext[j])
-                    {
-                        if (j == i) continue;
-                        var other = _units[j];
-                        var away = self.Position - other.Position;
-                        float minDistance = self.Stats.Radius + other.Stats.Radius;
-                        float distSq = away.LengthSquared();
-                        if (distSq >= minDistance * minDistance) continue;
-
-                        float distance = MathF.Sqrt(distSq);
-                        // 완전히 겹치면 자기 진행 방향의 반대로 물러난다 (팀 간 대칭)
-                        var normal = distance > 1e-4f ? away / distance : -self.Facing;
-                        float overlap = minDistance - distance;
-
-                        long key = (other.Team == self.Team ? 0L : 1L << 40) + ((long)other.Team << 32) + other.TeamIndex;
-                        contributions.Add((key, normal * (overlap * PushShare(self, other))));
-                    }
-                }
-            }
-
-            if (contributions.Count == 0) continue;
-            if (contributions.Count > 1) contributions.Sort(ByKey);
-            foreach (var (_, push) in contributions) _pushes[i] += push;
+            var grown = new List<(long Key, Vector2 Push)>[Math.Max(chunks, _chunkContributions.Length * 2)];
+            Array.Copy(_chunkContributions, grown, _chunkContributions.Length);
+            for (int c = _chunkContributions.Length; c < grown.Length; c++) grown[c] = new();
+            _chunkContributions = grown;
         }
+
+        if (n < SeparationParallelMin)
+            for (int c = 0; c < chunks; c++) SeparateChunk(c, n);
+        else
+            Parallel.For(0, chunks, c => SeparateChunk(c, n));
 
         for (int i = 0; i < n; i++)
         {
@@ -936,17 +935,86 @@ public sealed class GameWorld
         }
     }
 
-    /// <summary>밀어내기 격자를 현재 위치로 다시 채운다 (칸마다 유닛 번호 연결 목록).</summary>
+    /// <summary>유닛 [c × 묶음 크기, …) 의 밀림량을 계산한다 (읽기는 공유 배열, 쓰기는 자기 칸만).</summary>
+    private void SeparateChunk(int chunk, int n)
+    {
+        var contributions = _chunkContributions[chunk];
+        var pos = _sepPos;
+        var radius = _sepRadius;
+        var team = _sepTeam;
+        var moving = _sepMoving;
+        int end = Math.Min(n, (chunk + 1) * SeparationChunk);
+        for (int i = chunk * SeparationChunk; i < end; i++)
+        {
+            if (!_sepAlive[i]) continue;
+            contributions.Clear();
+            var selfPos = pos[i];
+            float selfRadius = radius[i];
+            int selfTeam = team[i];
+            bool selfMoving = moving[i];
+
+            var (cx, cy) = SeparationCellOf(selfPos);
+            for (int y = Math.Max(0, cy - 1); y <= Math.Min(_sepRows - 1, cy + 1); y++)
+            {
+                for (int x = Math.Max(0, cx - 1); x <= Math.Min(_sepCols - 1, cx + 1); x++)
+                {
+                    for (int j = _sepHead[y * _sepCols + x]; j >= 0; j = _sepNext[j])
+                    {
+                        if (j == i) continue;
+                        var away = selfPos - pos[j];
+                        float minDistance = selfRadius + radius[j];
+                        float distSq = away.LengthSquared();
+                        if (distSq >= minDistance * minDistance) continue;
+
+                        float distance = MathF.Sqrt(distSq);
+                        // 완전히 겹치면 자기 진행 방향의 반대로 물러난다 (팀 간 대칭)
+                        var normal = distance > 1e-4f ? away / distance : -_units[i].Facing;
+                        float overlap = minDistance - distance;
+
+                        long key = (team[j] == selfTeam ? 0L : 1L << 40) + ((long)team[j] << 32) + _sepTeamIndex[j];
+                        contributions.Add((key, normal * (overlap * PushShare(selfMoving, moving[j]))));
+                    }
+                }
+            }
+
+            if (contributions.Count == 0) continue;
+            if (contributions.Count > 1) contributions.Sort(ByKey);
+            var total = Vector2.Zero;
+            foreach (var (_, push) in contributions) total += push;
+            _pushes[i] = total;
+        }
+    }
+
+    /// <summary>밀어내기 격자를 현재 위치로 다시 채운다 (칸마다 유닛 번호 연결 목록).
+    /// 밀어내기에 쓰는 값(위치·반지름·팀·이동 중)도 배열로 모아 둔다 (유닛 객체를 오가지 않게).</summary>
     private void RebuildSeparationGrid()
     {
         // 지난번에 채운 칸만 비운다 (1m 칸이라 맵 전체를 비우면 칸이 너무 많다)
         foreach (int c in _sepUsed) _sepHead[c] = -1;
         _sepUsed.Clear();
-        if (_sepNext.Length < _units.Count) _sepNext = new int[Math.Max(_units.Count, _sepNext.Length * 2)];
-        for (int i = 0; i < _units.Count; i++)
+        int n = _units.Count;
+        if (_sepNext.Length < n)
         {
-            if (_units[i].IsDead) continue;
-            var (cx, cy) = SeparationCellOf(_units[i].Position);
+            int size = Math.Max(n, _sepNext.Length * 2);
+            _sepNext = new int[size];
+            _sepPos = new Vector2[size];
+            _sepRadius = new float[size];
+            _sepTeam = new int[size];
+            _sepTeamIndex = new int[size];
+            _sepMoving = new bool[size];
+            _sepAlive = new bool[size];
+        }
+        for (int i = 0; i < n; i++)
+        {
+            var unit = _units[i];
+            _sepAlive[i] = !unit.IsDead;
+            if (unit.IsDead) continue;
+            _sepPos[i] = unit.Position;
+            _sepRadius[i] = unit.Stats.Radius;
+            _sepTeam[i] = unit.Team;
+            _sepTeamIndex[i] = unit.TeamIndex;
+            _sepMoving[i] = unit.IsMoving;
+            var (cx, cy) = SeparationCellOf(unit.Position);
             int c = cy * _sepCols + cx;
             if (_sepHead[c] < 0) _sepUsed.Add(c);
             _sepNext[i] = _sepHead[c];
@@ -962,10 +1030,10 @@ public sealed class GameWorld
     }
 
     /// <summary>겹침 해소에서 self 가 떠안는 몫. 정지한 유닛이 길을 비켜준다.</summary>
-    private static float PushShare(Unit self, Unit other)
+    private static float PushShare(bool selfMoving, bool otherMoving)
     {
-        if (self.IsMoving && !other.IsMoving) return 0.2f;
-        if (!self.IsMoving && other.IsMoving) return 0.8f;
+        if (selfMoving && !otherMoving) return 0.2f;
+        if (!selfMoving && otherMoving) return 0.8f;
         return 0.5f;
     }
 }
