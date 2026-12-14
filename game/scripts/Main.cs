@@ -21,7 +21,7 @@ public partial class Main : Node3D
     private const float FormationSpacing = 1.1f;   // 유닛 크기(반지름)에 맞춘 시작 대열 간격
     private const int AutoTestSeed = 12345;
     private const int DefaultUnits = 2000;
-    private const int AutoTestDefaultUnits = 100;
+    private const int AutoTestDefaultUnits = 200;
     private const float TickStep = 1f / 60f;       // 규칙 진행 고정 간격 (실제 시간, 결정성·재현성)
 
     /// <summary>게임 속도 배율. 틱 수는 그대로 두고 틱마다 게임 시간을 이만큼 더 진행한다 (계산량은 같음).</summary>
@@ -268,6 +268,7 @@ public partial class Main : Node3D
 
     public override void _Process(double delta)
     {
+        long processStart = UiProfile.Start();
         // 프레임 시간과 상관없이 실제 1/60초마다 한 틱, 틱마다 게임 시간 1/60 × 게임 속도만큼 진행 (같은 입력이면 같은 결과)
         float pending = _tickAccumulator + (float)delta;
         _tickAccumulator = Mathf.Min(pending, TickStep * MaxTicksPerFrame);
@@ -290,7 +291,10 @@ public partial class Main : Node3D
             _views.Remove(id);
 
         UpdateFog();
+        long hudStart = UiProfile.Start();
         UpdateHud();
+        UiProfile.Hud = Math.Max(UiProfile.Hud, UiProfile.Since(hudStart));
+        UiProfile.Process = Math.Max(UiProfile.Process, UiProfile.Since(processStart));
     }
 
     /// <summary>모든 병종을 고르게 섞어 UnitsPerTeam 기. 보병이 앞줄, 기병이 가운데, 궁병이 뒷줄.</summary>

@@ -31,6 +31,13 @@ public partial class UnitCardBar : Control
     private HBoxContainer _flow = null!;
     private float _cardWidth = CardWidth;
     private string _shownKey = "";
+
+    /// <summary>
+    /// 카드 한 장과 숫자만 바뀌는 줄. 카드는 병종별로 한 번 만들어 계속 쓰고 숫자 줄과 폭만 고친다.
+    /// 카드를 통째로 다시 만들면 한글 글자 배치를 다시 계산해 교전 중 0.25초마다 20~48ms 씩 멈췄다 (2026-12-13 측정).
+    /// </summary>
+    private sealed record CardParts(UnitStats Stats, PanelContainer Card, Label Count, Label Hp, bool Compact, List<Label> Lines, int Pad);
+    private readonly Dictionary<UnitStats, CardParts> _cards = new();
     private float _refresh;
 
     /// <summary>지금 보이는 카드 수 (자동 테스트 확인용).</summary>
@@ -64,6 +71,7 @@ public partial class UnitCardBar : Control
 
     public override void _Process(double delta)
     {
+        long t0 = UiProfile.Start();
         _refresh -= (float)delta;
         if (_refresh <= 0)
         {
@@ -71,6 +79,7 @@ public partial class UnitCardBar : Control
             Rebuild();
         }
         Layout();
+        UiProfile.Cards = Math.Max(UiProfile.Cards, UiProfile.Since(t0));
     }
 
     /// <summary>미니맵 오른쪽에서 화면 오른쪽 끝까지 쓸 수 있는 폭.</summary>
@@ -102,16 +111,64 @@ public partial class UnitCardBar : Control
             .Select(g => (Stats: g.Key, Count: g.Count(), AvgHp: g.Average(u => u.Hp), Team: g.First().Team))
             .ToList();
 
-        // 구성·체력(정수)·카드 폭이 같으면 다시 만들지 않는다
+        // 구성·체력(정수)·카드 폭이 같으면 아무것도 하지 않는다
         float width = WidthFor(groups.Count);
         string key = $"{width}#" + string.Join("|", groups.Select(g => $"{g.Stats.Key}:{g.Count}:{(int)g.AvgHp}"));
         if (key == _shownKey) return;
         _shownKey = key;
         _cardWidth = width;
 
-        foreach (var child in _flow.GetChildren()) child.QueueFree();
-        foreach (var child in _flow.GetChildren()) _flow.RemoveChild(child);
-        foreach (var g in groups) _flow.AddChild(MakeCard(g.Stats, g.Count, g.AvgHp, _teamColor(g.Team), width));
+        // 선택에서 빠진 병종의 카드만 지운다
+        var keep = groups.Select(g => g.Stats).ToHashSet();
+        foreach (var gone in _cards.Keys.Where(k => !keep.Contains(k)).ToList())
+        {
+            _flow.RemoveChild(_cards[gone].Card);
+            _cards[gone].Card.QueueFree();
+            _cards.Remove(gone);
+        }
+
+        // 좁아지면 요약 카드로 바꾸지만, 교전 중 병종이 줄어 넓어졌다고 자세한 카드로 되돌리지는 않는다
+        // (모든 카드를 다시 만들어 한 번에 70ms 멈췄다). 선택을 새로 하면 다시 고른다.
+        bool compact = width < CompactBelow || _cards.Values.Any(c => c.Compact);
+
+        for (int i = 0; i < groups.Count; i++)
+        {
+            var g = groups[i];
+            if (_cards.TryGetValue(g.Stats, out var parts) && parts.Compact == compact)
+            {
+                UpdateCard(parts, g.Count, g.AvgHp);
+                SetWidth(parts, width);
+            }
+            else
+            {
+                // 새 병종이거나 요약·자세히 모양이 바뀐 카드만 새로 만든다
+                if (parts is not null) { _flow.RemoveChild(parts.Card); parts.Card.QueueFree(); }
+                parts = MakeCard(g.Stats, g.Count, g.AvgHp, _teamColor(g.Team), width);
+                _cards[g.Stats] = parts;
+                _flow.AddChild(parts.Card);
+            }
+            _flow.MoveChild(parts.Card, i);
+        }
+    }
+
+    private static void SetWidth(CardParts c, float width)
+    {
+        if (Mathf.IsEqualApprox(c.Card.CustomMinimumSize.X, width)) return;
+        c.Card.CustomMinimumSize = new Vector2(width, 0);
+        foreach (var line in c.Lines) line.CustomMinimumSize = new Vector2(width - c.Pad * 2, 0);
+    }
+
+    private static void SetText(Label label, string text)
+    {
+        if (label.Text != text) label.Text = text;
+    }
+
+    private static void UpdateCard(CardParts c, int count, double avgHp)
+    {
+        var s = c.Stats;
+        SetText(c.Count, c.Compact ? $"×{count}" : $"{s.Name}  ×{count}");
+        SetText(c.Hp, c.Compact ? $"체 {avgHp:0}/{s.MaxHp}" : $"체력 {avgHp:0} / {s.MaxHp}");
+        c.Card.TooltipText = FullText(s, count, avgHp);
     }
 
     /// <summary>카드 전체 내용 (넓은 카드 본문, 요약 카드의 툴팁).</summary>
@@ -122,7 +179,7 @@ public partial class UnitCardBar : Control
          + (s.Strength.Length > 0 ? "\n강점 " + s.Strength : "")
          + (s.Weakness.Length > 0 ? "\n약점 " + s.Weakness : "");
 
-    private static PanelContainer MakeCard(UnitStats s, int count, double avgHp, Color team, float width)
+    private static CardParts MakeCard(UnitStats s, int count, double avgHp, Color team, float width)
     {
         bool compact = width < CompactBelow;
         int pad = compact ? 4 : 8;
@@ -153,22 +210,26 @@ public partial class UnitCardBar : Control
         {
             // 요약 카드: 한 줄씩 잘라 높이를 고정 (자세한 내용은 툴팁)
             lines.AddChild(Line(s.Name, 12, Colors.White, textWidth, clip: true));
-            lines.AddChild(Line($"×{count}", 12, Colors.White, textWidth, clip: true));
-            lines.AddChild(Line($"체 {avgHp:0}/{s.MaxHp}", 11, Colors.White, textWidth, clip: true));
+            var compactCount = Line($"×{count}", 12, Colors.White, textWidth, clip: true);
+            lines.AddChild(compactCount);
+            var compactHp = Line($"체 {avgHp:0}/{s.MaxHp}", 11, Colors.White, textWidth, clip: true);
+            lines.AddChild(compactHp);
             lines.AddChild(Line($"피 {s.Damage:0} · {s.AttackCooldown:0.0#}초", 11, Colors.White, textWidth, clip: true));
             lines.AddChild(Line($"사 {s.AttackRange:0.#} · 속 {s.MoveSpeed:0.#}", 11, Colors.White, textWidth, clip: true));
-            return card;
+            return new CardParts(s, card, compactCount, compactHp, true, lines.GetChildren().OfType<Label>().ToList(), pad);
         }
 
-        lines.AddChild(Line($"{s.Name}  ×{count}", 14, Colors.White, textWidth));
+        var countLine = Line($"{s.Name}  ×{count}", 14, Colors.White, textWidth);
+        lines.AddChild(countLine);
         lines.AddChild(Line($"{s.Class.Korean()} · {s.Armor.Korean()}{(s.HasShield ? " · 방패" : "")}", 11, MutedText, textWidth));
-        lines.AddChild(Line($"체력 {avgHp:0} / {s.MaxHp}", 12, Colors.White, textWidth));
+        var hpLine = Line($"체력 {avgHp:0} / {s.MaxHp}", 12, Colors.White, textWidth);
+        lines.AddChild(hpLine);
         lines.AddChild(Line($"피해 {s.Damage:0} {s.DamageType.Korean()} · {s.AttackCooldown:0.0#}초", 12, Colors.White, textWidth));
         lines.AddChild(Line($"사거리 {s.AttackRange:0.#}m · 시야 {s.SightRange:0}m", 12, Colors.White, textWidth));
         lines.AddChild(Line($"속도 {s.MoveSpeed:0.0#} m/s", 12, Colors.White, textWidth));
         if (s.Strength.Length > 0) lines.AddChild(Line("강점 " + s.Strength, 11, GoodText, textWidth));
         if (s.Weakness.Length > 0) lines.AddChild(Line("약점 " + s.Weakness, 11, BadText, textWidth));
-        return card;
+        return new CardParts(s, card, countLine, hpLine, false, lines.GetChildren().OfType<Label>().ToList(), pad);
     }
 
     private static Label Line(string text, int size, Color color, float width, bool clip = false)

@@ -38,6 +38,13 @@ public partial class HpBarOverlay : Control
 
     public override void _Draw()
     {
+        long t0 = UiProfile.Start();
+        DrawBars();
+        UiProfile.HpBars = System.Math.Max(UiProfile.HpBars, UiProfile.Since(t0));
+    }
+
+    private void DrawBars()
+    {
         var screen = GetViewportRect().Grow(BarSize.X);
         var visibleGround = _camera.VisibleRegion(4f);   // 화면 밖 유닛은 투영 계산 전에 거른다
         foreach (var view in _views.Values)

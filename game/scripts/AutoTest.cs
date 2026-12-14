@@ -565,6 +565,8 @@ public partial class AutoTest : Node
         var gc = Enumerable.Range(0, 3).Select(GC.CollectionCount).ToArray();
         Log($"  프레임: 렌더 GPU {gpu:F1}ms · CPU {cpu:F1}ms, 가장 긴 프레임 {_frameMaxMs:F0}ms, 50ms 넘는 프레임 {_slowFrames}개, "
             + $"그리기 호출 {draws:F0}, 면 {prims / 1000:F0}천, GC 0/1/2세대 +{gc[0] - _gcBefore[0]}/+{gc[1] - _gcBefore[1]}/+{gc[2] - _gcBefore[2]}");
+        Log($"  {UiProfile.Report()}");
+        UiProfile.Reset();
         _gcBefore = gc;
         _frameMaxMs = 0;
         _slowFrames = 0;

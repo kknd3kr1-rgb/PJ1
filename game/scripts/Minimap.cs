@@ -86,6 +86,7 @@ public partial class Minimap : Control
 
     public override void _Process(double delta)
     {
+        long t0 = UiProfile.Start();
         Layout();
         _refresh -= (float)delta;
         if (_refresh <= 0)
@@ -94,6 +95,7 @@ public partial class Minimap : Control
             RefreshUnits();
         }
         QueueRedraw();   // 카메라 범위 테두리는 매 프레임
+        UiProfile.Minimap = System.Math.Max(UiProfile.Minimap, UiProfile.Since(t0));
     }
 
     private void RefreshUnits()
