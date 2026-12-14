@@ -13,6 +13,7 @@ namespace PJ1.Game;
 ///   --teams=N  팀 수 2~4 (기본 2)
 ///   --units=N  팀당 유닛 수 (기본 2000, 자동 테스트 기본 100)
 ///   --seed=N   맵 시드 (기본 무작위, 자동 테스트 기본 12345)
+///   --hgt=경로  실제 고도 자료(SRTM .hgt)로 맵 생성 (--hgt-size=128 --hgt-x= --hgt-y= --hgt-mode=absolute)
 /// </summary>
 public partial class Main : Node3D
 {
@@ -36,7 +37,7 @@ public partial class Main : Node3D
         new(0.55f, 0.2f, 0.75f),    // 보라
     };
 
-    /// <summary>F5 로 새 맵을 만들 때 다음 장면에 넘길 시드.</summary>
+    /// <summary>Ctrl+F5 로 새 맵을 만들 때 다음 장면에 넘길 시드.</summary>
     private static int? _nextSeed;
 
     private readonly Dictionary<int, UnitView> _views = new();
@@ -53,6 +54,9 @@ public partial class Main : Node3D
     public SelectionController Selection { get; private set; } = null!;
     public Minimap Minimap { get; private set; } = null!;
     public UnitCardBar UnitCards { get; private set; } = null!;
+    public SquadBar SquadCards { get; private set; } = null!;
+    public SquadRoster Squads { get; private set; } = null!;
+    public SquadPresetLibrary Presets { get; private set; } = null!;
     public GameMenu Menu { get; private set; } = null!;
     public PlayerSight Sight { get; private set; } = null!;
     private int _fogVersion = -1;
@@ -62,6 +66,12 @@ public partial class Main : Node3D
 
     /// <summary>플레이어가 아닌 팀의 기본 AI (autotest 는 전투 시작 때 플레이어 팀 AI 도 붙인다).</summary>
     public List<TeamAi> Ais { get; } = new();
+
+    /// <summary>플레이어 팀 정찰 정보 (요충지·적 마지막 목격).</summary>
+    public IntelState Intel { get; private set; } = null!;
+
+    /// <summary>팀별 정찰대 자동 탐색 (X 로 켠 정찰대만 움직임).</summary>
+    public List<ScoutExplorer> Explorers { get; } = new();
 
     /// <summary>AI 판단을 진행할지. autotest 는 앞쪽 조작 확인이 끝날 때까지 꺼 둔다.</summary>
     public bool AiEnabled { get; set; } = !AutoTest.Requested;
@@ -101,14 +111,16 @@ public partial class Main : Node3D
         _startOffset = MathF.Min(half - flatRadius - 8f, MathF.Max(flatRadius + 30f, half * 0.3f));   // 넓은 맵에서도 너무 멀지 않게
 
         var startWatch = Stopwatch.StartNew();
-        var map = MapGenerator.Generate(new MapGenOptions
-        {
-            Width = MapCells,
-            Height = MapCells,
-            Seed = Seed,
-            MountainStepCells = 3,   // 넓은 맵: 산 한 단계 폭 6m
-            FlatZones = Enumerable.Range(0, TeamCount).Select(t => (StartOf(t), flatRadius)).ToArray(),
-        });
+        var flatZones = Enumerable.Range(0, TeamCount).Select(t => (StartOf(t), flatRadius)).ToArray();
+        var map = (StringArg("--hgt=") is { } hgtPath ? LoadRealTerrain(hgtPath, flatZones) : null)
+            ?? MapGenerator.Generate(new MapGenOptions
+            {
+                Width = MapCells,
+                Height = MapCells,
+                Seed = Seed,
+                MountainStepCells = 3,   // 넓은 맵: 산 한 단계 폭 6m
+                FlatZones = flatZones,
+            });
         double mapMs = startWatch.Elapsed.TotalMilliseconds;
         GD.Print($"맵 시드: {Seed}, 팀 {TeamCount}, 팀당 {UnitsPerTeam}기");
         World = new GameWorld(map);
@@ -132,6 +144,7 @@ public partial class Main : Node3D
         for (int t = 0; t < TeamCount; t++) SpawnArmy(t);
         for (int t = 0; t < TeamCount; t++)
             if (t != PlayerTeam) Ais.Add(new TeamAi(World, t));
+        for (int t = 0; t < TeamCount; t++) Explorers.Add(new ScoutExplorer(World, t));
 
         var projectiles = new ProjectileView { Name = "Projectiles" };
         AddChild(projectiles);
@@ -139,6 +152,8 @@ public partial class Main : Node3D
 
         var ui = new CanvasLayer { Name = "UI" };
         AddChild(ui);
+        var intelOverlay = new IntelOverlay { Name = "Intel" };
+        ui.AddChild(intelOverlay);   // 체력바·선택 표시 아래
         var hpBars = new HpBarOverlay { Name = "HpBars" };
         ui.AddChild(hpBars);
         var overlay = new SelectionOverlay { Name = "SelectionOverlay" };
@@ -153,15 +168,35 @@ public partial class Main : Node3D
         ui.AddChild(Minimap);
         Minimap.Init(World, Camera, Selection, TeamColor);
 
-        UnitCards = new UnitCardBar { Name = "UnitCards" };
+        // 부대 카드 (F1~F9): 플레이어 팀만. 프리셋은 파일에 저장해 다음 게임에서도 쓴다.
+        Presets = SquadPresetStore.Load();
+        Squads = new SquadRoster(World, PlayerTeam);
+        Squads.EnlistAllUnassigned();
+        var presetEditor = new SquadPresetEditor { Name = "SquadPresetEditor" };
+        SquadCards = new SquadBar { Name = "SquadCards" };
+        presetEditor.Init(Presets, () => SquadPresetStore.Save(Presets), SquadCards.ApplyPreset);
+        SquadCards.Init(Squads, Selection, Minimap, Presets, presetEditor);
+        ui.AddChild(SquadCards);
+        Selection.Squads = SquadCards;
+
+        UnitCards = new UnitCardBar { Name = "UnitCards", BottomInset = SquadCards.BarHeight + 6f };
         ui.AddChild(UnitCards);
         UnitCards.Init(World, Selection, Minimap, TeamColor);
+        ui.AddChild(presetEditor);   // 카드 위에 덮이도록 뒤에 추가
 
         // 전장의 안개: 실제 게임은 맵 전체 미탐색에서 시작, 시뮬레이터(자동 테스트·--reveal)는 모두 공개.
         // 자동 테스트에서도 --fog 를 주면 안개를 켠다.
         bool reveal = HasArg("--reveal") || (AutoTest.Requested && !HasArg("--fog"));
         Sight = new PlayerSight(World.VisionOf(PlayerTeam), PlayerTeam, fogEnabled: !reveal);
         _renderer.Sight = projectiles.Sight = hpBars.Sight = Selection.Sight = Minimap.Sight = Sight;
+
+        // 정찰 정보: 요충지(맵마다 한 번 찾음)와 적 마지막 목격
+        startWatch.Restart();
+        var strategic = StrategicPoints.Find(map);
+        GD.Print($"[시작] 요충지 {strategic.Points.Count}곳 (고지 {strategic.Points.Count(p => p.Kind == StrategicKind.HighGround)} · 협로 {strategic.Points.Count(p => p.Kind == StrategicKind.Pass)} · 협곡 {strategic.Points.Count(p => p.Kind == StrategicKind.Canyon)}) 찾기 {startWatch.Elapsed.TotalMilliseconds:F0}ms");
+        Intel = new IntelState(World, strategic, new EnemySightings(World, World.VisionOf(PlayerTeam)), Sight);
+        intelOverlay.Init(Intel, Camera, _terrainView.HeightAt, TeamColor);
+        Minimap.Intel = Intel;
         if (Sight.FogEnabled) UpdateFog();
         GD.Print($"전장의 안개: {(Sight.FogEnabled ? "켜짐 (실제 게임)" : "꺼짐 (시뮬레이터)")}");
 
@@ -212,7 +247,7 @@ public partial class Main : Node3D
         _ => new NVec2(_startOffset, _startOffset),
     };
 
-    /// <summary>시드 결정 순서: F5 로 넘긴 값 → 실행 인자 --seed=N → 자동 테스트 고정값 → 무작위.</summary>
+    /// <summary>시드 결정 순서: Ctrl+F5 로 넘긴 값 → 실행 인자 --seed=N → 자동 테스트 고정값 → 무작위.</summary>
     private static int ChooseSeed()
     {
         if (_nextSeed is { } next)
@@ -256,6 +291,44 @@ public partial class Main : Node3D
         _terrainView.UpdateFog(Sight.Vision.States);
     }
 
+    /// <summary>
+    /// 실제 고도 자료(SRTM .hgt)로 맵을 만든다. 원본 가운데 --hgt-size 칸(기본 128)을 잘라 쓰며,
+    /// --hgt-x/--hgt-y 로 왼쪽 위 칸을, --hgt-mode=absolute 로 실제 높이 방식을 고른다. 실패하면 null (랜덤 맵으로 대신함).
+    /// </summary>
+    private static TerrainMap? LoadRealTerrain(string path, (NVec2, float)[] flatZones)
+    {
+        try
+        {
+            var heights = RealTerrainImport.ReadHgt(System.IO.File.ReadAllBytes(ProjectSettings.GlobalizePath(path)), out int size);
+            int crop = Math.Clamp(IntArg("--hgt-size=") ?? 128, 2, size);
+            int x0 = Math.Clamp(IntArg("--hgt-x=") ?? (size - crop) / 2, 0, size - crop);
+            int y0 = Math.Clamp(IntArg("--hgt-y=") ?? (size - crop) / 2, 0, size - crop);
+            var mode = StringArg("--hgt-mode=") == "absolute" ? RealTerrainLevelMode.Absolute : RealTerrainLevelMode.Rank;
+            var map = RealTerrainImport.FromHeights(heights, size, size, new RealTerrainOptions
+            {
+                Width = MapCells,
+                Height = MapCells,
+                SourceX = x0,
+                SourceY = y0,
+                SourceWidth = crop,
+                SourceHeight = crop,
+                SourceCellMeters = size > 2000 ? 30f : 90f,   // SRTM1(3601) 30m, SRTM3(1201) 90m
+                Mode = mode,
+                FlatZones = flatZones,
+            });
+            GD.Print($"[지형] 실제 고도 자료: {path} ({size}×{size}, 영역 {x0},{y0} 크기 {crop}, {mode})");
+            return map;
+        }
+        catch (Exception e)
+        {
+            GD.PushError($"[지형] 고도 자료를 읽지 못해 랜덤 맵으로 대신함: {path} ({e.Message})");
+            return null;
+        }
+    }
+
+    private static string? StringArg(string prefix)
+        => OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith(prefix))?[prefix.Length..];
+
     private static int? IntArg(string prefix)
     {
         foreach (var arg in OS.GetCmdlineUserArgs())
@@ -266,8 +339,8 @@ public partial class Main : Node3D
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        // F5: 새 랜덤 맵으로 다시 시작
-        if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F5 })
+        // Ctrl+F5: 새 랜덤 맵으로 다시 시작 (F1~F9 는 부대 카드)
+        if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F5, CtrlPressed: true })
         {
             _nextSeed = (int)(GD.Randi() & 0x7fffffff);
             GetTree().ReloadCurrentScene();
@@ -286,6 +359,8 @@ public partial class Main : Node3D
         {
             if (AiEnabled)
                 foreach (var ai in Ais) ai.Update(TickStep * GameSpeed);
+            foreach (var explorer in Explorers) explorer.Update(TickStep * GameSpeed);   // 플레이어 스킬이라 AI 와 상관없이
+            Intel.Sightings.Update(TickStep * GameSpeed);
             World.Tick(TickStep * GameSpeed);
             _tickAccumulator -= TickStep;
             GameTime += TickStep * GameSpeed;
@@ -302,6 +377,7 @@ public partial class Main : Node3D
 
         UpdateFog();
         long hudStart = UiProfile.Start();
+        Intel.Refresh(delta);
         UpdateHud();
         UiProfile.Hud = Math.Max(UiProfile.Hud, UiProfile.Since(hudStart));
         UiProfile.Process = Math.Max(UiProfile.Process, UiProfile.Since(processStart));
@@ -344,7 +420,8 @@ public partial class Main : Node3D
             terrainText = $"지형: {info.Name} — {info.Description}";
         }
 
-        string armies = string.Join("  ", Enumerable.Range(0, TeamCount).Select(t => $"{TeamName(t)} {World.CountAlive(t)}"));
+        string armies = string.Join("  ", Enumerable.Range(0, TeamCount).Select(t => $"{TeamName(t)} {World.CountAlive(t)}"))
+            + $"   요충지 {Intel.KnownCount}/{Intel.Strategic.Points.Count}" + (Sight.FogEnabled ? $"   적 목격 {Intel.Sightings.StaleCount}" : "");
         string pending = Selection.Pending switch
         {
             PendingCommand.Attack => "   ▶ 공격: 지점·적을 좌클릭 (우클릭·Esc 취소)",
@@ -352,9 +429,9 @@ public partial class Main : Node3D
             PendingCommand.Patrol => "   ▶ 순찰: 지점을 좌클릭 (우클릭·Esc 취소)",
             _ => "",
         };
-        _hud.Text = "좌클릭/드래그: 선택 (Shift 추가)   F2: 전군 선택   우클릭: 이동 · 적 우클릭: 공격   Ctrl+우클릭: 공격 이동\n"
-                  + "A: 공격   M: 이동   P: 순찰   S: 정지   Ctrl+숫자: 부대 지정 · 숫자: 부대 선택(두 번: 화면 이동) · Shift+숫자: 부대에 추가" + pending + "\n"
-                  + $"방향키·화면 가장자리: 카메라   Q/E: 회전   미니맵: 좌클릭 이동 · 우클릭 명령   F5: 새 맵 (시드 {Seed})   F10: 메뉴   게임 속도 ×{GameSpeed:0.0#}   {(Sight.FogEnabled ? "전장의 안개" : "시뮬레이터: 맵 전체 공개")}\n"
+        _hud.Text = "좌클릭/드래그: 선택 (Shift 추가)   `: 전군 선택   F1~F9: 부대 카드 (카드 우클릭: 프리셋)   우클릭: 이동 · 적 우클릭: 공격   Ctrl+우클릭: 공격 이동\n"
+                  + "A: 공격   M: 이동   P: 순찰   S: 정지   X: 정찰 자동 탐색   Ctrl+숫자: 부대 지정 · 숫자: 부대 선택(두 번: 화면 이동) · Shift+숫자: 부대에 추가" + pending + "\n"
+                  + $"방향키·화면 가장자리: 카메라   Q/E: 회전   미니맵: 좌클릭 이동 · 우클릭 명령   Ctrl+F5: 새 맵 (시드 {Seed})   F10: 메뉴   게임 속도 ×{GameSpeed:0.0#}   {(Sight.FogEnabled ? "전장의 안개" : "시뮬레이터: 맵 전체 공개")}\n"
                   + $"{armies}   |   Tick {LastTickMs:F1}ms  FPS {Engine.GetFramesPerSecond()}  화면 유닛 {_renderer.VisibleUnits}\n"
                   + $"선택({Selection.SelectedCount}): {string.Join(", ", selected.Take(11))}\n"
                   + (Selection.GroupNumbers.Any() ? "부대: " + string.Join("  ", Selection.GroupNumbers.Select(n => $"{n}번({Selection.GroupCount(n)})")) + "\n" : "")
@@ -374,7 +451,7 @@ public partial class Main : Node3D
         return "";
     }
 
-    private static string TeamName(int team) => team switch
+    public static string TeamName(int team) => team switch
     {
         0 => "아군(파랑)",
         1 => "빨강",

@@ -40,6 +40,9 @@ public partial class UnitCardBar : Control
     private readonly Dictionary<UnitStats, CardParts> _cards = new();
     private float _refresh;
 
+    /// <summary>화면 아래에서 띄울 높이 (아래에 부대 카드 줄이 있음).</summary>
+    public float BottomInset { get; set; }
+
     /// <summary>지금 보이는 카드 수 (자동 테스트 확인용).</summary>
     public int CardCount => _flow.GetChildCount();
 
@@ -91,14 +94,14 @@ public partial class UnitCardBar : Control
         => cards == 0 ? CardWidth
             : Mathf.Clamp(Mathf.Floor((AvailableWidth() - Separation * (cards - 1)) / cards), MinCardWidth, CardWidth);
 
-    /// <summary>미니맵 오른쪽, 화면 아래에 한 줄로 붙여 둔다.</summary>
+    /// <summary>미니맵 오른쪽, 부대 카드 줄 바로 위에 한 줄로 붙여 둔다.</summary>
     private void Layout()
     {
         var viewport = GetViewportRect().Size;
         float left = _minimap.GetGlobalRect().End.X + Margin;
         var size = _flow.GetCombinedMinimumSize();
         _flow.Size = size;
-        Position = new Vector2(left, viewport.Y - Margin - size.Y);
+        Position = new Vector2(left, viewport.Y - Margin - BottomInset - size.Y);
         Size = size;
     }
 

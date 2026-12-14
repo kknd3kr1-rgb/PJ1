@@ -9,9 +9,10 @@ public enum PendingCommand { None, Attack, Move, Patrol }
 
 /// <summary>
 /// 마우스·키 입력 처리.
-/// 좌클릭·드래그: 화면 안 아군 선택 (Shift 추가) / F2: 전군 선택 /
+/// 좌클릭·드래그: 화면 안 아군 선택 (Shift 추가) / ` (숫자 1 왼쪽): 전군 선택 / F1~F9: 부대 카드 선택 (Shift 추가) /
 /// 우클릭: 이동, 적 우클릭: 공격 / Ctrl+우클릭: 공격 이동 /
-/// 단축키: A 공격 · M 이동 · P 순찰 (누른 뒤 좌클릭으로 지점 지정, 우클릭·Esc 취소) / S 정지.
+/// 단축키: A 공격 · M 이동 · P 순찰 (누른 뒤 좌클릭으로 지점 지정, 우클릭·Esc 취소) / S 정지 /
+/// X: 선택한 정찰대 자동 탐색 켜기·끄기 (직접 명령하면 꺼짐).
 /// 부대 지정 (스타크래프트 방식): Ctrl+숫자 지정 · 숫자 선택 · Shift+숫자 추가 · 같은 숫자 두 번 → 그 부대로 화면 이동.
 /// 미니맵 명령은 <see cref="CommandAtMap"/> 으로 들어온다.
 /// </summary>
@@ -39,6 +40,11 @@ public partial class SelectionController : Node
     private Vector2 _dragStart;
 
     public int PlayerTeam { get; set; }
+
+    /// <summary>플레이어 팀 부대 카드 (F1~F9). 없으면 F 키는 무시.</summary>
+    public SquadBar? Squads { get; set; }
+
+    public GameWorld World => _world;
 
     /// <summary>A·M·P 단축키로 지점 지정을 기다리는 명령.</summary>
     public PendingCommand Pending { get; private set; }
@@ -113,7 +119,12 @@ public partial class SelectionController : Node
 
             case InputEventKey { Pressed: true, Echo: false, Keycode: Key.S }:
                 SetPending(PendingCommand.None);
+                StopExplore();
                 _world.Stop(_selected);
+                break;
+
+            case InputEventKey { Pressed: true, Echo: false, Keycode: Key.X }:
+                ToggleExplore();
                 break;
 
             case InputEventKey { Pressed: true, Echo: false } key when GroupNumber(key.Keycode) is int number:
@@ -122,8 +133,12 @@ public partial class SelectionController : Node
                 else RecallGroup(number);
                 break;
 
-            case InputEventKey { Pressed: true, Echo: false, Keycode: Key.F2 }:
+            case InputEventKey { Pressed: true, Echo: false, Keycode: Key.Quoteleft }:
                 SelectAllArmy();
+                break;
+
+            case InputEventKey { Pressed: true, Echo: false, CtrlPressed: false } key when Squads is not null && SquadNumber(key.Keycode) is int squad:
+                Squads.SelectSquad(squad, key.ShiftPressed);
                 break;
         }
     }
@@ -135,6 +150,9 @@ public partial class SelectionController : Node
         >= Key.Kp0 and <= Key.Kp9 => (int)(key - Key.Kp0),
         _ => null,
     };
+
+    /// <summary>F1~F9 → 부대 카드 번호 (0~8). F10 은 메뉴라 제외.</summary>
+    private static int? SquadNumber(Key key) => key is >= Key.F1 and <= Key.F9 ? (int)(key - Key.F1) : null;
 
     /// <summary>부대에 든 살아 있는 유닛 수.</summary>
     public int GroupCount(int number) => _groups.TryGetValue(number, out var g) ? g.Count : 0;
@@ -160,26 +178,55 @@ public partial class SelectionController : Node
     /// <summary>숫자: 그 부대를 선택. 같은 숫자를 빠르게 두 번 누르면 부대가 있는 곳으로 화면 이동.</summary>
     public void RecallGroup(int number)
     {
-        if (!_groups.TryGetValue(number, out var group) || group.Count == 0) return;
+        if (_groups.TryGetValue(number, out var group)) SelectIds(group, add: false, tapKey: number);
+    }
+
+    /// <summary>
+    /// 주어진 유닛들을 선택한다 (add 면 지금 선택에 더함). 같은 tapKey 로 빠르게 두 번 부르면 그 유닛들이 있는 곳으로 화면 이동.
+    /// 부대 번호(0~9)·부대 카드(100~) 가 같이 쓴다. 유닛이 없으면 아무것도 하지 않는다.
+    /// </summary>
+    public void SelectIds(IReadOnlyCollection<int> ids, bool add, int tapKey)
+    {
+        if (ids.Count == 0) return;
         ulong now = Time.GetTicksMsec();
-        bool doubleTap = _lastGroupKey == number && now - _lastGroupTime <= DoubleTapMs;
-        _lastGroupKey = number;
+        bool doubleTap = _lastGroupKey == tapKey && now - _lastGroupTime <= DoubleTapMs;
+        _lastGroupKey = tapKey;
         _lastGroupTime = now;
 
-        _selected.Clear();
-        foreach (var id in group) _selected.Add(id);
+        if (!add) _selected.Clear();
+        foreach (var id in ids) _selected.Add(id);
         RefreshSelectionVisuals();
 
         if (doubleTap)
         {
-            var units = group.Select(_world.Find).OfType<Unit>().ToList();
+            var units = ids.Select(_world.Find).OfType<Unit>().ToList();
             if (units.Count == 0) return;
             var center = units.Aggregate(NVec2.Zero, (sum, u) => sum + u.Position) / units.Count;
             _camera.CenterOn(Conv.ToGodot(center));
         }
     }
 
-    /// <summary>F2: 살아 있는 아군 전체 선택.</summary>
+    /// <summary>
+    /// X: 선택한 정찰대의 자동 탐색을 켜거나 끈다. 하나라도 꺼져 있으면 모두 켜고, 모두 켜져 있으면 모두 끈다.
+    /// 정찰대가 아닌 유닛은 건드리지 않는다.
+    /// </summary>
+    public void ToggleExplore()
+    {
+        var scouts = _selected.Select(_world.Find).OfType<Unit>().Where(ScoutExplorer.CanExplore).ToList();
+        if (scouts.Count == 0) return;
+        bool on = scouts.Any(u => !u.AutoExplore);
+        foreach (var u in scouts) u.AutoExplore = on;
+        if (!on) _world.Stop(scouts.Select(u => u.Id));
+    }
+
+    /// <summary>직접 명령을 받은 선택 유닛은 자동 탐색을 끈다.</summary>
+    private void StopExplore()
+    {
+        foreach (var id in _selected)
+            if (_world.Find(id) is { AutoExplore: true } u) u.AutoExplore = false;
+    }
+
+    /// <summary>` 키: 살아 있는 아군 전체 선택.</summary>
     public void SelectAllArmy()
     {
         _selected.Clear();
@@ -219,7 +266,8 @@ public partial class SelectionController : Node
             var enemy = PickNearest(screen, AliveViews().Where(v => v.Unit.Team != PlayerTeam));
             if (enemy is not null)
             {
-                _world.IssueAttack(_selected, enemy.Unit.Id);
+                StopExplore();
+            _world.IssueAttack(_selected, enemy.Unit.Id);
                 _markerParent.AddChild(ClickMarker.Create(enemy.WorldPosition, attack: true));
                 return;
             }
@@ -233,9 +281,9 @@ public partial class SelectionController : Node
         if (_selected.Count == 0 || command == PendingCommand.None) return;
         switch (command)
         {
-            case PendingCommand.Attack: _world.IssueAttackMove(_selected, point); break;
-            case PendingCommand.Move: _world.IssueMove(_selected, point); break;
-            case PendingCommand.Patrol: _world.IssuePatrol(_selected, point); break;
+            case PendingCommand.Attack: StopExplore(); _world.IssueAttackMove(_selected, point); break;
+            case PendingCommand.Move: StopExplore(); _world.IssueMove(_selected, point); break;
+            case PendingCommand.Patrol: StopExplore(); _world.IssuePatrol(_selected, point); break;
         }
         _markerParent.AddChild(ClickMarker.Create(Conv.ToGodot(point, _terrain.HeightAt(point)), attack: command != PendingCommand.Move));
     }
@@ -268,12 +316,14 @@ public partial class SelectionController : Node
         var enemy = PickNearest(screen, AliveViews().Where(v => v.Unit.Team != PlayerTeam));
         if (enemy is not null)
         {
+            StopExplore();
             _world.IssueAttack(_selected, enemy.Unit.Id);
             _markerParent.AddChild(ClickMarker.Create(enemy.WorldPosition, attack: true));
             return;
         }
 
         if (_camera.GroundPointFromScreen(screen) is not { } ground) return;
+        StopExplore();
         _world.IssueMove(_selected, Conv.ToCore(ground));
         _markerParent.AddChild(ClickMarker.Create(ground, attack: false));
     }
@@ -283,6 +333,7 @@ public partial class SelectionController : Node
     {
         if (_selected.Count == 0) return;
         if (_camera.GroundPointFromScreen(screen) is not { } ground) return;
+        StopExplore();
         _world.IssueAttackMove(_selected, Conv.ToCore(ground));
         _markerParent.AddChild(ClickMarker.Create(ground, attack: true));
     }

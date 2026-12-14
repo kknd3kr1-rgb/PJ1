@@ -47,6 +47,9 @@ public sealed record RealTerrainOptions
 
     /// <summary>원본 고도 격자 한 칸의 실제 간격 (m). SRTM3 ≈ 90, SRTM1 ≈ 30.</summary>
     public float SourceCellMeters { get; init; } = 90f;
+
+    /// <summary>반드시 평지로 만들 영역 (중심, 반경 m). 스타팅 지점 주변 등. 둘레의 산은 한 단계씩 낮아지며 이어진다.</summary>
+    public IReadOnlyList<(System.Numerics.Vector2 Center, float Radius)> FlatZones { get; init; } = Array.Empty<(System.Numerics.Vector2, float)>();
 }
 
 /// <summary>
@@ -107,6 +110,7 @@ public static class RealTerrainImport
 
         // 단계: -1 계곡, 0 평지, 1~5 산
         var level = o.Mode == RealTerrainLevelMode.Absolute ? AbsoluteLevels(resampled, sorted, o) : RankLevels(resampled, sorted, o);
+        var flat = FlattenZones(level, w, h, o);
         LimitMountainSteps(level, w, h);
 
         var map = new TerrainMap(w, h, o.CellSize);
@@ -123,8 +127,31 @@ public static class RealTerrainImport
             }
 
         // 기울기는 실제 거리로 본다: 보간 뒤 한 칸 = 원본 칸 간격 × (잘라 낸 폭 ÷ 맵 폭)
-        if (o.CliffSlope > 0f) AddCliffs(map, resampled, level, o.SourceCellMeters * (cropW - 1) / Math.Max(w - 1, 1), o.CliffSlope);
+        if (o.CliffSlope > 0f) AddCliffs(map, resampled, level, flat, o.SourceCellMeters * (cropW - 1) / Math.Max(w - 1, 1), o.CliffSlope);
         return map;
+    }
+
+    /// <summary>평지 강제 영역 안의 칸을 평지(0)로 만든다. 돌려주는 배열은 칸별 강제 평지 여부.</summary>
+    private static bool[] FlattenZones(int[] level, int w, int h, RealTerrainOptions o)
+    {
+        var flat = new bool[w * h];
+        float halfW = w * o.CellSize / 2f, halfH = h * o.CellSize / 2f;
+        foreach (var (center, radius) in o.FlatZones)
+        {
+            int x0 = Math.Max(0, (int)MathF.Floor((center.X - radius + halfW) / o.CellSize));
+            int x1 = Math.Min(w - 1, (int)MathF.Floor((center.X + radius + halfW) / o.CellSize));
+            int y0 = Math.Max(0, (int)MathF.Floor((center.Y - radius + halfH) / o.CellSize));
+            int y1 = Math.Min(h - 1, (int)MathF.Floor((center.Y + radius + halfH) / o.CellSize));
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    var c = new System.Numerics.Vector2((x + 0.5f) * o.CellSize - halfW, (y + 0.5f) * o.CellSize - halfH);
+                    if (System.Numerics.Vector2.DistanceSquared(c, center) > radius * radius) continue;
+                    level[y * w + x] = 0;
+                    flat[y * w + x] = true;
+                }
+        }
+        return flat;
     }
 
     /// <summary>높이 순위로 나눈다 (자료마다 해발 고도·기복이 달라도 같은 비율로 나뉨).</summary>
@@ -194,7 +221,7 @@ public static class RealTerrainImport
     }
 
     /// <summary>원본이 아주 가파른 산 칸을 절벽으로 만든다 (갇힌 땅 처리는 <see cref="RealTerrainOptions.CliffSlope"/> 참고).</summary>
-    private static void AddCliffs(TerrainMap map, float[] heights, int[] level, float cellMeters, float cliffSlope)
+    private static void AddCliffs(TerrainMap map, float[] heights, int[] level, bool[] flat, float cellMeters, float cliffSlope)
     {
         int w = map.Width, h = map.Height;
         float maxDrop = cliffSlope * Math.Max(cellMeters, 1e-3f);
@@ -219,7 +246,8 @@ public static class RealTerrainImport
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
                 if (labels[x, y] >= 0 && labels[x, y] != largest) cut.Add((x, y));
-        if (cut.Count <= w * h / 100)
+        // 갇힌 땅에 평지 강제 영역(시작 지점)이 있으면 메우지 않고 되돌린다
+        if (cut.Count <= w * h / 100 && !cut.Any(c => flat[c.Y * w + c.X]))
         {
             foreach (var (x, y) in cut) map[x, y] = TerrainType.Cliff;
             return;

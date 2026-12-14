@@ -9,6 +9,11 @@ namespace PJ1.Core;
 /// · 같은 적 무리를 노리는 대기 무리는 한 번의 그룹 명령으로 묶는다: 흩어진 유닛이 대열로 모여 함께 가고,
 ///   흐름장도 목표마다 한 번만 만든다.
 /// · 싸우는 중이거나 명령을 수행 중인 유닛은 건드리지 않는다.
+/// · 정찰: 대기 중인 자기 정찰대 중 <see cref="MaxExplorers"/> 기까지 자동 탐색(<see cref="ScoutExplorer"/>)을 켜서 맵을 돌게 한다.
+///   본대가 <see cref="RecallArmySize"/> 기 아래로 줄면 탐색을 그만두고 정찰대도 싸우러 간다.
+/// · 정찰 차단: <see cref="HuntInterval"/> 마다 자기 군대 근처(<see cref="HuntRadius"/>)에 들어온 적 정찰대를 찾아,
+///   가장 빨리 닿을 수 있는 대기 유닛·자기 정찰대 <see cref="HuntersPerScout"/> 기를 붙여 잡는다 (공격 이동 중인 본대는 빼 오지 않음).
+///   출발점에서 <see cref="HuntRadius"/>×2 넘게 멀어지면 그만둔다.
 /// </summary>
 public sealed class TeamAi
 {
@@ -18,9 +23,30 @@ public sealed class TeamAi
     /// <summary>유닛·적을 묶는 칸 크기 (m).</summary>
     public const float ClusterSize = 64f;
 
+    /// <summary>적 정찰대 사냥 판단 주기 (게임 초).</summary>
+    public const float HuntInterval = 1f;
+
+    /// <summary>자기 유닛에서 이 거리 안에 들어온 적 정찰대를 사냥한다 (m).</summary>
+    public const float HuntRadius = 40f;
+
+    /// <summary>적 정찰대 하나에 붙일 유닛 수.</summary>
+    public const int HuntersPerScout = 2;
+
+    /// <summary>자동 탐색에 보내는 자기 정찰대 최대 수. 나머지 정찰대는 본대와 함께 싸운다.</summary>
+    public const int MaxExplorers = 6;
+
+    /// <summary>본대(정찰대 제외)가 이보다 적어지면 탐색 정찰대를 불러들여 함께 싸운다.</summary>
+    public const int RecallArmySize = 20;
+
+    /// <summary>판단 한 번에 사냥할 적 정찰대 최대 수.</summary>
+    private const int MaxHuntsPerThink = 6;
+
     private readonly GameWorld _world;
     private readonly float _interval;
-    private float _timer;
+    private float _timer, _huntTimer;
+    private readonly Dictionary<int, (int Target, Vector2 Start)> _huntTargetOf = new();   // 사냥꾼 id → (적 정찰대 id, 출발 위치)
+    private readonly Dictionary<int, (Vector2 Sum, int Count)> _enemyScoutCells = new();
+    private readonly Dictionary<int, List<Unit>> _ownCells = new();
 
     // 재사용 버퍼 (판단마다 새로 만들지 않음)
     private readonly Dictionary<int, (Vector2 Sum, int Count)> _enemyCells = new();
@@ -47,17 +73,120 @@ public sealed class TeamAi
     /// <summary>판단 횟수 (확인용).</summary>
     public int Thinks { get; private set; }
 
-    /// <summary>대기 유닛: 공격 대상도, 이동·공격 이동·순찰 명령도 없음.</summary>
+    /// <summary>적 정찰대에 붙인 사냥꾼 수 합계 (확인용).</summary>
+    public int HuntersSent { get; private set; }
+
+    /// <summary>자동 탐색을 켠 자기 정찰대 수 합계 (확인용).</summary>
+    public int ScoutsSent { get; private set; }
+
+    /// <summary>대기 유닛: 공격 대상도, 이동·공격 이동·순찰 명령도 없음. 자동 탐색 중인 정찰대는 <see cref="ScoutExplorer"/> 몫이라 제외.</summary>
     public static bool IsIdle(Unit u)
-        => !u.IsDead && u.AttackTargetId is null && u.MoveTarget is null && u.AttackMoveTarget is null && !u.IsPatrolling;
+        => !u.IsDead && !u.AutoExplore && u.AttackTargetId is null && u.MoveTarget is null && u.AttackMoveTarget is null && !u.IsPatrolling;
 
     /// <summary>게임 시간 dt 만큼 진행. 주기가 되면 판단한다.</summary>
     public void Update(float dt)
     {
+        _huntTimer -= dt;
+        if (_huntTimer <= 0f)
+        {
+            _huntTimer += HuntInterval;
+            HuntScouts();
+        }
         _timer -= dt;
         if (_timer > 0f) return;
         _timer += _interval;
         Think();
+    }
+
+    /// <summary>
+    /// 자기 군대 근처의 적 정찰대를 잡는다. 유닛을 <see cref="ClusterSize"/> 칸으로 묶고,
+    /// 적 정찰대마다 자기 칸과 이웃 칸의 유닛만 본다 (모든 쌍을 보지 않음).
+    /// 이미 사냥 중인 정찰대에는 다시 붙이지 않는다.
+    /// </summary>
+    public void HuntScouts()
+    {
+        float halfW = _world.Terrain.HalfWidth, halfH = _world.Terrain.HalfHeight;
+        int cols = Math.Max(1, (int)MathF.Ceiling(2f * halfW / ClusterSize));
+        int rows = Math.Max(1, (int)MathF.Ceiling(2f * halfH / ClusterSize));
+
+        foreach (var list in _ownCells.Values) list.Clear();
+        List<Unit>? enemyScouts = null;
+        foreach (var u in _world.Units)
+        {
+            if (u.IsDead) continue;
+            if (u.Team != Team)
+            {
+                if (u.Stats.IsScout) (enemyScouts ??= new List<Unit>()).Add(u);
+                continue;
+            }
+            int cx = Math.Clamp((int)((u.Position.X + halfW) / ClusterSize), 0, cols - 1);
+            int cy = Math.Clamp((int)((u.Position.Y + halfH) / ClusterSize), 0, rows - 1);
+            int cell = cy * cols + cx;
+            if (!_ownCells.TryGetValue(cell, out var own)) _ownCells[cell] = own = new List<Unit>();
+            own.Add(u);
+        }
+
+        // 끝난 사냥(사냥꾼이 죽었거나 대상이 죽었거나 다른 일을 함)은 지우고,
+        // 출발점에서 너무 멀어진 사냥꾼은 멈춘다 (빠른 정찰대를 끝없이 쫓지 않게)
+        List<int>? giveUp = null;
+        foreach (int hunter in _huntTargetOf.Keys.ToList())
+        {
+            var (target, start) = _huntTargetOf[hunter];
+            if (_world.Find(hunter) is not { IsDead: false } h || h.AttackTargetId != target || _world.Find(target) is not { IsDead: false })
+                _huntTargetOf.Remove(hunter);
+            else if (Vector2.Distance(h.Position, start) > HuntRadius * 2f)
+            {
+                (giveUp ??= new List<int>()).Add(hunter);
+                _huntTargetOf.Remove(hunter);
+            }
+        }
+        if (giveUp is not null) _world.Stop(giveUp);
+        if (enemyScouts is null) return;
+
+        var hunted = new HashSet<int>(_huntTargetOf.Values.Select(v => v.Target));
+        int hunts = 0;
+        float r2 = HuntRadius * HuntRadius;
+        foreach (var scout in enemyScouts.OrderBy(s => s.Id))
+        {
+            if (hunts >= MaxHuntsPerThink) break;
+            if (hunted.Contains(scout.Id)) continue;
+            int cx = Math.Clamp((int)((scout.Position.X + halfW) / ClusterSize), 0, cols - 1);
+            int cy = Math.Clamp((int)((scout.Position.Y + halfH) / ClusterSize), 0, rows - 1);
+
+            // 근처 자기 유닛 중 "닿는 시간"이 짧은 순. 대기 유닛과 탐색 중인 자기 정찰대만 쓴다
+            // (공격 이동 중인 본대를 빼 오면 전투가 흐트러진다)
+            var near = new List<(Unit U, float Time)>();
+            bool inTerritory = false;
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int nx = cx + dx, ny = cy + dy;
+                    if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+                    if (!_ownCells.TryGetValue(ny * cols + nx, out var own)) continue;
+                    foreach (var u in own)
+                    {
+                        float d2 = Vector2.DistanceSquared(u.Position, scout.Position);
+                        if (d2 > r2 * 4f) continue;
+                        if (d2 <= r2 && !u.AutoExplore) inTerritory = true;
+                        if (!(IsIdle(u) || u.AutoExplore) || u.AttackTargetId is not null || _huntTargetOf.ContainsKey(u.Id)) continue;
+                        near.Add((u, MathF.Sqrt(d2) / MathF.Max(u.Stats.MoveSpeed, 0.5f)));
+                    }
+                }
+            }
+            if (!inTerritory || near.Count == 0) continue;
+
+            var hunters = near.OrderBy(n => n.Time).ThenBy(n => n.U.Id).Take(HuntersPerScout).Select(n => n.U).ToList();
+            foreach (var h in hunters)
+            {
+                h.AutoExplore = false;
+                _huntTargetOf[h.Id] = (scout.Id, h.Position);
+            }
+            _world.IssueAttack(hunters.Select(h => h.Id).ToList(), scout.Id);
+            HuntersSent += hunters.Count;
+            hunted.Add(scout.Id);
+            hunts++;
+        }
     }
 
     /// <summary>바로 한 번 판단한다.</summary>
@@ -75,7 +204,16 @@ public sealed class TeamAi
         }
 
         _enemyCells.Clear();
+        _enemyScoutCells.Clear();
         foreach (var list in _idleCells.Values) list.Clear();
+        int army = 0, explorers = 0;
+        foreach (var unit in _world.Units)
+        {
+            if (unit.IsDead || unit.Team != Team) continue;
+            if (!unit.Stats.IsScout) army++;
+            if (unit.AutoExplore) explorers++;
+        }
+        bool hasArmy = army >= RecallArmySize;
 
         foreach (var unit in _world.Units)
         {
@@ -83,8 +221,22 @@ public sealed class TeamAi
             int cell = CellOf(unit.Position);
             if (unit.Team != Team)
             {
-                var e = _enemyCells.GetValueOrDefault(cell);
-                _enemyCells[cell] = (e.Sum + unit.Position, e.Count + 1);
+                // 본대는 적 본대를 노린다 (빠른 정찰대 쫓기는 HuntScouts 몫). 적이 정찰대만 남으면 그때 노린다.
+                var cells = unit.Stats.IsScout ? _enemyScoutCells : _enemyCells;
+                var e = cells.GetValueOrDefault(cell);
+                cells[cell] = (e.Sum + unit.Position, e.Count + 1);
+            }
+            else if (unit.AutoExplore && !hasArmy)
+            {
+                // 본대가 거의 없으면 정찰을 그만두고 정찰대도 싸우러 간다 (끝없이 숨어 다니지 않게)
+                unit.AutoExplore = false;
+                _world.Stop(new[] { unit.Id });
+            }
+            else if (IsIdle(unit) && ScoutExplorer.CanExplore(unit) && hasArmy && explorers < MaxExplorers)
+            {
+                explorers++;
+                unit.AutoExplore = true;   // 정찰대는 싸우러 보내지 않고 맵을 돌게 한다
+                ScoutsSent++;
             }
             else if (IsIdle(unit))
             {
@@ -92,6 +244,8 @@ public sealed class TeamAi
                 list.Add(unit);
             }
         }
+        if (_enemyCells.Count == 0)
+            foreach (var (cell, e) in _enemyScoutCells) _enemyCells[cell] = e;
         if (_enemyCells.Count == 0) return;
 
         foreach (var list in _ordersByTarget.Values) list.Clear();

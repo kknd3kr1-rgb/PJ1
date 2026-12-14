@@ -26,6 +26,9 @@ public partial class Minimap : Control
 
     /// <summary>전장의 안개 (없으면 모두 보임).</summary>
     public PlayerSight? Sight { get; set; }
+
+    /// <summary>정찰 정보 (요충지·적 마지막 목격). 없으면 그리지 않는다.</summary>
+    public IntelState? Intel { get; set; }
     private int _dot = 2;
     private ImageTexture _unitTexture = null!;
     private Image _unitImage = null!;
@@ -158,11 +161,26 @@ public partial class Minimap : Control
         DrawRect(rect, Colors.Black);
         DrawTextureRect(_terrainTexture, rect, false);
         DrawTextureRect(_unitTexture, rect, false);
+        DrawIntel();
 
         var corners = _camera.GroundCorners().Select(c => MapToLocal(new NVec2(c.X, c.Z))).ToList();
         corners.Add(corners[0]);
         DrawPolyline(corners.ToArray(), Colors.White, 1.5f);
         DrawRect(rect, new Color(0.6f, 0.6f, 0.6f), false, 2f);
+    }
+
+    /// <summary>아는 요충지(▲·◆)와 적 마지막 목격(점선 원)을 미니맵에 작게 그린다.</summary>
+    private void DrawIntel()
+    {
+        if (Intel is null) return;
+        foreach (var s in Intel.StaleSightings)
+            IntelMarks.DrawSighting(this, MapToLocal(s.Position), 4f, IntelMarks.SightingColor(_teamColor(s.Team), Intel.Sightings.AgeOf(s)));
+        foreach (var p in Intel.Strategic.Points)
+        {
+            if (!Intel.Knows(p)) continue;
+            int holder = Intel.HolderOf(p);
+            IntelMarks.DrawPoint(this, MapToLocal(p.Position), p.Kind, 3.5f, holder < 0 ? null : _teamColor(holder));
+        }
     }
 
     public override void _GuiInput(InputEvent @event)

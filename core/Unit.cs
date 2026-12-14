@@ -96,6 +96,12 @@ public sealed class Unit
     /// <summary>순찰 중인지.</summary>
     public bool IsPatrolling => PatrolOther is not null;
 
+    /// <summary>
+    /// 자동 탐색 스킬이 켜져 있는지 (정찰대만). 켜져 있으면 <see cref="ScoutExplorer"/> 가 맵 곳곳으로 알아서 보낸다.
+    /// 플레이어가 직접 명령하면 꺼진다 (엔진 쪽 입력 처리에서).
+    /// </summary>
+    public bool AutoExplore { get; set; }
+
     /// <summary>그룹 명령 시 맞춰 갈 속도 (가장 느린 유닛 기준). null 이면 자기 속도.</summary>
     internal float? GroupSpeed { get; set; }
 

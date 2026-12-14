@@ -6,7 +6,7 @@ namespace PJ1.Game;
 
 /// <summary>
 /// 자동 검증용 노드. 실행 인자 "-- --autotest" 가 있을 때만 생성된다.
-/// 실제 입력 이벤트를 흉내 내 ① 화면 드래그 선택 ② 우클릭 이동 ③ F2 전군 선택
+/// 실제 입력 이벤트를 흉내 내 ① 화면 드래그 선택 ② 우클릭 이동 ③ ` 전군 선택 (부대 카드 F1·미지정 카드 확인 포함)
 /// ④ 미니맵 Ctrl+우클릭 공격 이동 ⑤ Q 카메라 회전을 수행하고, 전투가 끝날 때까지 경과·성능을 로그로 남긴 뒤
 /// 결과 문구(승리/패배/무승부)가 실제와 맞는지 확인한다.
 /// </summary>
@@ -33,6 +33,11 @@ public partial class AutoTest : Node
     private bool _hotkeyStopPending;
     private int _subStep;
     private int _groupSize;
+    private int _squadExpect;
+    private int _exploreTripsBefore;
+
+    private static float Vector2Distance(Unit a, Unit b) => System.Numerics.Vector2.Distance(a.Position, b.Position);
+    private int _exploreWaits;
     private NVec2 _minimapPoint;
     private bool _failed;
     private NVec2 _moveTarget;
@@ -102,6 +107,13 @@ public partial class AutoTest : Node
                     Check(!_main.Sight.IsShown(enemy), "안개가 켜지면 시야 밖 적은 화면에 보이지 않아야 함");
                 }
 
+                // 요충지: 맵에 고지·협로·협곡이 있고, 안개가 켜져 있으면 시작 때는 일부만 안다
+                var intel = _main.Intel;
+                Log($"요충지: {string.Join(", ", intel.Strategic.Points.Select(p => p.Label))} | 아는 곳 {intel.KnownCount}/{intel.Strategic.Points.Count}");
+                Check(intel.Strategic.Points.Count > 0, "생성된 맵에 요충지가 하나 이상 있어야 함");
+                if (_main.Sight.FogEnabled)
+                    Check(intel.KnownCount < intel.Strategic.Points.Count, "안개가 켜지면 시작 때 모든 요충지를 알면 안 됨");
+
                 // 지형 생성: 산 단계는 가장자리 1단계부터 이어지고, 절벽은 드물고, 강·협곡이 있다
                 CheckTerrain();
 
@@ -152,7 +164,7 @@ public partial class AutoTest : Node
                 if (movers.Count == 0)
                 {
                     Check(false, "이동 확인 대상(선택된 아군)이 0명");
-                    Send(new InputEventKey { Keycode = Key.F2, Pressed = true });
+                    Send(new InputEventKey { Keycode = Key.Quoteleft, Pressed = true });
                     Next();
                     break;
                 }
@@ -223,15 +235,15 @@ public partial class AutoTest : Node
             case 5 when _time - _stepStart > 0.2f:
             {
                 // 단축키 S → 부대 지정 → 미니맵 좌클릭 확인을 단계별로 (매 단계 사이에 한 프레임 이상 둔다)
-                if (_subStep < 5)
+                if (_subStep < 11)
                 {
                     RunHotkeySubStep();
                     _stepStart = _time;
                     break;
                 }
                 int alive = World.CountAlive(Main.PlayerTeam);
-                Log($"F2 전군 선택: {Selection.SelectedCount}/{alive}명");
-                Check(Selection.SelectedCount == alive, "F2 로 살아 있는 아군 전체가 선택되어야 함");
+                Log($"` 전군 선택: {Selection.SelectedCount}/{alive}명");
+                Check(Selection.SelectedCount == alive, "` 키로 살아 있는 아군 전체가 선택되어야 함");
 
                 // 단축키 A → 가장 가까운 적 시작 지점을 미니맵에서 좌클릭 → 공격 이동
                 var me = _main.StartOf(Main.PlayerTeam);
@@ -325,13 +337,28 @@ public partial class AutoTest : Node
                 Check(Math.Abs(speedRatio - Main.GameSpeed) < 0.02, "게임 시간이 설정한 게임 속도로 흘러야 함");
 
                 foreach (var ai in _main.Ais)
-                    Log($"AI 팀{ai.Team}: 판단 {ai.Thinks}회, 그룹 명령 {ai.OrdersIssued}회, 명령한 유닛 {ai.UnitsOrdered}기");
+                    Log($"AI 팀{ai.Team}: 판단 {ai.Thinks}회, 그룹 명령 {ai.OrdersIssued}회, 명령한 유닛 {ai.UnitsOrdered}기, 정찰 보냄 {ai.ScoutsSent}기, 적 정찰대 사냥꾼 {ai.HuntersSent}기");
+                Log($"정찰 정보: 아는 요충지 {_main.Intel.KnownCount}/{_main.Intel.Strategic.Points.Count}, 적 마지막 목격 {_main.Intel.Sightings.StaleCount}곳 (보이는 중 포함 {_main.Intel.Sightings.Count})");
+                Check(_main.Ais.Where(a => a.Team != Main.PlayerTeam).All(a => a.ScoutsSent > 0), "다른 팀 AI 는 정찰대를 자동 탐색에 보내야 함");
                 Check(_main.Ais.Count == _main.TeamCount, "모든 팀에 기본 AI 가 있어야 함");
                 Check(_main.Ais.All(a => a.Thinks > 0), "기본 AI 가 전투 중 판단해야 함");
                 Check(_main.Ais.Where(a => a.Team != Main.PlayerTeam).All(a => a.OrdersIssued > 0), "다른 팀 AI 는 적에게 공격 이동 명령을 내려야 함");
 
                 int teamsLeft = Enumerable.Range(0, _main.TeamCount).Count(t => World.CountAlive(t) > 0);
                 Check(teamsLeft <= 1, $"게임 시간 {BattleTimeLimit}초 안에 한 팀만 남거나 모두 전멸해야 함");
+                if (teamsLeft > 1)
+                {
+                    // 끝나지 않았으면 가장 적게 남은 팀의 유닛이 무엇을 하는지 남긴다 (원인 확인용)
+                    int weakest = Enumerable.Range(0, _main.TeamCount).Where(t => World.CountAlive(t) > 0).MinBy(t => World.CountAlive(t));
+                    foreach (var u in World.Units.Where(u => u.Team == weakest && !u.IsDead).Take(10))
+                    {
+                        var target = u.AttackTargetId is int tid ? World.Find(tid) : null;
+                        string targetText = target is null ? "-" : $"#{target.Id}(팀{target.Team} {target.Stats.Name} {Vector2Distance(u, target):F1}m, {World.Terrain.InfoAt(target.Position).Name}, 체력 {target.Hp:F0} 예약피해 {target.IncomingDamage:F0}, 대상 {target.AttackTargetId?.ToString() ?? "-"})";
+                        Log($"    #{u.Id} 체력 {u.Hp:F0}/{u.Stats.MaxHp:F0} 예약피해 {u.IncomingDamage:F0}");
+                        var nearestEnemy = World.Units.Where(e => !e.IsDead && e.Team != weakest).MinBy(e => Vector2Distance(u, e));
+                        Log($"  남은 팀{weakest} {u.Stats.Name} #{u.Id}: 위치 {u.Position:F0}, 탐색 {u.AutoExplore}, 이동 {u.MoveTarget?.ToString("F0") ?? "-"}, 공격대상 {targetText}, 움직이는 중 {u.IsMoving}, 지형 {World.Terrain.InfoAt(u.Position).Name}, 가장 가까운 적 {(nearestEnemy is null ? "-" : $"#{nearestEnemy.Id} {Vector2Distance(u, nearestEnemy):F0}m 대상 {nearestEnemy.AttackTargetId?.ToString() ?? "-"} 이동 {nearestEnemy.MoveTarget?.ToString("F0") ?? "-"} 움직임 {nearestEnemy.IsMoving}")}");
+                    }
+                }
 
                 // 결과 문구가 실제 결과와 맞는지 (Main 이 이전 프레임에 갱신해 둠)
                 int player = World.CountAlive(Main.PlayerTeam);
@@ -401,8 +428,8 @@ public partial class AutoTest : Node
     }
 
     /// <summary>
-    /// 5단계 안의 작은 단계: S 정지 확인 → Ctrl+1 부대 지정 → F2 → 1 두 번(부대 선택·화면 이동) →
-    /// 미니맵 좌클릭(화면 이동, 뒤의 맵으로 클릭이 새지 않는지) → F2.
+    /// 5단계 안의 작은 단계: S 정지 확인 → Ctrl+1 부대 지정 → ` → 1 두 번(부대 선택·화면 이동) →
+    /// 미니맵 좌클릭(화면 이동, 뒤의 맵으로 클릭이 새지 않는지) → 부대 카드 F1 프리셋·F1 선택 → 미지정 카드 클릭 → F1 카드 클릭 → ` → X 자동 탐색 켜기·이동 확인 → X 끄기 → `.
     /// </summary>
     private void RunHotkeySubStep()
     {
@@ -422,11 +449,11 @@ public partial class AutoTest : Node
             case 1:
                 Log($"Ctrl+1 부대 지정: 1번 부대 {Selection.GroupCount(1)}명 (선택 {_groupSize}명)");
                 Check(_groupSize > 0 && Selection.GroupCount(1) == _groupSize, "Ctrl+1 로 선택한 유닛이 1번 부대가 되어야 함");
-                Send(new InputEventKey { Keycode = Key.F2, Pressed = true });
+                Send(new InputEventKey { Keycode = Key.Quoteleft, Pressed = true });
                 break;
             case 2:
             {
-                Check(Selection.SelectedCount == World.CountAlive(Main.PlayerTeam), "F2 로 전군이 선택되어야 함");
+                Check(Selection.SelectedCount == World.CountAlive(Main.PlayerTeam), "` 키로 전군이 선택되어야 함");
                 // 부대에서 먼 곳으로 화면을 옮겨 둔 뒤 1 을 두 번 → 부대 선택 + 부대로 화면 이동
                 Camera.CenterOn(Vector3.Zero);
                 Send(new InputEventKey { Keycode = Key.Key1, Pressed = true });
@@ -459,7 +486,70 @@ public partial class AutoTest : Node
                 Log($"미니맵 좌클릭: 화면 중심과 클릭 지점 거리 {camDist:F1}m (허용 {cell * 1.5f:F1}m), 선택 {Selection.SelectedCount}명");
                 Check(camDist <= cell * 1.5f, "미니맵을 좌클릭하면 그 위치로 화면이 이동해야 함");
                 Check(Selection.SelectedCount == _groupSize, "미니맵 좌클릭이 뒤의 맵으로 새어 선택이 바뀌면 안 됨");
-                Send(new InputEventKey { Keycode = Key.F2, Pressed = true });
+
+                // 부대 카드: F1 카드에 첫 프리셋(검병100+궁병100) 불러오기 → F1 로 선택
+                var preset = _main.Presets.Presets[0];
+                _squadExpect = preset.Slots.Sum(slot => Math.Min(slot.Count,
+                    World.Units.Count(u => u.Team == Main.PlayerTeam && !u.IsDead && u.Stats.Key == slot.UnitKey)));
+                _main.SquadCards.ApplyPreset(0, preset);
+                Send(new InputEventKey { Keycode = Key.F1, Pressed = true });
+                break;
+            }
+            case 5:
+            {
+                var squad = _main.Squads.Squads[0];
+                Log($"부대 카드 F1 프리셋 '{squad.Preset?.Name}': {squad.Count}/{SquadRoster.MaxSquadSize}기 (기대 {_squadExpect}), F1 선택 {Selection.SelectedCount}명, 미지정 {_main.Squads.UnassignedCount}명");
+                Check(_squadExpect > 0 && squad.Count == _squadExpect, "프리셋을 불러오면 맞는 병종이 프리셋 수만큼 부대에 편입되어야 함");
+                Check(squad.Count <= SquadRoster.MaxSquadSize, "부대는 200기를 넘으면 안 됨");
+                Check(Selection.SelectedCount == squad.Count && squad.UnitIds.All(Selection.Selected.Contains), "F1 을 누르면 F1 부대 유닛만 선택되어야 함");
+                Check(_main.SquadCards.CardShowsPlus(2) && !_main.SquadCards.CardShowsPlus(1), "병력 없는 카드(F2)에만 + 가 보여야 함");
+                Check(squad.Count + _main.Squads.UnassignedCount == World.CountAlive(Main.PlayerTeam), "부대원 + 미지정 = 살아 있는 아군");
+                var screen = _main.SquadCards.CardCenter(0);
+                SendMouse(MouseButton.Left, true, screen);
+                SendMouse(MouseButton.Left, false, screen);
+                break;
+            }
+            case 6:
+            {
+                Log($"미지정 카드 클릭: 선택 {Selection.SelectedCount}명 (미지정 {_main.Squads.UnassignedCount}명)");
+                Check(Selection.SelectedCount == _main.Squads.UnassignedCount, "미지정 카드를 누르면 미지정 유닛만 선택되어야 함");
+                var screen = _main.SquadCards.CardCenter(1);
+                SendMouse(MouseButton.Left, true, screen);
+                SendMouse(MouseButton.Left, false, screen);
+                break;
+            }
+            case 7:
+            {
+                var squad = _main.Squads.Squads[0];
+                Log($"F1 카드 클릭: 선택 {Selection.SelectedCount}명 (부대 {squad.Count}명)");
+                Check(Selection.SelectedCount == squad.Count && squad.UnitIds.All(Selection.Selected.Contains), "F1 카드를 누르면 그 부대 유닛만 선택되어야 함");
+                Send(new InputEventKey { Keycode = Key.Quoteleft, Pressed = true });
+                break;
+            }
+            case 8:
+                // 전군이 선택된 상태에서 X → 정찰대만 자동 탐색이 켜진다
+                _exploreTripsBefore = _main.Explorers[Main.PlayerTeam].Trips;
+                Send(new InputEventKey { Keycode = Key.X, Pressed = true });
+                break;
+            case 9:
+            {
+                var mine = World.Units.Where(u => u.Team == Main.PlayerTeam && !u.IsDead).ToList();
+                int scouts = mine.Count(ScoutExplorer.CanExplore);
+                int exploring = mine.Count(u => u.AutoExplore);
+                int trips = _main.Explorers[Main.PlayerTeam].Trips - _exploreTripsBefore;
+                if (trips == 0 && _exploreWaits++ < 10) { _subStep--; break; }   // 판단 주기(0.5초)를 기다린다
+                Log($"X 자동 탐색: 정찰대 {scouts}기 중 {exploring}기 켜짐, 탐색 이동 {trips}회");
+                Check(scouts > 0 && exploring == scouts, "X 를 누르면 선택한 정찰대가 모두 자동 탐색을 켜야 함 (다른 병종은 제외)");
+                Check(trips > 0, "자동 탐색 정찰대가 스스로 탐색 이동을 시작해야 함");
+                Send(new InputEventKey { Keycode = Key.X, Pressed = true });
+                break;
+            }
+            case 10:
+            {
+                int exploring = World.Units.Count(u => u.Team == Main.PlayerTeam && !u.IsDead && u.AutoExplore);
+                Log($"X 다시: 자동 탐색 {exploring}기");
+                Check(exploring == 0, "X 를 다시 누르면 자동 탐색이 꺼져야 함");
+                Send(new InputEventKey { Keycode = Key.Quoteleft, Pressed = true });
                 break;
             }
         }

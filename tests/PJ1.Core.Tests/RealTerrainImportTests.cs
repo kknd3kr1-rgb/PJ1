@@ -186,6 +186,48 @@ public class RealTerrainImportTests
     }
 
     [Fact]
+    public void 평지_강제_영역은_산_위에서도_평지가_되고_둘레는_한_단계씩_오른다()
+    {
+        // 원뿔 산 봉우리 한가운데에 시작 지점 (맵 64칸 × 2m, 중심 0,0 반경 10m)
+        var map = RealTerrainImport.FromHeights(Cone(101, 400f), 101, 101, new RealTerrainOptions
+        {
+            Width = 64, Height = 64, ValleyFraction = 0f, CliffSlope = 0f,
+            FlatZones = new[] { (System.Numerics.Vector2.Zero, 10f) },
+        });
+
+        Assert.Equal(TerrainType.Field, map[32, 32]);
+        Assert.Equal(TerrainType.Field, map[36, 32]);   // 중심에서 약 9m
+        for (int y = 0; y < 64; y++)
+            for (int x = 0; x < 64; x++)
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                        if (map.InBounds(x + dx, y + dy))
+                            Assert.True(Math.Abs(LevelOf(map, x, y) - LevelOf(map, x + dx, y + dy)) <= 1);
+    }
+
+    [Fact]
+    public void 시작_지점이_절벽에_갇히면_절벽을_되돌린다()
+    {
+        // 평지 가운데 높은 고원(가장자리가 아주 가파름) 위에 시작 지점
+        int n = 101;
+        var heights = new float[n * n];
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+                heights[y * n + x] = Math.Abs(x - 50) <= 8 && Math.Abs(y - 50) <= 8 ? 4000f : 100f + (x + y) * 0.1f;
+
+        var map = RealTerrainImport.FromHeights(heights, n, n, new RealTerrainOptions
+        {
+            Width = 101, Height = 101, ValleyFraction = 0f, FieldFraction = 0.9f, CellSize = 2f,
+            FlatZones = new[] { (System.Numerics.Vector2.Zero, 4f) },
+        });
+
+        Assert.Equal(TerrainType.Field, map[50, 50]);
+        var labels = MapGenerator.LabelRegions(map, out int regions, out _);
+        Assert.Equal(1, regions);
+        Assert.True(labels[50, 50] >= 0);
+    }
+
+    [Fact]
     public void 잘라_쓸_영역만_맵이_된다()
     {
         // 왼쪽 절반은 평평, 오른쪽 절반에 원뿔 산 → 왼쪽만 잘라 쓰면 산이 없어야 한다
