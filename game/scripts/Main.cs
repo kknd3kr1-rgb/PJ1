@@ -59,6 +59,12 @@ public partial class Main : Node3D
     public IReadOnlyDictionary<int, UnitView> Views => _views;
     public int Seed { get; private set; }
     public int TeamCount { get; private set; }
+
+    /// <summary>플레이어가 아닌 팀의 기본 AI (autotest 는 전투 시작 때 플레이어 팀 AI 도 붙인다).</summary>
+    public List<TeamAi> Ais { get; } = new();
+
+    /// <summary>AI 판단을 진행할지. autotest 는 앞쪽 조작 확인이 끝날 때까지 꺼 둔다.</summary>
+    public bool AiEnabled { get; set; } = !AutoTest.Requested;
     public int UnitsPerTeam { get; private set; }
     public string ResultText => _result.Text;
 
@@ -124,6 +130,8 @@ public partial class Main : Node3D
         AddChild(_renderer);
         _renderer.Init(Camera);
         for (int t = 0; t < TeamCount; t++) SpawnArmy(t);
+        for (int t = 0; t < TeamCount; t++)
+            if (t != PlayerTeam) Ais.Add(new TeamAi(World, t));
 
         var projectiles = new ProjectileView { Name = "Projectiles" };
         AddChild(projectiles);
@@ -276,6 +284,8 @@ public partial class Main : Node3D
         _tickWatch.Restart();
         while (_tickAccumulator >= TickStep)
         {
+            if (AiEnabled)
+                foreach (var ai in Ais) ai.Update(TickStep * GameSpeed);
             World.Tick(TickStep * GameSpeed);
             _tickAccumulator -= TickStep;
             GameTime += TickStep * GameSpeed;

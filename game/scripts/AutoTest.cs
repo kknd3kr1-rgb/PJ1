@@ -21,7 +21,6 @@ public partial class AutoTest : Node
     private const float ReportInterval = 5f;
 
     /// <summary>전투 중 대기 유닛에게 공격 이동을 다시 내리는 간격 (게임 시간, 초). 플레이어·AI 흉내.</summary>
-    private const float ReorderInterval = 15f;
 
     private Main _main = null!;
     private float _time;
@@ -44,7 +43,6 @@ public partial class AutoTest : Node
     private double _battleMaxTickMs;
     private float _yawBefore;
     private double _battleGameStart;
-    private float _nextReorder;
     private float _battleRealStart;
     private double _battleDroppedStart;
     private bool _followCamera = true;
@@ -246,12 +244,12 @@ public partial class AutoTest : Node
                 SendMouse(MouseButton.Left, false, screen);
                 Log($"단축키 A + 미니맵 좌클릭 공격 이동 명령: ({target.X:F0}, {target.Y:F0}) → 화면 ({screen.X:F0}, {screen.Y:F0})");
 
-                // 다른 팀은 AI 가 없으므로 맵 중심으로 공격 이동시켜 난전을 만든다
-                foreach (int t in Enumerable.Range(0, _main.TeamCount).Where(t => t != Main.PlayerTeam))
-                    World.IssueAttackMove(World.Units.Where(u => u.Team == t).Select(u => u.Id).ToList(), NVec2.Zero);
+                // 기본 AI 를 켠다: 다른 팀은 물론, 플레이어 팀도 도착 후 대기하는 유닛을 AI 가 다시 적에게 보낸다
+                _main.Ais.Add(new TeamAi(World, Main.PlayerTeam));
+                _main.AiEnabled = true;
+                Log($"기본 AI 켬: 팀 {string.Join(", ", _main.Ais.Select(a => a.Team))}, {TeamAi.DefaultInterval}초마다 판단");
 
                 _nextReport = ReportInterval;
-                _nextReorder = ReorderInterval;
                 _battleGameStart = _main.GameTime;
                 _battleRealStart = _time;
                 _battleDroppedStart = _main.DroppedRealTime;
@@ -295,11 +293,6 @@ public partial class AutoTest : Node
                     break;
                 }
 
-                if (elapsed >= _nextReorder)
-                {
-                    _nextReorder += ReorderInterval;
-                    ReorderIdleUnits();
-                }
 
                 if (elapsed >= _nextReport)
                 {
@@ -330,6 +323,12 @@ public partial class AutoTest : Node
                 double speedRatio = game / Math.Max(1e-3, real - dropped);
                 Log($"게임 속도: 게임/실제 시간 = {rawRatio:F2}, 느린 프레임에서 버린 {dropped:F1}초({dropped / Math.Max(1e-3, real) * 100:F0}%)를 빼면 {speedRatio:F3} (설정 ×{Main.GameSpeed})");
                 Check(Math.Abs(speedRatio - Main.GameSpeed) < 0.02, "게임 시간이 설정한 게임 속도로 흘러야 함");
+
+                foreach (var ai in _main.Ais)
+                    Log($"AI 팀{ai.Team}: 판단 {ai.Thinks}회, 그룹 명령 {ai.OrdersIssued}회, 명령한 유닛 {ai.UnitsOrdered}기");
+                Check(_main.Ais.Count == _main.TeamCount, "모든 팀에 기본 AI 가 있어야 함");
+                Check(_main.Ais.All(a => a.Thinks > 0), "기본 AI 가 전투 중 판단해야 함");
+                Check(_main.Ais.Where(a => a.Team != Main.PlayerTeam).All(a => a.OrdersIssued > 0), "다른 팀 AI 는 적에게 공격 이동 명령을 내려야 함");
 
                 int teamsLeft = Enumerable.Range(0, _main.TeamCount).Count(t => World.CountAlive(t) > 0);
                 Check(teamsLeft <= 1, $"게임 시간 {BattleTimeLimit}초 안에 한 팀만 남거나 모두 전멸해야 함");
@@ -472,25 +471,6 @@ public partial class AutoTest : Node
     private string Idle()
         => string.Join(", ", Enumerable.Range(0, _main.TeamCount)
             .Select(t => $"팀{t} {World.Units.Count(u => u.Team == t && IsIdle(u))}/{World.CountAlive(t)}"));
-
-    /// <summary>
-    /// 팀마다 대기 유닛을 모아, 그 무리 중심에서 가장 가까운 적 유닛 위치로 공격 이동시킨다.
-    /// 명령을 다시 내리는 플레이어·AI 가 없으면 목적지에 도착한 뒤 시야 밖 적을 찾아가지 않기 때문.
-    /// </summary>
-    private void ReorderIdleUnits()
-    {
-        for (int t = 0; t < _main.TeamCount; t++)
-        {
-            int team = t;
-            var idle = World.Units.Where(u => u.Team == team && IsIdle(u)).ToList();
-            if (idle.Count == 0) continue;
-            var center = idle.Aggregate(NVec2.Zero, (s, u) => s + u.Position) / idle.Count;
-            var enemy = World.Units.Where(u => u.Team != team).MinBy(u => NVec2.DistanceSquared(u.Position, center));
-            if (enemy is null) continue;
-            World.IssueAttackMove(idle.Select(u => u.Id).ToList(), enemy.Position);
-            Log($"재명령: 팀{team} 대기 {idle.Count}기 → 가장 가까운 적 ({enemy.Position.X:F0}, {enemy.Position.Y:F0})");
-        }
-    }
 
     private void Next()
     {
