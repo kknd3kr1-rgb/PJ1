@@ -91,7 +91,7 @@ public sealed class Unit
     internal Vector2? AttackMoveTarget { get; set; }
 
     /// <summary>순찰 중이면 반대쪽 끝 (슬롯, 흐름장). 한쪽 끝에 도착하면 서로 바꿔 공격 이동을 이어 간다.</summary>
-    internal (Vector2 Slot, FlowField Flow)? PatrolOther { get; set; }
+    internal (Vector2 Slot, FlowRequest Flow)? PatrolOther { get; set; }
 
     /// <summary>순찰 중인지.</summary>
     public bool IsPatrolling => PatrolOther is not null;
@@ -101,6 +101,9 @@ public sealed class Unit
 
     /// <summary>이동·공격 이동 명령에 쓰는 공유 흐름장.</summary>
     internal FlowField? Flow { get; set; }
+
+    /// <summary>지금 명령의 흐름장 요청. 다른 스레드에서 만드는 동안 <see cref="Flow"/> 는 null 이고, 정해진 틱에 채워진다.</summary>
+    internal FlowRequest? FlowOrder { get; set; }
 
     /// <summary>명령 목표(슬롯)까지 직선으로 가도 되는지 (주기적으로 다시 확인).</summary>
     internal bool OrderDirect { get; set; }

@@ -71,6 +71,14 @@ public sealed class GameWorld
     private int _tickNumber;
     private readonly Dictionary<(int X, int Y, bool Mounted), (FlowField Field, int BuiltTick)> _chaseFields = new();
 
+    /// <summary>
+    /// 이동 명령의 흐름장은 큰 맵에서 한 개 40ms 이상 걸려 화면이 멈추므로 다른 스레드에서 만든다.
+    /// 결과는 스레드 속도와 상관없이 항상 명령 후 이 틱 수가 지난 틱에 붙인다 (재현성 유지, 덜 끝났으면 그때 기다림).
+    /// 그동안 유닛은 슬롯을 향해 직선으로 간다.
+    /// </summary>
+    public const int FlowApplyDelayTicks = 4;
+    private readonly List<FlowRequest> _flowRequests = new();
+
     // 밀어내기용 촘촘한 격자 (칸별 연결 목록: 머리 → 다음)
     private readonly int _sepCols, _sepRows;
     private readonly int[] _sepHead;
@@ -160,11 +168,11 @@ public sealed class GameWorld
         OrderGroupMove(units.Select(u => u.Id), target, attackMove: true);
 
         // 돌아올 길: 출발 무리의 중심으로 가는 흐름장을 병종(보병·기병)별로 하나씩
-        var backFields = new Dictionary<bool, FlowField>();
+        var backFields = new Dictionary<bool, FlowRequest>();
         foreach (var unit in units)
         {
             if (!backFields.TryGetValue(unit.Stats.Mounted, out var back))
-                backFields[unit.Stats.Mounted] = back = FlowField.Build(Terrain, home, unit.Stats.Mounted);
+                backFields[unit.Stats.Mounted] = back = RequestFlow(home, unit.Stats.Mounted);
             unit.PatrolOther = (Terrain.NearestPassable(starts[unit.Id], unit.Stats.Mounted), back);
         }
     }
@@ -202,18 +210,13 @@ public sealed class GameWorld
 
         target = Terrain.NearestPassable(target);
 
-        // 흐름장은 보병용·기병용 각각 한 번만 만든다
-        var fields = new Dictionary<bool, FlowField>();
-        FlowField FieldFor(bool mounted)
+        // 흐름장은 보병용·기병용 각각 한 번만
+        var fields = new Dictionary<bool, FlowRequest>();
+        FlowRequest FieldFor(bool mounted)
         {
-            if (!fields.TryGetValue(mounted, out var field))
-            {
-                long t0 = TickProfile.Now();
-                fields[mounted] = field = FlowField.Build(Terrain, target, mounted);
-                Profile.FlowBuilds++;
-                Profile.FlowMs += TickProfile.Ms(t0, TickProfile.Now());
-            }
-            return field;
+            if (!fields.TryGetValue(mounted, out var request))
+                fields[mounted] = request = RequestFlow(target, mounted);
+            return request;
         }
 
         if (units.Count == 1)
@@ -243,12 +246,24 @@ public sealed class GameWorld
         }
     }
 
-    private static void StartMove(Unit unit, Vector2 slot, FlowField flow, float? groupSpeed, bool attackMove)
+    /// <summary>흐름장을 다른 스레드에서 만들기 시작한다 (<see cref="FlowApplyDelayTicks"/> 틱 뒤에 붙음).</summary>
+    private FlowRequest RequestFlow(Vector2 goal, bool mounted)
+    {
+        Terrain.CostGrid(mounted);   // 지연 계산되는 비용표를 이 스레드에서 미리 만든다 (동시 생성 방지)
+        var request = new FlowRequest(Task.Run(() => FlowField.Build(Terrain, goal, mounted)), _tickNumber + FlowApplyDelayTicks);
+        _flowRequests.Add(request);
+        Profile.FlowBuilds++;
+        return request;
+    }
+
+    private static void StartMove(Unit unit, Vector2 slot, FlowRequest flow, float? groupSpeed, bool attackMove)
     {
         ClearOrders(unit);
         unit.AttackTargetId = null;
         unit.HasEngaged = false;
-        unit.Flow = flow;
+        unit.FlowOrder = flow;
+        if (flow.Applied) unit.Flow = flow.Task.Result;
+        else flow.Units.Add(unit);
         unit.MoveTarget = slot;
         unit.GroupSpeed = groupSpeed;
         // 첫 직선 확인 시점을 팀 안 순번으로 흩는다 (수천 기가 한 틱에 몰리지 않게). 그 전까지는 흐름장을 따른다.
@@ -260,6 +275,29 @@ public sealed class GameWorld
         else unit.ManualMove = true;
     }
 
+    /// <summary>정해진 틱이 된 흐름장을 기다리던 유닛에게 붙인다 (그사이 다른 명령을 받은 유닛은 건너뜀).</summary>
+    private void ApplyFlowRequests()
+    {
+        for (int i = _flowRequests.Count - 1; i >= 0; i--)
+        {
+            var request = _flowRequests[i];
+            if (request.ApplyTick > _tickNumber) continue;
+            _flowRequests.RemoveAt(i);
+            request.Applied = true;
+            long t0 = TickProfile.Now();
+            var field = request.Task.Result;
+            Profile.FlowMs += TickProfile.Ms(t0, TickProfile.Now());   // 기다린 시간만 (다른 스레드 계산 시간은 빠짐)
+            foreach (var unit in request.Units)
+            {
+                // 순찰 중 반대쪽 끝으로 바꾼 유닛 등, 그사이 다른 명령을 받았으면 건너뜀
+                if (!ReferenceEquals(unit.FlowOrder, request)) continue;
+                unit.Flow = field;
+                // 직선으로 가던 유닛은 그대로 두고, 직선 확인을 팀 안 순번으로 흩어 다시 한다 (한 틱에 몰리지 않게)
+                unit.OrderCheckTimer = (unit.TeamIndex % 30) / 60f;
+            }
+        }
+    }
+
     private static void ClearOrders(Unit unit)
     {
         unit.ManualMove = false;
@@ -267,6 +305,7 @@ public sealed class GameWorld
         unit.AttackMoveTarget = null;
         unit.PatrolOther = null;
         unit.Flow = null;
+        unit.FlowOrder = null;
         unit.GroupSpeed = null;
         unit.TargetIsManual = false;
         unit.Path.Clear();
@@ -294,6 +333,7 @@ public sealed class GameWorld
         _grid.Rebuild(_units, u => u.TickStartPosition);
         _chaseBuildBudget = ChaseFieldBuildsPerTick;
         _tickNumber++;
+        ApplyFlowRequests();
         long t1 = TickProfile.Now();
 
         foreach (var unit in _units)
@@ -370,7 +410,7 @@ public sealed class GameWorld
                 if (unit.PatrolOther is { } other)
                 {
                     // 순찰: 한쪽 끝에 닿으면 반대쪽 끝으로 공격 이동을 이어 간다
-                    var here = (unit.AttackMoveTarget.Value, unit.Flow!);
+                    var here = (unit.AttackMoveTarget.Value, unit.FlowOrder!);
                     float? speed = unit.GroupSpeed;
                     StartMove(unit, other.Slot, other.Flow, speed, attackMove: true);
                     unit.PatrolOther = here;

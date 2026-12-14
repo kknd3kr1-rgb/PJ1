@@ -54,24 +54,33 @@ public sealed class FlowField
         open.Enqueue(gy * w + gx, 0);
         float cs = map.CellSize;
 
+        // 이웃 8칸: 칸 번호 차이와 1m 기준 이동 거리 (반복문 안에서 튜플을 풀지 않게 미리 계산)
+        Span<int> nOff = stackalloc int[8];
+        Span<float> nStep = stackalloc float[8];
+        for (int k = 0; k < 8; k++)
+        {
+            nOff[k] = Neighbors[k].Dy * w + Neighbors[k].Dx;
+            nStep[k] = Neighbors[k].Cost * cs;
+        }
+
         while (open.TryDequeue(out int index, out float c))
         {
             if (c > cost[index]) continue;
-            int x = index % w, y = index / w;
+            int y = index / w, x = index - y * w;
             // 이웃에서 이 칸으로 들어오는 비용 = 이 칸의 지형 비용
             float enterCost = cellCost[index];
+            bool interior = x > 0 && y > 0 && x < w - 1 && y < h - 1;
 
-            foreach (var (dx, dy, step) in Neighbors)
+            for (int k = 0; k < 8; k++)
             {
-                int nx = x + dx, ny = y + dy;
-                if ((uint)nx >= (uint)w || (uint)ny >= (uint)h) continue;
-                int ni = ny * w + nx;
+                int dx = Neighbors[k].Dx, dy = Neighbors[k].Dy;
+                if (!interior && ((uint)(x + dx) >= (uint)w || (uint)(y + dy) >= (uint)h)) continue;
+                int ni = index + nOff[k];
                 if (float.IsPositiveInfinity(cellCost[ni])) continue;
                 // 대각선은 양옆 두 칸이 모두 통행 가능할 때만 (모서리 끼임 방지)
-                if (dx != 0 && dy != 0
-                    && (float.IsPositiveInfinity(cellCost[y * w + nx]) || float.IsPositiveInfinity(cellCost[ny * w + x]))) continue;
+                if (k >= 4 && (float.IsPositiveInfinity(cellCost[index + dx]) || float.IsPositiveInfinity(cellCost[index + dy * w]))) continue;
 
-                float next = c + step * cs * enterCost;
+                float next = c + nStep[k] * enterCost;
                 if (next >= cost[ni]) continue;
                 if (next > maxCost)
                 {
