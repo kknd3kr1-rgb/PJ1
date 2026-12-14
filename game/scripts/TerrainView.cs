@@ -115,6 +115,8 @@ public partial class TerrainView : MeshInstance3D
         _material.SetShaderParameter("rock_dark", RockDarkColor.SrgbToLinear());
         Lap();
         _material.SetShaderParameter("road_tex", BuildRoadTexture());
+        _material.SetShaderParameter("grass_tex", LoadTexture("res://textures/terrain_grass.png"));
+        _material.SetShaderParameter("detail_tex", LoadTexture("res://textures/terrain_detail.png"));
         double tRoad = Lap();
         _material.SetShaderParameter("dirt_road_col", ColorOf(TerrainType.DirtRoad).SrgbToLinear());
         _material.SetShaderParameter("paved_col", ColorOf(TerrainType.PavedRoad).SrgbToLinear());
@@ -142,6 +144,8 @@ uniform vec3 rock_dark;
 uniform sampler2D road_tex : filter_linear, repeat_disable;   // R = 길, G = 포장길
 uniform vec3 dirt_road_col;
 uniform vec3 paved_col;
+uniform sampler2D grass_tex : filter_linear_mipmap, repeat_enable;    // 풀 무늬 (RGB, 0.5 = 변화 없음)
+uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;   // R = 흙 무늬, G = 포장돌 무늬 (0.5 = 변화 없음)
 uniform bool plain = false;   // 성능 비교용 (--plain-terrain): 잡음·텍스처 없이 정점 색만
 varying vec3 world_pos;
 varying vec3 world_nrm;
@@ -167,25 +171,28 @@ void fragment() {
     } else {
         float m = fbm(q * 0.3);                    // 풀빛 얼룩
         float d = fbm(q * 0.09 + vec2(7.0, 3.0));  // 흙 자국
-        float s = vnoise(q * 2.4);                 // 잔결
+        vec3 grass = texture(grass_tex, q / 8.0).rgb * 2.0;      // 8m 마다 반복
+        float dirt_t = texture(detail_tex, q / 12.0).r * 2.0;    // 12m 마다 반복
         // 칸 색: 잡음으로 흔든 좌표에서 읽어 경계를 불규칙하게 번지게 한다
         vec2 warp = (vec2(fbm(q * 0.22), fbm(q * 0.22 + 17.0)) - 0.5) * cell_uv * 1.3;
         vec4 cell = texture(cell_tex, (q + map_half) / (map_half * 2.0) + warp);
         float detail = cell.a * COLOR.a;
         c = mix(COLOR.rgb, cell.rgb, COLOR.a);
         c = mix(c, c * vec3(1.15, 1.08, 0.72), smoothstep(0.45, 0.75, m) * detail);   // 마른 풀 기운
-        c = mix(c, dirt_col, smoothstep(0.66, 0.82, d) * detail * 0.5);
+        c *= mix(vec3(1.0), grass, 0.8 * detail);      // 풀밭 붓질 무늬 (풀 많은 칸일수록 세게)
+        c = mix(c, dirt_col * mix(1.0, dirt_t, 0.6), smoothstep(0.66, 0.82, d) * detail * 0.5);
         // 비탈은 바위, 아주 가파르면 어두운 바위
         float rock = clamp((0.78 - n.y) * 3.0, 0.0, 0.9);
-        c = mix(c, mix(rock_col, rock_dark, step(n.y, 0.5)), rock);
-        c *= 0.86 + 0.24 * m + 0.08 * (s - 0.5);
+        c = mix(c, mix(rock_col, rock_dark, step(n.y, 0.5)) * mix(1.0, dirt_t, 0.5), rock);   // 바위는 흙 갈라짐 무늬를 빌려 쓴다
+        c *= 0.86 + 0.24 * m;
         // 길: 칸 단위 계단 대신 부드럽게 보간한 길 표시를 잡음 섞인 문턱으로 잘라 가장자리를 둥글게
         vec2 ruv = (q + map_half) / (map_half * 2.0) + warp * 0.35;
         vec2 road = texture(road_tex, ruv).rg;
         float edge = road.r + (vnoise(q * 1.7) - 0.5) * 0.16;
         float on_road = smoothstep(0.36, 0.46, edge);
         vec3 rc = mix(dirt_road_col, paved_col, road.g);
-        rc *= 0.9 + 0.12 * m + 0.1 * (s - 0.5);
+        float pave_t = texture(detail_tex, q / 4.0).g * 2.0;      // 포장돌은 4m 마다
+        rc *= (0.9 + 0.12 * m) * mix(1.0, mix(dirt_t, pave_t, road.g), 0.7);
         c = mix(c, rc, on_road);
         c *= 1.0 - 0.12 * (smoothstep(0.24, 0.36, edge) - on_road);   // 길 가장자리 얕은 그늘
     }
@@ -271,6 +278,24 @@ void fragment() {
                 Put(x, y, n == 0 ? ColorOf(TerrainType.Field) : new Color(r / n, g / n, b / n, a / n));
             }
         return ImageTexture.CreateFromImage(Image.CreateFromData(_map.Width, _map.Height, false, Image.Format.Rgba8, bytes));
+    }
+
+    /// <summary>무늬 그림. 가져온 텍스처(VRAM 압축 + 밉맵, .import 설정)를 쓰고, 아직 가져오기 전이면 PNG 를 직접 읽는다.
+    /// 시작할 때 한 번만 읽는다. 출처는 docs/asset-credits.md.</summary>
+    private static Texture2D LoadTexture(string path)
+    {
+        if (ResourceLoader.Exists(path) && GD.Load<Texture2D>(path) is { } imported) return imported;
+        var img = new Image();
+        var bytes = Godot.FileAccess.GetFileAsBytes(path);
+        if (bytes.Length == 0 || img.LoadPngFromBuffer(bytes) != Error.Ok)
+        {
+            GD.PushError($"[지형] 무늬 그림을 읽지 못함: {path}");
+            img = Image.CreateEmpty(4, 4, false, Image.Format.Rgb8);
+            img.Fill(new Color(0.5f, 0.5f, 0.5f));
+        }
+        else GD.Print($"[지형] 가져오기 전 그림을 직접 읽음 (에디터나 --import 로 한 번 가져오면 압축본을 씀): {path}");
+        img.GenerateMipmaps();
+        return ImageTexture.CreateFromImage(img);
     }
 
     private static bool IsRoad(TerrainType t) => t is TerrainType.DirtRoad or TerrainType.PavedRoad;

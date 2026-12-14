@@ -46,3 +46,5 @@ Steamworks 공식 문서 기준 요약(2026-12 조사). 규격은 바뀔 수 있
 - https://partner.steamgames.com/doc/store/review_process
 - https://partner.steamgames.com/doc/store/releasing
 - https://partner.steamgames.com/doc/store/coming_soon
+
+- [ ] 외부 그림 라이선스 확인: [asset-credits.md](asset-credits.md) 목록 (CC0)
