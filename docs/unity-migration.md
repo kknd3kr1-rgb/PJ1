@@ -1,0 +1,45 @@
+# 유니티 이전 계획 (사용자 결정 2026-12-14)
+
+## 결정
+- 엔진을 Godot 4 (.NET) 에서 **Unity 6 LTS + DOTS** 로 옮긴다. 이유: 앞으로 팀당 2,000기 이상, 전체 수만 기로 커지고 시스템이 복잡해질 예정이다. 그래서 ECS·Job·Burst 와 대규모 GPU 인스턴싱 자료가 많은 유니티 DOTS 가 유리하다.
+- 작업 PC: 지금 PC. 성능 측정은 원격 데스크톱 영향을 받으므로 최종 성능 판단은 사용자 PC 에서 한다.
+- Godot 버전(`game/`)은 바로 삭제한다. 필요하면 git 기록(커밋 2c6094d 까지)에서 되살린다.
+- 게임 규칙은 DOTS(ECS) 로 **다시 설계**한다. 지금 `core/`(순수 C#)와 `tests/PJ1.Core.Tests`(248개)는 규칙·수치·동작의 **기준(명세)** 으로 남긴다. 해당 규칙이 유니티로 옮겨지고 같은 내용의 테스트가 통과하면 지운다.
+
+## 폴더 구조 (목표)
+- `unity/` = 유니티 프로젝트
+  - `Assets/PJ1/Simulation/`: ECS 컴포넌트(IComponentData)·시스템(ISystem, Burst)·순수 계산 함수. 규칙 계산은 `Unity.Mathematics` 만 쓰는 정적 함수로 분리해 테스트하기 쉽게 한다.
+  - `Assets/PJ1/Presentation/`: 렌더링(Entities Graphics / 인스턴싱), 지형·숲, 카메라, 입력, UI·미니맵.
+  - `Assets/PJ1/Tests/EditMode`, `Tests/PlayMode`: Unity Test Framework (NUnit).
+- `core/`, `tests/`: 옮기는 동안 명세로만 둔다 (새 기능은 여기에 넣지 않는다).
+- `docs/`: 설계 문서는 그대로 쓴다 (game-design.md, steam-requirements.md, asset-credits.md).
+
+## 현재 환경 (2026-12-14 설치)
+- Unity 에디터 6000.3.30f1 (Unity 6.3 LTS): `C:\Program Files\Unity\Hub\Editor\6000.3.30f1\Editor\Unity.exe`. Personal 라이선스, 에디터 약관은 사용자 동의로 처리했다.
+- Unity CLI 1.3.0: `C:\Users\user\UnityCLI\bin\unity.exe` (사용 분석 끔). Unity Hub 4.0.3.
+- 프로젝트: `unity/` (URP 3D 템플릿, Unity Cloud 연결 없음).
+- 패키지: Entities 1.5.0, Entities Graphics 1.5.0, Burst 1.8.31, Collections 2.7.1, Mathematics 1.3.3, Test Framework 1.6.0, Input System 1.20.1, URP 17.3.0, Cinemachine 3.1.8. Visual Scripting·Collab·Multiplayer Center 는 뺐다.
+
+## 명령
+- 테스트 (EditMode): `unity\` 에서 `C:\Users\user\UnityCLI\bin\unity.exe test . --mode EditMode -o <결과.xml>` → NUnit XML 의 `total/passed/failed` 를 본다.
+- 에디터 메서드 실행: `unity run` 은 `-quit` 을 붙여 비동기 작업(패키지 추가 등)이 끝나기 전에 닫힌다. 그런 작업은 `Unity.exe -batchmode -nographics -projectPath <unity 폴더> -executeMethod <메서드> -logFile <로그>` 로 직접 실행하고, 메서드가 끝날 때 `EditorApplication.Exit` 을 부른다.
+- 패키지 추가·제거: `Assets/PJ1/Editor/PackageSetup.cs` 의 목록을 고치고 위 방식으로 `PJ1.EditorTools.PackageSetup.Run` 실행.
+- 주의: 패키지 설치 중 `EPERM ... rename` 이 나면 파일 잠금(백신 등)에 의한 일시 오류다. 그대로 다시 실행하면 된다.
+
+## 단계
+1. **설치** (완료): Unity Hub, Unity CLI, Unity 6.3 LTS 에디터, 계정·Personal 라이선스, 약관.
+2. **골격** (완료): URP 프로젝트, DOTS 패키지, `Simulation`(Position·MoveOrder·MoveRules·MoveSystem, 고정 틱 1/60초), EditMode 테스트 2개(1만 기 이동 포함) 명령줄 통과. game/ 삭제.
+3. **시험 제작 (성능 확인)**: 평평한 지형 + 선 유닛 수만 기 + 공간 격자 + 이동·근접 전투만 구현한다. 몇 만 기에서 프레임이 유지되는지 측정한다.
+4. **규칙 옮기기** (core 명세 순서대로, 각 단계마다 기존 테스트 내용을 유니티 테스트로 옮겨 통과 확인):
+   - 지형(TerrainMap·MapGenerator·실제 지형 가져오기), 병종·능력치, 전투 계산
+   - 이동·흐름장·대열·밀어내기, 투사체
+   - 시야·전장의 안개, 부대·프리셋
+   - AI (TeamAi), 정찰 자동 탐색, 요충지·주둔 보너스, 적 목격, 숲 은신
+5. **화면 옮기기**: 쿼터뷰 직교 카메라(Q/E 회전, 휠 줌인만), 회화풍 지형·숲(CC0 텍스처, docs/asset-credits.md), 선 캐릭터, 미니맵, HUD·카드. (그래픽 세션)
+6. **자동 테스트**: 드래그 선택 → 우클릭 이동 → 도착 등 기존 AutoTest 단계를 PlayMode 테스트 또는 `-executeMethod` 자동 테스트로 옮긴다.
+7. **정리**: core/·tests/ 삭제, CLAUDE.md·메모리의 도구 경로 갱신.
+
+## 지켜야 할 기준 (CLAUDE.md 목표 그대로)
+- 모든 쌍을 도는 계산(O(n²)) 금지. 공간 격자·흐름장을 쓰고, 유닛별 GameObject 는 쓰지 않는다 (엔티티 + 인스턴싱).
+- 결정적 결과: 같은 입력이면 같은 결과가 나와야 한다 (병렬 처리 순서와 무관하게. 지금 core 처럼 동점 처리 규칙을 둔다).
+- 기능 추가 때는 그 기능만 테스트한다. 전투 끝까지 돌리는 테스트는 밸런스 조정 때만 한다.

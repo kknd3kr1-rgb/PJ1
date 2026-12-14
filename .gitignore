@@ -1,9 +1,25 @@
-# Godot
-.godot/
-export/
+# Unity (unity/ 프로젝트에서 다시 생성되는 폴더)
+/unity/[Ll]ibrary/
+/unity/[Tt]emp/
+/unity/[Oo]bj/
+/unity/[Bb]uild/
+/unity/[Bb]uilds/
+/unity/[Ll]ogs/
+/unity/[Uu]ser[Ss]ettings/
+/unity/[Mm]emoryCaptures/
+/unity/[Rr]ecordings/
+/unity/*.csproj
+/unity/*.sln
+/unity/*.slnx
+/unity/*.pidb.meta
+/unity/*.pdb.meta
+/unity/*.mdb.meta
+/unity/crashlytics-build.properties
+/unity/TestResults*.xml
 
-# .NET
+# .NET (core/ 명세·tests)
 bin/
 obj/
 *.user
 .vs/
+.vscode/
