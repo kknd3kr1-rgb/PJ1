@@ -323,41 +323,50 @@ public static class MapGenerator
             if (regionCount <= 1) return;
 
             // 가장 큰 지역이 아닌 첫 지역에서 BFS: 가장 큰 지역에 닿을 때까지
+            // (칸 번호 배열로 방문·이전 칸을 기록. 넣는 순서는 칸 순서 → 4방향 순서 그대로)
             int source = Enumerable.Range(0, regionCount).First(r => r != largest);
-            var queue = new Queue<(int X, int Y)>();
-            var cameFrom = new Dictionary<(int, int), (int, int)>();
-            for (int y = 0; y < map.Height; y++)
-                for (int x = 0; x < map.Width; x++)
+            int w = map.Width, h = map.Height;
+            const int Unvisited = -2, Origin = -1;
+            var cameFrom = new int[w * h];
+            Array.Fill(cameFrom, Unvisited);
+            var queue = new int[w * h];
+            int head = 0, tail = 0;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
                     if (labels[x, y] == source)
                     {
-                        queue.Enqueue((x, y));
-                        cameFrom[(x, y)] = (-1, -1);
+                        queue[tail++] = y * w + x;
+                        cameFrom[y * w + x] = Origin;
                     }
 
-            (int X, int Y)? reached = null;
-            while (queue.Count > 0 && reached is null)
+            int reached = -1;
+            while (head < tail && reached < 0)
             {
-                var cell = queue.Dequeue();
+                int cell = queue[head++];
+                int cx = cell % w, cy = cell / w;
                 foreach (var (dx, dy) in Dirs4)
                 {
-                    var next = (X: cell.X + dx, Y: cell.Y + dy);
-                    if (!map.InBounds(next.X, next.Y) || cameFrom.ContainsKey(next)) continue;
+                    int nx = cx + dx, ny = cy + dy;
+                    if (!map.InBounds(nx, ny)) continue;
+                    int next = ny * w + nx;
+                    if (cameFrom[next] != Unvisited) continue;
                     cameFrom[next] = cell;
-                    if (labels[next.X, next.Y] == largest)
+                    if (labels[nx, ny] == largest)
                     {
                         reached = next;
                         break;
                     }
-                    queue.Enqueue(next);
+                    queue[tail++] = next;
                 }
             }
-            if (reached is null) return;   // 이론상 없음 (맵 안은 모두 이어져 있음)
+            if (reached < 0) return;   // 이론상 없음 (맵 안은 모두 이어져 있음)
 
             // 되짚으며 통행 불가 칸을 협곡으로
-            var cur = cameFrom[reached.Value];
-            while (cur != (-1, -1))
+            int cur = cameFrom[reached];
+            while (cur != Origin)
             {
-                if (!map.IsPassable(cur.Item1, cur.Item2)) map[cur.Item1, cur.Item2] = TerrainType.Canyon;
+                int x = cur % w, y = cur / w;
+                if (!map.IsPassable(x, y)) map[x, y] = TerrainType.Canyon;
                 cur = cameFrom[cur];
             }
         }
@@ -366,46 +375,50 @@ public static class MapGenerator
     /// <summary>통행 가능 칸의 연결 지역 번호 (통행 불가는 -1).</summary>
     public static int[,] LabelRegions(TerrainMap map, out int regionCount, out int largestRegion)
     {
-        var labels = new int[map.Width, map.Height];
-        for (int y = 0; y < map.Height; y++)
-            for (int x = 0; x < map.Width; x++)
-                labels[x, y] = -1;
+        int w = map.Width, h = map.Height;
+        // 칸별 통행 가능 여부를 한 번만 구하고, 1차원 배열·정수 스택으로 채운다 (지역 번호는 예전과 같은 칸 순서로 매김)
+        var passable = new bool[w * h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                passable[y * w + x] = map.IsPassable(x, y);
 
+        var flat = new int[w * h];
+        Array.Fill(flat, -1);
+        var stack = new int[w * h];
         regionCount = 0;
         largestRegion = -1;
         int largestSize = 0;
 
-        for (int y = 0; y < map.Height; y++)
+        for (int start = 0; start < flat.Length; start++)
         {
-            for (int x = 0; x < map.Width; x++)
+            if (flat[start] != -1 || !passable[start]) continue;
+
+            int region = regionCount++;
+            int size = 0, top = 0;
+            stack[top++] = start;
+            flat[start] = region;
+            while (top > 0)
             {
-                if (labels[x, y] != -1 || !map.IsPassable(x, y)) continue;
+                int c = stack[--top];
+                size++;
+                int cx = c % w, cy = c / w;
+                if (cx + 1 < w && flat[c + 1] == -1 && passable[c + 1]) { flat[c + 1] = region; stack[top++] = c + 1; }
+                if (cx > 0 && flat[c - 1] == -1 && passable[c - 1]) { flat[c - 1] = region; stack[top++] = c - 1; }
+                if (cy + 1 < h && flat[c + w] == -1 && passable[c + w]) { flat[c + w] = region; stack[top++] = c + w; }
+                if (cy > 0 && flat[c - w] == -1 && passable[c - w]) { flat[c - w] = region; stack[top++] = c - w; }
+            }
 
-                int region = regionCount++;
-                int size = 0;
-                var stack = new Stack<(int X, int Y)>();
-                stack.Push((x, y));
-                labels[x, y] = region;
-                while (stack.Count > 0)
-                {
-                    var (cx, cy) = stack.Pop();
-                    size++;
-                    foreach (var (dx, dy) in Dirs4)
-                    {
-                        int nx = cx + dx, ny = cy + dy;
-                        if (!map.InBounds(nx, ny) || labels[nx, ny] != -1 || !map.IsPassable(nx, ny)) continue;
-                        labels[nx, ny] = region;
-                        stack.Push((nx, ny));
-                    }
-                }
-
-                if (size > largestSize)
-                {
-                    largestSize = size;
-                    largestRegion = region;
-                }
+            if (size > largestSize)
+            {
+                largestSize = size;
+                largestRegion = region;
             }
         }
+
+        var labels = new int[w, h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                labels[x, y] = flat[y * w + x];
         return labels;
     }
 

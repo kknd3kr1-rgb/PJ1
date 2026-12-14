@@ -51,7 +51,17 @@ public sealed record TerrainInfo(
         Enumerable.Range(0, TerrainMap.MaxMountainLevel + 1).Select(l => MakeMountain(Math.Max(1, l))).ToArray();
 
     /// <summary>지형 종류의 기본 효과. 산은 1단계 기준 (단계별은 <see cref="Mountain"/>).</summary>
-    public static TerrainInfo Of(TerrainType type) => Table[type];
+    public static TerrainInfo Of(TerrainType type) => ByIndex[(int)type];
+
+    /// <summary>지형 종류 번호로 바로 찾는 표 (칸마다 불리므로 사전 대신 배열).</summary>
+    private static readonly TerrainInfo[] ByIndex = BuildIndex();
+
+    private static TerrainInfo[] BuildIndex()
+    {
+        var table = new TerrainInfo[Table.Keys.Max(t => (int)t) + 1];
+        foreach (var (type, info) in Table) table[(int)type] = info;
+        return table;
+    }
 
     /// <summary>높이 단계별 산 효과 (1~5).</summary>
     public static TerrainInfo Mountain(int level) => Mountains[Math.Clamp(level, 1, TerrainMap.MaxMountainLevel)];

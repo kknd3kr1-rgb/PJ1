@@ -204,11 +204,14 @@ public static class Pathfinder
     {
         float length = Vector2.Distance(a, b);
         int samples = Math.Max(1, (int)MathF.Ceiling(length / (map.CellSize * 0.25f)));
+        // 비용표 = 1/속도, 통행 불가·맵 밖 = +∞ 이므로 "통행 가능하고 비용 ≤ 한도" 를 표 한 번 보기로 확인한다
+        var cost = map.CostGrid(mounted);
+        float limit = maxCost + 1e-4f;
+        int w = map.Width;
         for (int s = 0; s <= samples; s++)
         {
-            var p = Vector2.Lerp(a, b, s / (float)samples);
-            if (!map.IsPassable(p, mounted)) return false;
-            if (CostAt(map, p, mounted) > maxCost + 1e-4f) return false;
+            var (x, y) = map.CellOf(Vector2.Lerp(a, b, s / (float)samples));
+            if (!map.InBounds(x, y) || !(cost[y * w + x] <= limit)) return false;
         }
         return true;
     }
