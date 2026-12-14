@@ -13,5 +13,9 @@ window/size/mode=3
 [dotnet]
 project/assembly_name="PJ1"
 
+[gui]
+
+theme/custom_font="res://fonts/NotoSansKR.ttf"
+
 [rendering]
 anti_aliasing/quality/msaa_3d=2
