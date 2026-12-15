@@ -12,6 +12,9 @@ namespace PJ1.Simulation
     {
         public UnitStats Stats;
         public int TeamIndex;
+
+        /// <summary>병종 번호 (<see cref="UnitCatalog.All"/> 순서). 능력치로만 만든 유닛은 -1.</summary>
+        public int TypeId;
     }
 
     /// <summary>바라보는 방향 (단위 벡터).</summary>

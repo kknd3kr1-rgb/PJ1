@@ -1,0 +1,288 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Unity.Entities;
+using UnityEngine;
+
+namespace PJ1.Simulation
+{
+    /// <summary>프리셋의 한 칸: 병종(<see cref="UnitType.Key"/>)과 수.</summary>
+    [Serializable]
+    public struct SquadSlot : IEquatable<SquadSlot>
+    {
+        public string UnitKey;
+        public int Count;
+
+        public SquadSlot(string unitKey, int count)
+        {
+            UnitKey = unitKey;
+            Count = count;
+        }
+
+        public bool Equals(SquadSlot other) => UnitKey == other.UnitKey && Count == other.Count;
+        public override bool Equals(object obj) => obj is SquadSlot s && Equals(s);
+        public override int GetHashCode() => (UnitKey?.GetHashCode() ?? 0) * 31 + Count;
+    }
+
+    /// <summary>
+    /// 부대 프리셋: 부대에 받을 병종 조합 (예: 검병 100 + 궁병 100). 합계는 <see cref="SquadRoster.MaxSquadSize"/> 이하.
+    /// (core SquadPreset 과 같은 규칙)
+    /// </summary>
+    public sealed class SquadPreset
+    {
+        public SquadPreset(string name, IReadOnlyList<SquadSlot> slots)
+        {
+            Name = name;
+            Slots = slots ?? Array.Empty<SquadSlot>();
+        }
+
+        public string Name { get; }
+        public IReadOnlyList<SquadSlot> Slots { get; }
+
+        public int Total => Slots.Sum(s => s.Count);
+
+        /// <summary>이 병종을 몇 기까지 받는지.</summary>
+        public int CountFor(string unitKey)
+        {
+            int n = 0;
+            foreach (var s in Slots) if (s.UnitKey == unitKey) n += s.Count;
+            return n;
+        }
+
+        /// <summary>문제가 없으면 null, 있으면 이유.</summary>
+        public string Validate()
+        {
+            if (string.IsNullOrWhiteSpace(Name)) return "이름이 비어 있음";
+            if (Slots.Any(s => s.Count < 0)) return "수가 음수인 칸이 있음";
+            if (Slots.Any(s => UnitCatalog.All.All(u => u.Key != s.UnitKey))) return "모르는 병종이 있음";
+            if (Total <= 0) return "병력이 0기";
+            if (Total > SquadRoster.MaxSquadSize) return $"합계 {Total}기가 최대 {SquadRoster.MaxSquadSize}기를 넘음";
+            return null;
+        }
+
+        /// <summary>칸 구성으로 이름을 만든다 (예: "검병100+궁병100").</summary>
+        public static string NameFor(IEnumerable<SquadSlot> slots)
+            => string.Join("+", slots.Where(s => s.Count > 0)
+                .Select(s => $"{UnitCatalog.All.FirstOrDefault(u => u.Key == s.UnitKey)?.Name ?? s.UnitKey}{s.Count}"));
+
+        /// <summary>칸 구성으로 이름까지 붙여 만든다.</summary>
+        public static SquadPreset Of(params SquadSlot[] slots) => new SquadPreset(NameFor(slots), slots);
+    }
+
+    /// <summary>부대 하나 (카드 한 장). 프리셋에 맞는 병종만 받는다.</summary>
+    public sealed class Squad
+    {
+        internal readonly List<Entity> Members = new List<Entity>();
+        internal readonly Dictionary<string, int> KeyCounts = new Dictionary<string, int>();   // 병종별 부대원 수
+
+        internal Squad(int index) => Index = index;
+
+        /// <summary>0 부터 (화면의 F1 이 0).</summary>
+        public int Index { get; }
+
+        public SquadPreset Preset { get; internal set; }
+
+        public IReadOnlyList<Entity> Units => Members;
+
+        public int Count => Members.Count;
+    }
+
+    /// <summary>
+    /// 한 팀의 부대 목록 (core SquadRoster 와 같은 규칙). 부대마다 프리셋이 있고, 생산되거나 주어진 유닛은 앞 부대부터 프리셋 빈자리에 편입된다.
+    /// 어느 부대에도 들지 못한 유닛은 "미지정". 부대원이 죽어 자리가 나면 미지정 유닛으로 다시 채운다.
+    /// </summary>
+    public sealed class SquadRoster
+    {
+        /// <summary>부대 하나의 최대 인원.</summary>
+        public const int MaxSquadSize = 200;
+
+        /// <summary>기본 부대 수 (F1~F9).</summary>
+        public const int DefaultSquadCount = 9;
+
+        readonly Battlefield _field;
+        readonly Squad[] _squads;
+        readonly Dictionary<Entity, int> _squadOf = new Dictionary<Entity, int>();
+        readonly Dictionary<Entity, string> _keyOf = new Dictionary<Entity, string>();   // 죽어 사라진 뒤에도 수를 고칠 수 있게
+
+        public SquadRoster(Battlefield field, byte team, int squadCount = DefaultSquadCount)
+        {
+            _field = field;
+            Team = team;
+            _squads = Enumerable.Range(0, squadCount).Select(i => new Squad(i)).ToArray();
+        }
+
+        public byte Team { get; }
+
+        public IReadOnlyList<Squad> Squads => _squads;
+
+        /// <summary>유닛이 든 부대 번호. 미지정이면 null.</summary>
+        public int? SquadOf(Entity unit) => _squadOf.TryGetValue(unit, out int s) ? s : (int?)null;
+
+        /// <summary>미지정 유닛 (살아 있는 팀 유닛 중 어느 부대에도 없는 것, 생성 순서).</summary>
+        public IEnumerable<Entity> Unassigned => _field.UnitsOf(Team).Where(u => !_squadOf.ContainsKey(u));
+
+        public int UnassignedCount => Unassigned.Count();
+
+        string KeyOf(Entity unit) => _field.TypeOf(unit)?.Key ?? "";
+
+        /// <summary>유닛을 앞 부대부터 프리셋 빈자리에 넣는다. 자리가 없으면 미지정으로 둔다. 이미 부대에 있으면 그대로. 넣었으면 true.</summary>
+        public bool Enlist(Entity unit)
+        {
+            if (_squadOf.ContainsKey(unit)) return true;
+            if (!_field.IsAlive(unit) || _field.EntityManager.GetComponentData<Team>(unit).Value != Team) return false;
+            string key = KeyOf(unit);
+            foreach (var squad in _squads)
+                if (HasRoom(squad, key))
+                {
+                    Add(squad, unit, key);
+                    return true;
+                }
+            return false;
+        }
+
+        /// <summary>
+        /// 부대의 프리셋을 바꾼다 (null = 해제). 새 프리셋에 자리가 없는 부대원은 다른 부대 빈자리나 미지정으로 옮기고,
+        /// 생긴 빈자리는 미지정 유닛으로 채운다.
+        /// </summary>
+        public void SetPreset(int index, SquadPreset preset)
+        {
+            string error = preset?.Validate();
+            if (error != null) throw new ArgumentException($"프리셋 '{preset.Name}': {error}", nameof(preset));
+            var squad = _squads[index];
+            squad.Preset = preset;
+
+            // 병종별로 앞에서부터 새 자리 수만큼만 남긴다
+            var kept = new Dictionary<string, int>();
+            var released = new List<Entity>();
+            foreach (var unit in squad.Members)
+            {
+                bool alive = _field.IsAlive(unit);
+                string key = alive ? KeyOf(unit) : "";
+                kept.TryGetValue(key, out int n);
+                if (alive && preset != null && n < preset.CountFor(key)) kept[key] = n + 1;
+                else released.Add(unit);
+            }
+            foreach (var unit in released) Remove(squad, unit);
+
+            foreach (var unit in released) Enlist(unit);
+            EnlistAllUnassigned();
+        }
+
+        /// <summary>죽은 부대원을 빼고, 자리가 났으면 미지정 유닛으로 채운다. 주기적으로 부른다.</summary>
+        public void Prune()
+        {
+            bool freed = false;
+            foreach (var squad in _squads)
+            {
+                var dead = squad.Members.Where(u => !_field.IsAlive(u)).ToList();
+                if (dead.Count == 0) continue;
+                foreach (var unit in dead) Remove(squad, unit);
+                freed = true;
+            }
+            if (freed) EnlistAllUnassigned();
+        }
+
+        /// <summary>미지정 유닛을 모두 빈자리에 넣어 본다.</summary>
+        public void EnlistAllUnassigned()
+        {
+            if (!_squads.Any(s => s.Preset != null && s.Count < s.Preset.Total)) return;   // 빈자리가 없으면 훑지 않는다
+            foreach (var unit in Unassigned.ToList()) Enlist(unit);
+        }
+
+        bool HasRoom(Squad squad, string unitKey)
+        {
+            if (squad.Preset == null || squad.Count >= MaxSquadSize) return false;
+            squad.KeyCounts.TryGetValue(unitKey, out int n);
+            return n < squad.Preset.CountFor(unitKey);
+        }
+
+        void Add(Squad squad, Entity unit, string unitKey)
+        {
+            squad.Members.Add(unit);
+            squad.KeyCounts.TryGetValue(unitKey, out int n);
+            squad.KeyCounts[unitKey] = n + 1;
+            _squadOf[unit] = squad.Index;
+            _keyOf[unit] = unitKey;
+        }
+
+        void Remove(Squad squad, Entity unit)
+        {
+            squad.Members.Remove(unit);
+            if (_keyOf.TryGetValue(unit, out var key))
+            {
+                _keyOf.Remove(unit);
+                squad.KeyCounts[key]--;
+            }
+            _squadOf.Remove(unit);
+        }
+    }
+
+    /// <summary>
+    /// 저장해 두는 프리셋 목록. 글(JSON)로 저장·불러오기 하며, 파일 읽기·쓰기는 화면 쪽이 맡는다.
+    /// JSON 은 {"Presets":[{"Name":…,"Slots":[{"UnitKey":…,"Count":…}]}]} 이고, core 가 쓰던 맨 배열 형식도 읽는다.
+    /// </summary>
+    public sealed class SquadPresetLibrary
+    {
+        readonly List<SquadPreset> _presets = new List<SquadPreset>();
+
+        public IReadOnlyList<SquadPreset> Presets => _presets;
+
+        /// <summary>처음 실행할 때 쓰는 기본 프리셋.</summary>
+        public static SquadPresetLibrary CreateDefault()
+        {
+            var lib = new SquadPresetLibrary();
+            lib.Save(SquadPreset.Of(new SquadSlot("swordsman", 100), new SquadSlot("archer", 100)));
+            lib.Save(SquadPreset.Of(new SquadSlot("spearman", 200)));
+            lib.Save(SquadPreset.Of(new SquadSlot("spearman", 100), new SquadSlot("longbow", 100)));
+            lib.Save(SquadPreset.Of(new SquadSlot("sword_cav", 100), new SquadSlot("lancer", 100)));
+            return lib;
+        }
+
+        /// <summary>프리셋을 더한다. 같은 이름이 있으면 바꾼다.</summary>
+        public void Save(SquadPreset preset)
+        {
+            string error = preset.Validate();
+            if (error != null) throw new ArgumentException($"프리셋 '{preset.Name}': {error}", nameof(preset));
+            int i = _presets.FindIndex(p => p.Name == preset.Name);
+            if (i >= 0) _presets[i] = preset;
+            else _presets.Add(preset);
+        }
+
+        public bool Remove(string name) => _presets.RemoveAll(p => p.Name == name) > 0;
+
+        [Serializable]
+        class Stored
+        {
+            public string Name;
+            public List<SquadSlot> Slots;
+        }
+
+        [Serializable]
+        class StoredList
+        {
+            public List<Stored> Presets = new List<Stored>();
+        }
+
+        public string ToJson()
+        {
+            var list = new StoredList();
+            foreach (var p in _presets) list.Presets.Add(new Stored { Name = p.Name, Slots = p.Slots.ToList() });
+            return JsonUtility.ToJson(list, true);
+        }
+
+        /// <summary>JSON 에서 읽는다. 잘못된 프리셋은 건너뛴다.</summary>
+        public static SquadPresetLibrary FromJson(string json)
+        {
+            var lib = new SquadPresetLibrary();
+            json = json?.Trim() ?? "";
+            if (json.StartsWith("[")) json = "{\"Presets\":" + json + "}";   // core 형식 (맨 배열)
+            var list = string.IsNullOrEmpty(json) ? null : JsonUtility.FromJson<StoredList>(json);
+            foreach (var s in list?.Presets ?? new List<Stored>())
+            {
+                var preset = new SquadPreset(s.Name, s.Slots ?? new List<SquadSlot>());
+                if (preset.Validate() == null) lib.Save(preset);
+            }
+            return lib;
+        }
+    }
+}

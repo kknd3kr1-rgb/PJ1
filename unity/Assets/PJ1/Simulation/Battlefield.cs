@@ -39,6 +39,11 @@ namespace PJ1.Simulation
         NativeParallelHashMap<long, ChaseEntry> _chaseCache;
         NativeList<ChaseRequest> _chaseRequests;
         int _nextWidenTick;
+        readonly Dictionary<byte, VisionMap> _visions = new Dictionary<byte, VisionMap>();
+        readonly EntityQuery _visionUnits;
+
+        /// <summary>시야를 다시 계산하는 간격 (틱).</summary>
+        public const int VisionIntervalTicks = 10;
         readonly List<PendingFlow> _pending = new List<PendingFlow>();
         readonly Dictionary<byte, int> _teamCounts = new Dictionary<byte, int>();
         readonly Entity _context;
@@ -71,6 +76,7 @@ namespace PJ1.Simulation
             var em = EntityManager;
             _context = em.CreateEntity(typeof(BattleContext));
             _orders = em.CreateEntityQuery(typeof(UnitOrder), typeof(UnitCore));
+            _visionUnits = em.CreateEntityQuery(typeof(Position), typeof(Team), typeof(UnitCore));
             _systems = new[]
             {
                 World.CreateSystem<UnitBeginTickSystem>(),
@@ -93,6 +99,8 @@ namespace PJ1.Simulation
                 p.Header.Dispose();
             }
             _pending.Clear();
+            foreach (var v in _visions.Values) v.Dispose();
+            _visions.Clear();
             World.Dispose();
             _grid.Dispose();
             _flowHeaders.Dispose();
@@ -106,7 +114,11 @@ namespace PJ1.Simulation
         // ── 유닛 ──────────────────────────────────────────────
 
         /// <summary>유닛을 만든다. 자리가 통행 불가면 가장 가까운 통행 가능 지점에 놓는다.</summary>
-        public Entity Spawn(UnitStats stats, byte team, float2 position, float2? facing = null)
+        public Entity Spawn(UnitStats stats, byte team, float2 position, float2? facing = null) => Spawn(stats, -1, team, position, facing);
+
+        public Entity Spawn(UnitType type, byte team, float2 position, float2? facing = null) => Spawn(type.Stats, type.Id, team, position, facing);
+
+        Entity Spawn(UnitStats stats, int typeId, byte team, float2 position, float2? facing)
         {
             _teamCounts.TryGetValue(team, out int teamIndex);
             _teamCounts[team] = teamIndex + 1;
@@ -121,7 +133,7 @@ namespace PJ1.Simulation
             em.SetComponentData(entity, new Position { Value = pos });
             em.SetComponentData(entity, new Team { Value = team });
             em.SetComponentData(entity, new Health { Value = stats.MaxHp });
-            em.SetComponentData(entity, new UnitCore { Stats = stats, TeamIndex = teamIndex });
+            em.SetComponentData(entity, new UnitCore { Stats = stats, TeamIndex = teamIndex, TypeId = typeId });
             em.SetComponentData(entity, new Facing { Value = face });
             em.SetComponentData(entity, new TickStart { Value = pos });
             em.SetComponentData(entity, UnitOrder.Idle(teamIndex));
@@ -129,7 +141,6 @@ namespace PJ1.Simulation
             return entity;
         }
 
-        public Entity Spawn(UnitType type, byte team, float2 position, float2? facing = null) => Spawn(type.Stats, team, position, facing);
 
         public bool IsAlive(Entity unit) => EntityManager.Exists(unit) && EntityManager.HasComponent<UnitCore>(unit);
 
@@ -147,6 +158,27 @@ namespace PJ1.Simulation
         public Entity TargetOf(Entity unit) => CombatOf(unit).Target;
 
         public bool IsPatrolling(Entity unit) => OrderOf(unit).Patrolling;
+
+        /// <summary>병종 (능력치로만 만든 유닛이면 null).</summary>
+        public UnitType TypeOf(Entity unit)
+        {
+            int id = EntityManager.GetComponentData<UnitCore>(unit).TypeId;
+            return id >= 0 && id < UnitCatalog.All.Count ? UnitCatalog.All[id] : null;
+        }
+
+        /// <summary>팀의 살아 있는 유닛 (생성 순서 = 팀 안 순번 순).</summary>
+        public List<Entity> UnitsOf(byte team)
+        {
+            using var query = EntityManager.CreateEntityQuery(typeof(UnitCore), typeof(Team));
+            using var entities = query.ToEntityArray(Allocator.Temp);
+            using var teams = query.ToComponentDataArray<Team>(Allocator.Temp);
+            using var cores = query.ToComponentDataArray<UnitCore>(Allocator.Temp);
+            var list = new List<(int Index, Entity Entity)>();
+            for (int i = 0; i < entities.Length; i++)
+                if (teams[i].Value == team) list.Add((cores[i].TeamIndex, entities[i]));
+            list.Sort((a, b) => a.Index.CompareTo(b.Index));
+            return list.Select(x => x.Entity).ToList();
+        }
 
         public int CountAlive(byte team)
         {
@@ -497,6 +529,36 @@ namespace PJ1.Simulation
             foreach (var system in _systems)
                 system.Update(World.Unmanaged);
             EntityManager.CompleteAllTrackedJobs();
+
+            // 팀별 시야는 몇 틱에 한 번만 (사람 눈에는 충분히 자주, 수천 기에서도 싸게)
+            if (TickNumber % VisionIntervalTicks == 1) UpdateVisions();
+        }
+
+        // ── 시야 ──────────────────────────────────────────────
+
+        /// <summary>팀의 시야 격자. 처음 요청할 때 만들고 바로 한 번 계산한다.</summary>
+        public VisionMap VisionOf(byte team)
+        {
+            if (!_visions.TryGetValue(team, out var vision))
+            {
+                _visions[team] = vision = new VisionMap(Terrain, team);
+                UpdateVisions(vision);
+            }
+            return vision;
+        }
+
+        void UpdateVisions(VisionMap only = null)
+        {
+            if (_visions.Count == 0) return;
+            using var positions = _visionUnits.ToComponentDataArray<Position>(Allocator.TempJob);
+            using var teams = _visionUnits.ToComponentDataArray<Team>(Allocator.TempJob);
+            using var cores = _visionUnits.ToComponentDataArray<UnitCore>(Allocator.TempJob);
+            var handles = new NativeList<JobHandle>(_visions.Count, Allocator.Temp);
+            foreach (var vision in _visions.Values)
+                if (only == null || vision == only)
+                    handles.Add(vision.CreateJob(_grid, positions, teams, cores).Schedule());
+            JobHandle.CompleteAll(handles.AsArray());
+            handles.Dispose();
         }
 
         /// <summary>seconds 초만큼 틱을 돌린다.</summary>

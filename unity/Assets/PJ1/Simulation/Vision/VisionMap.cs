@@ -1,0 +1,158 @@
+using System;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
+
+namespace PJ1.Simulation
+{
+    /// <summary>칸의 탐색 상태 (팀마다 따로).</summary>
+    public enum Visibility : byte
+    {
+        /// <summary>한 번도 본 적 없음 (검게 가림).</summary>
+        Unexplored = 0,
+
+        /// <summary>본 적은 있지만 지금은 시야 밖 (지형만 회색으로, 적은 안 보임).</summary>
+        Explored = 1,
+
+        /// <summary>지금 시야 안.</summary>
+        Visible = 2,
+    }
+
+    /// <summary>
+    /// 한 팀의 시야 격자 (지형 칸 단위, core VisionMap 과 같은 규칙). 그 팀 유닛의 시야(높이 보정 포함) 원 안의 칸이 "보임",
+    /// 한 번이라도 보인 칸은 이후 "탐색됨" 으로 남는다. 수천 기를 감당하도록 같은 칸에 선 유닛은 가장 넓은 시야 하나로만 칠한다.
+    /// 계산은 Burst 잡(<see cref="VisionUpdateJob"/>)으로 하고, <see cref="Battlefield"/> 가 몇 틱마다 부른다.
+    /// </summary>
+    public sealed class VisionMap : IDisposable
+    {
+        readonly int _width, _height;
+        readonly float2 _half;
+        readonly float _cellSize;
+        NativeArray<byte> _state;
+        NativeList<int> _visibleCells;
+        NativeArray<int> _cellRadius;   // 이번 갱신에서 칸별 가장 큰 시야 반경 (칸 수), 0 = 없음
+        NativeList<int> _sources;
+
+        public VisionMap(TerrainMap map, byte team)
+        {
+            Team = team;
+            _width = map.Width;
+            _height = map.Height;
+            _cellSize = map.CellSize;
+            _half = new float2(map.HalfWidth, map.HalfHeight);
+            _state = new NativeArray<byte>(map.Width * map.Height, Allocator.Persistent);
+            _cellRadius = new NativeArray<int>(map.Width * map.Height, Allocator.Persistent);
+            _visibleCells = new NativeList<int>(256, Allocator.Persistent);
+            _sources = new NativeList<int>(64, Allocator.Persistent);
+        }
+
+        public byte Team { get; }
+
+        /// <summary>갱신할 때마다 1 씩 는다 (화면 쪽이 다시 그릴지 판단).</summary>
+        public int Version { get; private set; }
+
+        /// <summary>모든 칸을 보임으로 (시뮬레이터·관전용). 이후 갱신해도 계속 보인다.</summary>
+        public bool RevealAll { get; set; }
+
+        /// <summary>칸 상태 배열 (행 우선, 화면 갱신용). RevealAll 이면 의미 없음.</summary>
+        public NativeArray<byte>.ReadOnly States => _state.AsReadOnly();
+
+        public Visibility At(int x, int y)
+            => RevealAll ? Visibility.Visible
+             : x >= 0 && y >= 0 && x < _width && y < _height ? (Visibility)_state[y * _width + x] : Visibility.Unexplored;
+
+        public Visibility At(float2 p)
+        {
+            var c = (int2)math.floor((p + _half) / _cellSize);
+            return At(c.x, c.y);
+        }
+
+        public bool IsVisible(float2 p) => At(p) == Visibility.Visible;
+
+        /// <summary>갱신 잡을 만든다 (유닛 위치·팀·능력치 배열은 여러 팀이 같이 읽는다).</summary>
+        internal VisionUpdateJob CreateJob(in TerrainGrid terrain, NativeArray<Position> positions, NativeArray<Team> teams, NativeArray<UnitCore> cores)
+        {
+            Version++;
+            return new VisionUpdateJob
+            {
+                Terrain = terrain, Positions = positions, Teams = teams, Cores = cores, Team = Team,
+                State = _state, VisibleCells = _visibleCells, CellRadius = _cellRadius, Sources = _sources,
+            };
+        }
+
+        public void Dispose()
+        {
+            _state.Dispose();
+            _cellRadius.Dispose();
+            _visibleCells.Dispose();
+            _sources.Dispose();
+        }
+    }
+
+    /// <summary>한 팀의 시야를 다시 계산한다: 지난번 보이던 칸은 "탐색됨", 칸마다 가장 넓은 시야 원을 "보임" 으로 칠한다.</summary>
+    [BurstCompile]
+    public struct VisionUpdateJob : IJob
+    {
+        [ReadOnly] public TerrainGrid Terrain;
+        [ReadOnly] public NativeArray<Position> Positions;
+        [ReadOnly] public NativeArray<Team> Teams;
+        [ReadOnly] public NativeArray<UnitCore> Cores;
+        public byte Team;
+        public NativeArray<byte> State;
+        public NativeList<int> VisibleCells;
+        public NativeArray<int> CellRadius;
+        public NativeList<int> Sources;
+
+        public void Execute()
+        {
+            int w = Terrain.Width;
+            float cs = Terrain.CellSize;
+
+            for (int i = 0; i < VisibleCells.Length; i++) State[VisibleCells[i]] = (byte)Visibility.Explored;
+            VisibleCells.Clear();
+
+            for (int i = 0; i < Sources.Length; i++) CellRadius[Sources[i]] = 0;
+            Sources.Clear();
+            for (int i = 0; i < Positions.Length; i++)
+            {
+                if (Teams[i].Value != Team) continue;
+                var p = Positions[i].Value;
+                var c = Terrain.CellOf(p);
+                if (!Terrain.InBounds(c)) continue;
+                float sight = CombatRules.UnitSight(Cores[i].Stats, Terrain.InfoAt(c), 0f);
+                int r = math.max(1, (int)math.ceil(sight / cs));
+                int index = c.y * w + c.x;
+                if (CellRadius[index] == 0) Sources.Add(index);
+                if (r > CellRadius[index]) CellRadius[index] = r;
+            }
+
+            for (int i = 0; i < Sources.Length; i++)
+            {
+                int index = Sources[i];
+                Stamp(index % w, index / w, CellRadius[index]);
+            }
+        }
+
+        void Stamp(int cx, int cy, int r)
+        {
+            int w = Terrain.Width, h = Terrain.Height;
+            int r2 = r * r;
+            for (int dy = -r; dy <= r; dy++)
+            {
+                int y = cy + dy;
+                if ((uint)y >= (uint)h) continue;
+                int span = (int)math.sqrt(r2 - dy * dy);
+                int x0 = math.max(0, cx - span), x1 = math.min(w - 1, cx + span);
+                int row = y * w;
+                for (int x = x0; x <= x1; x++)
+                {
+                    int c = row + x;
+                    if (State[c] == (byte)Visibility.Visible) continue;
+                    State[c] = (byte)Visibility.Visible;
+                    VisibleCells.Add(c);
+                }
+            }
+        }
+    }
+}
