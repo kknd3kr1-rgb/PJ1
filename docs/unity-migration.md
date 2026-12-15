@@ -31,7 +31,7 @@
 2. **골격** (완료): URP 프로젝트, DOTS 패키지, `Simulation`(Position·MoveOrder·MoveRules·MoveSystem, 고정 틱 1/60초), EditMode 테스트 2개(1만 기 이동 포함) 명령줄 통과. game/ 삭제.
 3. **시험 제작 (성능 확인)** (완료): 공간 격자 + 이동·근접 전투, 10만 기 틱 평균 4.67ms (아래 결과).
 4. **규칙 옮기기** (core 명세 순서대로, 각 단계마다 기존 테스트 내용을 유니티 테스트로 옮겨 통과 확인):
-   - 지형(TerrainMap·MapGenerator·실제 지형 가져오기), 병종·능력치, 전투 계산
+   - 지형(TerrainMap·MapGenerator·실제 지형 가져오기), 병종·능력치, 전투 계산 — **완료 (2026-12-15)**: `Simulation/Terrain`(TerrainInfo·TerrainTable, TerrainMap, 잡용 TerrainGrid, Pathfinder, MapGenerator, RealTerrainImport, TestMaps), `Simulation/Combat`(UnitStats·UnitType, UnitCatalog 13병종, CombatRules). 계산은 문자열 없는 struct + 정적 함수라 Burst 잡에서 바로 쓴다. 같은 시드면 core 와 똑같은 맵이 나온다(맵 해시 8개 일치) — 이를 위해 시드 난수(LegacyRandom)와 4갈래 우선순위 큐를 .NET 구현 그대로 옮겼다. EditMode 144개 통과. 남은 것: 1:1 결투 상성 테스트(CombatTests 의 Duel)·숲 은신·요충지 시야 보너스는 이동·전투 시스템과 함께 옮긴다.
    - 이동·흐름장·대열·밀어내기, 투사체
    - 시야·전장의 안개, 부대·프리셋
    - AI (TeamAi), 정찰 자동 탐색, 요충지·주둔 보너스, 적 목격, 숲 은신
