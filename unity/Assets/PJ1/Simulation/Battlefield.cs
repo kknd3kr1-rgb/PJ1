@@ -16,7 +16,7 @@ namespace PJ1.Simulation
     /// 결정성: 흐름장은 다른 스레드에서 만들지만 항상 명령 후 <see cref="FlowApplyDelayTicks"/> 틱이 지난 틱에 붙인다.
     /// 피해·밀어내기는 정해진 순서로 더한다. 같은 명령이면 같은 결과가 나온다.
     /// </summary>
-    public sealed class Battlefield : IDisposable
+    public sealed partial class Battlefield : IDisposable
     {
         /// <summary>흐름장을 명령 후 이 틱 수가 지난 틱에 붙인다 (그동안은 슬롯을 향해 직선으로 간다).</summary>
         public const int FlowApplyDelayTicks = 20;
@@ -46,6 +46,7 @@ namespace PJ1.Simulation
         public const int VisionIntervalTicks = 10;
         readonly List<PendingFlow> _pending = new List<PendingFlow>();
         readonly Dictionary<byte, int> _teamCounts = new Dictionary<byte, int>();
+        int _nextId;
         readonly Entity _context;
         readonly EntityQuery _orders;
         readonly SystemHandle[] _systems;
@@ -76,7 +77,8 @@ namespace PJ1.Simulation
             var em = EntityManager;
             _context = em.CreateEntity(typeof(BattleContext));
             _orders = em.CreateEntityQuery(typeof(UnitOrder), typeof(UnitCore));
-            _visionUnits = em.CreateEntityQuery(typeof(Position), typeof(Team), typeof(UnitCore));
+            _visionUnits = em.CreateEntityQuery(typeof(Position), typeof(Team), typeof(UnitCore), typeof(UnitStrategy));
+            CreateScoutingQueries();
             _systems = new[]
             {
                 World.CreateSystem<UnitBeginTickSystem>(),
@@ -126,14 +128,17 @@ namespace PJ1.Simulation
             var em = EntityManager;
             var entity = em.CreateEntity(typeof(Position), typeof(Team), typeof(Health), typeof(UnitCore), typeof(Facing),
                                          typeof(UnitMotion), typeof(UnitOrder), typeof(IncomingDamage),
-                                         typeof(TickStart), typeof(UnitCombat));
+                                         typeof(TickStart), typeof(UnitCombat), typeof(UnitStealth), typeof(UnitStrategy));
             var pos = Terrain.NearestPassable(position);
             var face = facing ?? new float2(0, 1);
             face = math.lengthsq(face) > 1e-6f ? face / math.length(face) : new float2(0, 1);
             em.SetComponentData(entity, new Position { Value = pos });
             em.SetComponentData(entity, new Team { Value = team });
             em.SetComponentData(entity, new Health { Value = stats.MaxHp });
-            em.SetComponentData(entity, new UnitCore { Stats = stats, TeamIndex = teamIndex, TypeId = typeId });
+            em.SetComponentData(entity, new UnitCore { Stats = stats, TeamIndex = teamIndex, TypeId = typeId, Id = _nextId++ });
+            em.SetComponentData(entity, new UnitStealth { CheckPosition = pos });
+            em.SetComponentData(entity, UnitStrategy.Initial);
+            Changed();
             em.SetComponentData(entity, new Facing { Value = face });
             em.SetComponentData(entity, new TickStart { Value = pos });
             em.SetComponentData(entity, UnitOrder.Idle(teamIndex));
@@ -201,6 +206,7 @@ namespace PJ1.Simulation
         public void IssueAttack(IEnumerable<Entity> units, Entity target)
         {
             if (!IsAlive(target)) return;
+            Changed();
             var em = EntityManager;
             byte targetTeam = em.GetComponentData<Team>(target).Value;
             foreach (var unit in units.Where(IsAlive))
@@ -245,11 +251,13 @@ namespace PJ1.Simulation
                 order.PatrolFlow = back;
                 em.SetComponentData(units[i], order);
             }
+            Changed();
         }
 
         /// <summary>정지: 명령과 대상, 교전 기록을 지우고 그 자리에 선다.</summary>
         public void Stop(IEnumerable<Entity> units)
         {
+            Changed();
             var em = EntityManager;
             foreach (var unit in units.Where(IsAlive))
             {
@@ -265,6 +273,7 @@ namespace PJ1.Simulation
 
         void OrderGroupMove(IEnumerable<Entity> unitList, float2 target, OrderKind kind)
         {
+            Changed();
             var em = EntityManager;
             var units = unitList.Where(IsAlive).Distinct().ToList();
             if (units.Count == 0) return;
@@ -523,15 +532,22 @@ namespace PJ1.Simulation
         public void Tick()
         {
             TickNumber++;
+            Changed();
             ApplyFlowRequests();
             BuildChaseFields();
             UpdateContext();
             foreach (var system in _systems)
                 system.Update(World.Unmanaged);
             EntityManager.CompleteAllTrackedJobs();
+            Changed();
 
-            // 팀별 시야는 몇 틱에 한 번만 (사람 눈에는 충분히 자주, 수천 기에서도 싸게)
-            if (TickNumber % VisionIntervalTicks == 1) UpdateVisions();
+            // 요충지 주둔, 숲 은신, 팀별 시야는 몇 틱에 한 번만 (사람 눈에는 충분히 자주, 수천 기에서도 싸게)
+            if (Strategic != null && TickNumber % HoldIntervalTicks == 2) ApplyHolds();
+            if (TickNumber % VisionIntervalTicks == 1)
+            {
+                UpdateConcealment(SimTime.TickSeconds * VisionIntervalTicks);
+                UpdateVisions();
+            }
         }
 
         // ── 시야 ──────────────────────────────────────────────
@@ -553,10 +569,11 @@ namespace PJ1.Simulation
             using var positions = _visionUnits.ToComponentDataArray<Position>(Allocator.TempJob);
             using var teams = _visionUnits.ToComponentDataArray<Team>(Allocator.TempJob);
             using var cores = _visionUnits.ToComponentDataArray<UnitCore>(Allocator.TempJob);
+            using var strategies = _visionUnits.ToComponentDataArray<UnitStrategy>(Allocator.TempJob);
             var handles = new NativeList<JobHandle>(_visions.Count, Allocator.Temp);
             foreach (var vision in _visions.Values)
                 if (only == null || vision == only)
-                    handles.Add(vision.CreateJob(_grid, positions, teams, cores).Schedule());
+                    handles.Add(vision.CreateJob(_grid, positions, teams, cores, strategies).Schedule());
             JobHandle.CompleteAll(handles.AsArray());
             handles.Dispose();
         }

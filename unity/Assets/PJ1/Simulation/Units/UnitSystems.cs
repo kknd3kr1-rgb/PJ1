@@ -48,7 +48,7 @@ namespace PJ1.Simulation
 
         public void OnCreate(ref SystemState state)
         {
-            _units = SystemAPI.QueryBuilder().WithAll<TickStart, UnitCore, Team, Health, IncomingDamage>().Build();
+            _units = SystemAPI.QueryBuilder().WithAll<TickStart, UnitCore, Team, Health, IncomingDamage, UnitStealth>().Build();
             state.RequireForUpdate<BattleContext>();
         }
 
@@ -70,13 +70,15 @@ namespace PJ1.Simulation
             public NativeParallelMultiHashMap<int, TargetGridEntry>.ParallelWriter Grid;
             public UnitGridInfo Info;
 
-            void Execute(Entity entity, in TickStart start, in UnitCore core, in Team team, in Health health, in IncomingDamage incoming)
+            void Execute(Entity entity, in TickStart start, in UnitCore core, in Team team, in Health health, in IncomingDamage incoming,
+                         in UnitStealth stealth)
             {
                 if (health.Value <= 0f) return;
                 Grid.Add(Info.Key(Info.CellOf(start.Value)), new TargetGridEntry
                 {
                     Entity = entity, Position = start.Value, Radius = core.Stats.Radius, Team = team.Value,
                     TeamIndex = core.TeamIndex, IsScout = core.Stats.IsScout, Hp = health.Value, Incoming = incoming.Value,
+                    HiddenFrom = stealth.HiddenMask(team.Value),
                 });
             }
         }
@@ -180,6 +182,7 @@ namespace PJ1.Simulation
                 Terrain = context.Terrain,
                 Healths = SystemAPI.GetComponentLookup<Health>(),
                 Combats = SystemAPI.GetComponentLookup<UnitCombat>(),
+                Stealths = SystemAPI.GetComponentLookup<UnitStealth>(),
                 Orders = SystemAPI.GetComponentLookup<UnitOrder>(true),
                 Positions = SystemAPI.GetComponentLookup<Position>(true),
                 Starts = SystemAPI.GetComponentLookup<TickStart>(true),
@@ -210,6 +213,7 @@ namespace PJ1.Simulation
             [ReadOnly] public TerrainGrid Terrain;
             public ComponentLookup<Health> Healths;
             public ComponentLookup<UnitCombat> Combats;
+            public ComponentLookup<UnitStealth> Stealths;
             [ReadOnly] public ComponentLookup<UnitOrder> Orders;
             [ReadOnly] public ComponentLookup<Position> Positions;
             [ReadOnly] public ComponentLookup<TickStart> Starts;
@@ -234,6 +238,13 @@ namespace PJ1.Simulation
                         var c = Combats[d.Target];
                         c.HasEngaged = true;
                         Combats[d.Target] = c;
+                    }
+                    if (Stealths.HasComponent(d.Target))
+                    {
+                        var st = Stealths[d.Target];   // 맞으면 바로 숨은 상태가 풀린다
+                        st.Concealed = false;
+                        st.StillInForest = 0f;
+                        Stealths[d.Target] = st;
                     }
                 }
 

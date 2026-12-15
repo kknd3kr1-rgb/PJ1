@@ -15,6 +15,49 @@ namespace PJ1.Simulation
 
         /// <summary>병종 번호 (<see cref="UnitCatalog.All"/> 순서). 능력치로만 만든 유닛은 -1.</summary>
         public int TypeId;
+
+        /// <summary>전장 전체에서 만든 순서 (core Unit.Id). AI 가 유닛을 정해진 순서로 보려고 쓴다.</summary>
+        public int Id;
+    }
+
+    /// <summary>
+    /// 숲 은신 상태 (<see cref="ForestStealth"/>). 정찰대가 숲에서 멈춰 있고 싸우지 않으면 숨고,
+    /// 숨은 동안은 <see cref="RevealedTo"/> 에 든 팀(가까이 온 적 팀)만 본다.
+    /// </summary>
+    public struct UnitStealth : IComponentData
+    {
+        public bool Concealed;
+
+        /// <summary>은신 중에도 이 유닛을 보는 팀 (비트).</summary>
+        public int RevealedTo;
+
+        /// <summary>숲에서 멈춰 있은 시간 (초)과 지난 확인 때 위치.</summary>
+        public float StillInForest;
+        public float2 CheckPosition;
+
+        /// <summary>이 팀에게 숨겨져 있는지 (ownTeam = 이 유닛의 팀).</summary>
+        public bool IsHiddenFrom(byte ownTeam, byte team) => Concealed && team != ownTeam && (RevealedTo & (1 << (team & 31))) == 0;
+
+        /// <summary>숨겨져 있는 팀 비트 (대상 찾기 격자용).</summary>
+        public int HiddenMask(byte ownTeam) => Concealed ? ~RevealedTo & ~(1 << (ownTeam & 31)) : 0;
+    }
+
+    /// <summary>요충지 주둔·AI 운용 상태 (core Unit 의 HeldPoint·GarrisonPoint·AutoExplore).</summary>
+    public struct UnitStrategy : IComponentData
+    {
+        /// <summary>주둔해 보너스를 받고 있는 요충지 번호 (-1 = 없음)와 그 보너스.</summary>
+        public int HeldPoint;
+        public float SightBonus;
+        public float DamageTakenMultiplier;
+
+        /// <summary>AI 가 지키라고 둔 요충지 위치. 주둔 병력은 싸운 뒤에도 시야 안 적만 찾는다.</summary>
+        public bool HasGarrison;
+        public float2 GarrisonPoint;
+
+        /// <summary>정찰대 자동 탐색이 켜져 있는지 (<see cref="ScoutExplorer"/>).</summary>
+        public bool AutoExplore;
+
+        public static UnitStrategy Initial => new UnitStrategy { HeldPoint = -1, DamageTakenMultiplier = 1f };
     }
 
     /// <summary>바라보는 방향 (단위 벡터).</summary>
@@ -152,6 +195,9 @@ namespace PJ1.Simulation
         public bool IsScout;
         public float Hp;
         public float Incoming;
+
+        /// <summary>숲 은신으로 이 유닛을 못 보는 팀 (비트).</summary>
+        public int HiddenFrom;
     }
 
     /// <summary>대상 찾기 격자의 칸 규칙 (맵 원점 중심, 맵 밖은 가장자리 칸으로).</summary>

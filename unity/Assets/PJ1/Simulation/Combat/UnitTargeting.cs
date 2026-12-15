@@ -77,6 +77,7 @@ namespace PJ1.Simulation
                         do
                         {
                             if (e.Team == myTeam || e.Entity == ignored) continue;
+                            if ((e.HiddenFrom & (1 << (myTeam & 31))) != 0) continue;   // 숲에 숨은 적은 못 본다
                             if (filter == TargetFilter.EnemyScout && !e.IsScout) continue;
                             if (filter == TargetFilter.Unreserved)
                             {

@@ -71,12 +71,13 @@ namespace PJ1.Simulation
         public bool IsVisible(float2 p) => At(p) == Visibility.Visible;
 
         /// <summary>갱신 잡을 만든다 (유닛 위치·팀·능력치 배열은 여러 팀이 같이 읽는다).</summary>
-        internal VisionUpdateJob CreateJob(in TerrainGrid terrain, NativeArray<Position> positions, NativeArray<Team> teams, NativeArray<UnitCore> cores)
+        internal VisionUpdateJob CreateJob(in TerrainGrid terrain, NativeArray<Position> positions, NativeArray<Team> teams, NativeArray<UnitCore> cores,
+                                           NativeArray<UnitStrategy> strategies)
         {
             Version++;
             return new VisionUpdateJob
             {
-                Terrain = terrain, Positions = positions, Teams = teams, Cores = cores, Team = Team,
+                Terrain = terrain, Positions = positions, Teams = teams, Cores = cores, Strategies = strategies, Team = Team,
                 State = _state, VisibleCells = _visibleCells, CellRadius = _cellRadius, Sources = _sources,
             };
         }
@@ -98,6 +99,7 @@ namespace PJ1.Simulation
         [ReadOnly] public NativeArray<Position> Positions;
         [ReadOnly] public NativeArray<Team> Teams;
         [ReadOnly] public NativeArray<UnitCore> Cores;
+        [ReadOnly] public NativeArray<UnitStrategy> Strategies;
         public byte Team;
         public NativeArray<byte> State;
         public NativeList<int> VisibleCells;
@@ -120,7 +122,7 @@ namespace PJ1.Simulation
                 var p = Positions[i].Value;
                 var c = Terrain.CellOf(p);
                 if (!Terrain.InBounds(c)) continue;
-                float sight = CombatRules.UnitSight(Cores[i].Stats, Terrain.InfoAt(c), 0f);
+                float sight = CombatRules.UnitSight(Cores[i].Stats, Terrain.InfoAt(c), Strategies[i].SightBonus);
                 int r = math.max(1, (int)math.ceil(sight / cs));
                 int index = c.y * w + c.x;
                 if (CellRadius[index] == 0) Sources.Add(index);

@@ -41,6 +41,8 @@ namespace PJ1.Simulation
                 Teams = SystemAPI.GetComponentLookup<Team>(true),
                 Healths = SystemAPI.GetComponentLookup<Health>(true),
                 Incoming = SystemAPI.GetComponentLookup<IncomingDamage>(true),
+                Stealths = SystemAPI.GetComponentLookup<UnitStealth>(true),
+                Strategies = SystemAPI.GetComponentLookup<UnitStrategy>(true),
                 Damage = damage.AsParallelWriter(),
                 Shots = shots.AsParallelWriter(),
                 ChaseRequests = chase.AsParallelWriter(),
@@ -49,16 +51,21 @@ namespace PJ1.Simulation
             }.ScheduleParallel(state.Dependency);
             state.Dependency.Complete();
 
-            // 근접 피해 → 피해 목록 (⑤ 에서 정렬해 적용하므로 넣는 순서는 상관없다)
-            while (damage.TryDequeue(out var d)) context.Damage.Add(d);
+            // 근접 피해 → 피해 목록 (⑤ 에서 정렬해 적용하므로 넣는 순서는 상관없다). 공격하면 바로 숨은 상태가 풀린다
+            var em = state.EntityManager;
+            while (damage.TryDequeue(out var d))
+            {
+                context.Damage.Add(d);
+                Reveal(em, d.Attacker);
+            }
 
             // 투사체: (팀, 팀 안 순번) 순으로 만든다 (병렬 처리 순서와 무관하게)
             var shotList = shots.ToArray(Allocator.Temp);
             shotList.Sort(new ShotOrder());
-            var em = state.EntityManager;
             for (int i = 0; i < shotList.Length; i++)
             {
                 var s = shotList[i];
+                Reveal(em, s.Owner);
                 var entity = em.CreateEntity();
                 em.AddComponentData(entity, new Projectile
                 {
@@ -80,6 +87,15 @@ namespace PJ1.Simulation
             damage.Dispose();
             shots.Dispose();
             chase.Dispose();
+        }
+
+        static void Reveal(EntityManager em, Entity unit)
+        {
+            var stealth = em.GetComponentData<UnitStealth>(unit);
+            if (!stealth.Concealed && stealth.StillInForest == 0f) return;
+            stealth.Concealed = false;
+            stealth.StillInForest = 0f;
+            em.SetComponentData(unit, stealth);
         }
 
         struct ShotOrder : IComparer<ShotRequest>
@@ -106,6 +122,8 @@ namespace PJ1.Simulation
             [ReadOnly] public ComponentLookup<Team> Teams;
             [ReadOnly] public ComponentLookup<Health> Healths;
             [ReadOnly] public ComponentLookup<IncomingDamage> Incoming;
+            [ReadOnly] public ComponentLookup<UnitStealth> Stealths;
+            [ReadOnly] public ComponentLookup<UnitStrategy> Strategies;
             public NativeQueue<DamageEvent>.ParallelWriter Damage;
             public NativeQueue<ShotRequest>.ParallelWriter Shots;
             public NativeQueue<ChaseRequest>.ParallelWriter ChaseRequests;
@@ -128,7 +146,7 @@ namespace PJ1.Simulation
                 }
                 else
                 {
-                    var target = CurrentTarget(ref combat, order, core, team.Value, start.Value);
+                    var target = CurrentTarget(self, ref combat, order, core, team.Value, start.Value);
                     if (target != Entity.Null)
                     {
                         UpdateCombat(self, ref position.Value, ref facing.Value, ref motion, ref combat, core, team.Value, start.Value, target);
@@ -159,12 +177,15 @@ namespace PJ1.Simulation
             }
 
             bool IsValidTarget(Entity target, byte myTeam)
-                => target != Entity.Null && Cores.HasComponent(target) && Healths[target].Value > 0f && Teams[target].Value != myTeam;
+                => target != Entity.Null && Cores.HasComponent(target) && Healths[target].Value > 0f && Teams[target].Value != myTeam
+                   && !Stealths[target].IsHiddenFrom(Teams[target].Value, myTeam);   // 숲에 숨으면 놓친다
 
-            float Sight(in UnitStats stats, float2 start) => CombatRules.UnitSight(stats, Terrain.InfoAt(start), 0f);
+            /// <summary>지형 높이와 요충지(고지) 주둔 보너스를 반영한 시야.</summary>
+            float Sight(Entity self, in UnitStats stats, float2 start)
+                => CombatRules.UnitSight(stats, Terrain.InfoAt(start), Strategies[self].SightBonus);
 
             /// <summary>공격 대상을 정리하고 돌려준다. 없으면 새로 찾고, 자동 대상이면 더 가까운 적으로 바꾼다.</summary>
-            Entity CurrentTarget(ref UnitCombat combat, in UnitOrder order, in UnitCore core, byte myTeam, float2 start)
+            Entity CurrentTarget(Entity self, ref UnitCombat combat, in UnitOrder order, in UnitCore core, byte myTeam, float2 start)
             {
                 var target = combat.Target;
                 if (!IsValidTarget(target, myTeam))
@@ -175,8 +196,13 @@ namespace PJ1.Simulation
                     combat.SearchTimer -= Dt;
                     if (combat.SearchTimer > 0f) return Entity.Null;
 
+                    // 숲에 숨은 정찰대는 먼저 덤비지 않는다 (맞거나 명령받으면 움직임)
+                    if (Stealths[self].Concealed && order.Kind != OrderKind.AttackMove) return Entity.Null;
+
                     // 공격 이동 중이면 시야 안만, 이미 싸운 유닛은 남은 적이 어디 있든 찾아간다
-                    float range = order.Kind != OrderKind.AttackMove && combat.HasEngaged ? float.MaxValue : Sight(core.Stats, start);
+                    // 요충지 주둔 병력은 시야 안만 (멀리 쫓아가 요충지를 비우지 않게)
+                    float range = order.Kind != OrderKind.AttackMove && combat.HasEngaged && !Strategies[self].HasGarrison
+                        ? float.MaxValue : Sight(self, core.Stats, start);
                     target = FindNearestEnemy(combat, core.Stats, myTeam, start, range);
                     if (target != Entity.Null) UnitCombatRules.SetAutoTarget(ref combat, target);
                     else combat.SearchTimer = UnitCombatRules.SearchInterval;
@@ -189,7 +215,7 @@ namespace PJ1.Simulation
                     if (combat.RetargetTimer <= 0f)
                     {
                         combat.RetargetTimer = UnitCombatRules.RetargetInterval;
-                        var nearest = FindNearestEnemy(combat, core.Stats, myTeam, start, Sight(core.Stats, start));
+                        var nearest = FindNearestEnemy(combat, core.Stats, myTeam, start, Sight(self, core.Stats, start));
                         if (nearest != Entity.Null && nearest != target
                             && math.distance(start, Starts[nearest].Value) < math.distance(start, Starts[target].Value) - 1f)
                         {
@@ -351,7 +377,8 @@ namespace PJ1.Simulation
                         }
                     }
                     var targetStart = Starts[target].Value;
-                    float damage = CombatRules.ComputeDamage(stats, Cores[target].Stats, myTerrain, Terrain.InfoAt(targetStart), false);
+                    float damage = CombatRules.ComputeDamage(stats, Cores[target].Stats, myTerrain, Terrain.InfoAt(targetStart), false)
+                                   * Strategies[target].DamageTakenMultiplier;   // 협로·협곡 주둔 보너스
                     Shots.Enqueue(new ShotRequest
                     {
                         Owner = self, OwnerTeam = myTeam, OwnerTeamIndex = core.TeamIndex, Target = target,
@@ -361,7 +388,8 @@ namespace PJ1.Simulation
                 else
                 {
                     bool charging = motion.RunDistance >= CombatRules.ChargeDistance;
-                    float damage = CombatRules.ComputeDamage(stats, Cores[target].Stats, myTerrain, Terrain.InfoAt(Starts[target].Value), charging);
+                    float damage = CombatRules.ComputeDamage(stats, Cores[target].Stats, myTerrain, Terrain.InfoAt(Starts[target].Value), charging)
+                                   * Strategies[target].DamageTakenMultiplier;
                     Damage.Enqueue(new DamageEvent
                     {
                         Target = target, Amount = damage, Attacker = self, AttackerTeam = myTeam, AttackerTeamIndex = core.TeamIndex,
