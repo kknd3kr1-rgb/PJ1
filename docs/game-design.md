@@ -1,6 +1,6 @@
 # 게임 설계: 병종 상성과 지형
 
-초안 (2026-12-11). 수치는 `core/UnitCatalog.cs`, `core/CombatRules.cs`, `core/TerrainInfo.cs` 에 있으며 플레이 테스트 후 조정한다.
+초안 (2026-12-11). 수치는 `unity/Assets/PJ1/Simulation/Combat/UnitCatalog.cs`·`CombatRules.cs`, `Simulation/Terrain/TerrainInfo.cs` 에 있으며 플레이 테스트 후 조정한다.
 
 ## 1. 피해 계산 순서
 1. 기본 피해 × **피해 종류·방어구 배율** (아래 표)
@@ -50,7 +50,7 @@
 
 ![피해 배율표](images/damage-matrix.svg)
 
-(표 다시 만들기: `PJ1_WRITE_TABLES=1 dotnet test tests/PJ1.Core.Tests -c Release --filter BalanceTables` → `python tools/damage_matrix_svg.py docs/tables/damage-multipliers.md docs/images/damage-matrix.svg`)
+(표 다시 만들기: unity 폴더에서 `$env:PJ1_WRITE_TABLES='1'; unity test . --mode EditMode --filter BalanceTables` → `python tools/damage_matrix_svg.py docs/tables/damage-multipliers.md docs/images/damage-matrix.svg`)
 
 | 공격 \ 방어 | 창병 | 검병 | 단검병 | 망치병 | 정찰병 | 궁병 | 장궁병 | 석궁병 | 기병(검) | 창기병 | 기마궁수 | 중갑기병 | 기병 정찰대 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -133,7 +133,7 @@
 - 화면 높이: 단계 × 1.2m (5단계 = 6m), 절벽 7m. 높은 산일수록 밝게, 4단계 이상(기병 불가)은 회색빛.
 
 ## 4. 맵 생성
-`core/MapGenerator.cs` 가 시드로 랜덤 맵을 만든다 (같은 시드 = 같은 맵). 게임은 시작마다 무작위 시드, Ctrl+F5 로 새 맵, `--seed=N` 으로 재현.
+`Simulation/Terrain/MapGenerator.cs` 가 시드로 랜덤 맵을 만든다 (같은 시드 = 같은 맵). 게임은 시작마다 무작위 시드, Ctrl+F5 로 새 맵, `--seed=N` 으로 재현.
 1. 산맥: 능선형 노이즈(가늘고 길게 이어짐) × 넓은 노이즈(산이 몰리는 지역) 상위 16% → 산 / 습도 노이즈 상위 들판 → 숲
 2. 산 높이: 산 가장자리 1단계에서 안쪽으로 `MountainStepCells` 칸(게임 맵 3칸 = 6m)마다 한 단계씩 높아져 봉우리 5단계. 이웃 칸끼리 두 단계 이상 차이 나지 않는다 (협곡·절벽 옆 제외)
 3. 강·협곡: 맵당 1개(60%)·2개(30%)·3개(10%). 강 = 맵 한쪽 끝에서 맞은편까지 굽이치는 계곡 띠 (512칸 맵에서 폭 6~11칸), 협곡 = 높은 산 한가운데에서 양쪽으로 산 밖까지 뚫은 폭 2칸 통로
@@ -203,19 +203,19 @@
 - 정찰대(보병 정찰병·기병 정찰대)를 선택하고 **X** 를 누르면 자동 탐색이 켜진다. 다시 누르면 꺼진다. 직접 명령(이동·공격·순찰·정지)을 내리면 꺼진다.
 - 맵을 32m 구역으로 나눠 팀의 탐색 정찰대가 마지막으로 들른 시각을 기억하고, "오래 안 간 곳일수록·가까울수록" 좋은 구역으로 보낸다. 여러 정찰대는 서로 다른 구역으로 흩어진다.
 - 싸우는 중이면 끝날 때까지 기다리고, 도착했거나 너무 오래 걸리면(막힘) 다음 구역을 고른다. 팀 AI 는 자동 탐색 중인 정찰대에게 공격 명령을 내리지 않는다.
-- 전장의 안개와 따로 자기 기억으로 판단한다 (시뮬레이터에서도 같은 방식). 규칙 코드는 `core/ScoutExplorer.cs`.
+- 전장의 안개와 따로 자기 기억으로 판단한다 (시뮬레이터에서도 같은 방식). 규칙 코드는 `Simulation/Scouting/ScoutExplorer.cs`.
 - 추후 검토: 적을 만나면 피하기·적 위치 보고, 안개의 미탐색 칸 우선, AI 팀 정찰대 자동 사용, 카드·아이콘 표시.
 
 ### 정찰의 가치: 정보 획득과 정보 차단 (사용자 결정 2026-12-14, 1차 구현)
 정찰대는 지형을 알아내는 수단이자, 본대를 주둔시킬 요충지(산맥·절벽 사이 길)를 먼저 찾아 차지하게 하는 수단이다. 반대로 상대 정찰병을 죽이면 상대 정보를 끊을 수 있다. 이를 드러내는 장치:
-- **요충지 발견 표시**: 맵이 만들어질 때 요충지를 찾는다 (`core/StrategicPoints.cs`).
+- **요충지 발견 표시**: 맵이 만들어질 때 요충지를 찾는다 (`Simulation/Scouting/StrategicPoints.cs`).
   - 고지 ▲: 2단계 이상 산 덩어리의 가장 높은 곳 한가운데. 높고 넓은 순으로 최대 12곳.
   - 협로 ◆: 절벽·2단계 이상 산 사이 폭 약 18m 이하의 낮은 길로, 양쪽 끝이 넓게 트이는 곳. 가장 좁은 곳 하나씩, 최대 12곳.
   - 협곡 ◆: 협곡 지형 덩어리의 한가운데.
   - 가까운 요충지(40m 안)는 하나로 합친다.
   - 안개가 켜져 있으면 **한 번이라도 본 요충지만** 화면·미니맵에 표시된다 → 먼저 정찰한 쪽이 먼저 안다.
   - 반경 16m 안에 5기 이상 모인 팀이 있으면 "주둔"으로 보고 그 팀 색으로 칠한다. 지금 안 보이는 요충지는 마지막으로 본 주둔 팀을 보여 준다.
-- **적 마지막 목격**: 시야에서 사라진 적 무리를 24m 칸·팀별로 묶어 "적 N · M초 전" 점선 원으로 남긴다 (`core/EnemySightings.cs`).
+- **적 마지막 목격**: 시야에서 사라진 적 무리를 24m 칸·팀별로 묶어 "적 N · M초 전" 점선 원으로 남긴다 (`Simulation/Scouting/EnemySightings.cs`).
   - 오래될수록 흐려지고, 180초가 지나면 사라진다. 그 자리를 다시 봤는데 적이 없으면 지운다.
   - 정찰병을 잃으면 새 정보가 들어오지 않아 표시가 그대로 낡는다.
 - **적 AI**:
@@ -238,7 +238,7 @@
   - 맵이 안 보인다. 자기 시야 안의 적과 적 마지막 목격만으로 공격 목표를 정한다.
   - 아는 요충지 중 본대에서 가까운 곳(고지는 단계만큼 우대) 최대 3곳에 20기씩 보내 지키고, 그 자리 병력은 공격에 빼 가지 않는다.
   - 시뮬레이터(자동 테스트·--reveal)의 AI 는 예전처럼 맵 전체를 보고 요충지를 확보하지 않는다.
-- 숲 은신 (`core/ForestStealth.cs`):
+- 숲 은신 (`Simulation/Scouting/StrategicPoints.cs` 의 ForestStealth):
   - 정찰대가 숲에서 1.5초 이상 멈춰 있고 1.5초 안에 공격하지 않았으면 숨는다.
   - 숨으면 적은 6m 안에서만 보고 공격할 수 있다 (화면·미니맵·AI·자동 공격 모두).
   - 숨은 정찰대는 먼저 덤비지 않는다.
@@ -267,4 +267,4 @@
 - 카드 클릭 또는 F1~F9: 그 부대 유닛만 선택 (Shift 추가, 두 번 누르면 부대로 화면 이동). Ctrl+숫자 부대 지정은 그대로 따로 있다.
 - 프리셋은 게임 화면에서 만들고 고칠 수 있고, `user://squad_presets.json` 에 저장해 다음 게임에서도 쓴다. 추후 게임 시작 전 대기 화면에서도 제공.
 - 단축키 변경: 전군 선택 F2 → `` ` `` (숫자 1 왼쪽), 새 맵 F5 → Ctrl+F5.
-- 규칙 코드는 `core/Squads.cs` (SquadRoster·SquadPreset·SquadPresetLibrary), 화면은 `game/scripts/SquadBar.cs`·`SquadPresetEditor.cs`.
+- 규칙 코드는 `Simulation/Squads/Squads.cs` (SquadRoster·SquadPreset·SquadPresetLibrary), 화면은 `game/scripts/SquadBar.cs`·`SquadPresetEditor.cs`.

@@ -38,7 +38,7 @@
    - AI (TeamAi), 정찰 자동 탐색, 요충지·주둔 보너스, 적 목격, 숲 은신 — **완료 (2026-12-15)**: `Simulation/Scouting`(StrategicPoints·ForestStealth·EnemySightings·ScoutExplorer·TeamAi, Battlefield 의 주둔 판정 30틱·은신 갱신 10틱). 은신·주둔 상태는 컴포넌트 `UnitStealth`·`UnitStrategy`; 은신은 대상 찾기 격자에 "못 보는 팀" 비트로 넣어 병렬 대상 찾기에서 거른다. 주둔 보너스는 유닛 판단(시야·받는 피해)과 시야 잡(시야)에 반영. AI·정찰·목격은 몇 틱에 한 번만 돌므로 관리 코드로 두고 `Battlefield.Units()`(유닛 사본 목록, 상태가 바뀔 때만 다시 만듦)를 읽는다. 유닛 순서는 UnitCore.Id(만든 순서). core 와 다른 점: 숨은 정찰대 주변 적은 틱 시작 격자로 찾고 지금 위치로 거리를 잰다. EditMode 245개 통과. **규칙 옮기기 끝** — core/·tests/ 는 이제 지워도 된다 (사용자 확인 후).
 5. **화면 옮기기**: 쿼터뷰 직교 카메라(Q/E 회전, 휠 줌인만), 회화풍 지형·숲(CC0 텍스처, docs/asset-credits.md), 선 캐릭터, 미니맵, HUD·카드. (그래픽 세션)
 6. **자동 테스트**: 드래그 선택 → 우클릭 이동 → 도착 등 기존 AutoTest 단계를 PlayMode 테스트 또는 `-executeMethod` 자동 테스트로 옮긴다.
-7. **정리**: core/·tests/ 삭제, CLAUDE.md·메모리의 도구 경로 갱신.
+7. **정리**: core/·tests/ 삭제, CLAUDE.md·메모리의 도구 경로 갱신. — core/·tests/ 삭제 **완료 (2026-12-16)**: 밸런스 표 생성기는 `Tests/EditMode/BalanceTables.cs` 로 옮김 (PJ1_WRITE_TABLES=1 일 때만 docs/tables 를 다시 만듦), 문서 경로는 Simulation 쪽으로 갱신.
 
 ## 성능 시험 결과 (2026-12-14, 3단계)
 - 조건:

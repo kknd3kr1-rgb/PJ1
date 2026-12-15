@@ -23,6 +23,6 @@
 - **화면**: 3D 지형 + 비스듬히 내려다보는 직교(Orthographic) 카메라로 쿼터뷰 구성. Q/E 회전, 휠 줌인(기본 크기까지 줌아웃).
 - **엔진/언어**: Unity 6 LTS + DOTS (Entities, Burst, Jobs, Entities Graphics) + C#. (2026-12-14 Godot 4 에서 이전 결정. 계획·진행은 [docs/unity-migration.md](docs/unity-migration.md))
 - **코드 구조**: 게임 규칙(유닛 능력치, 전투 계산, 자원·생산, AI 판단)은 ECS 시뮬레이션 계층(`Simulation`)에 두고, 계산 자체는 `Unity.Mathematics` 만 쓰는 정적 함수로 분리해 테스트한다. 렌더링·입력·카메라·UI·사운드(`Presentation`)는 시뮬레이션 데이터를 읽기만 하는 얇은 층으로 둔다. 유닛마다 GameObject 를 만들지 않는다 (엔티티 + 인스턴싱).
-- **폴더 구조**: `unity/` = 유니티 프로젝트 (`Assets/PJ1/Simulation`, `Assets/PJ1/Presentation`, `Assets/PJ1/Tests`), `docs/` = 문서 (병종·지형 설계는 docs/game-design.md). 옮기는 동안 `core/`(이전 순수 C# 규칙)와 `tests/PJ1.Core.Tests` 는 규칙·수치의 명세로만 남기고 새 기능을 넣지 않는다. 해당 규칙이 유니티로 옮겨지면 지운다.
+- **폴더 구조**: `unity/` = 유니티 프로젝트 (`Assets/PJ1/Simulation`, `Assets/PJ1/Presentation`, `Assets/PJ1/Tests`), `docs/` = 문서 (병종·지형 설계는 docs/game-design.md). (이전 순수 C# 규칙 `core/`·`tests/` 는 유니티로 모두 옮기고 2026-12-16 지움. 옛 코드는 git 기록에 있다.)
 - **빌드·검증**: Unity 에디터를 명령줄 `-batchmode` 로 실행해 테스트(`-runTests`, EditMode·PlayMode)와 자동 테스트를 돌린다 (명령은 docs/unity-migration.md 의 "명령"). 기능을 추가하면 자동 테스트에도 검증 단계를 추가한다. 게임 창은 사용자가 요청할 때만 띄운다.
 - **작업 방식**: 사용자는 코딩하지 않는다. 코드·장면·설정 파일은 모두 Claude 가 텍스트로 작성하고, 가능한 한 명령줄로 실행·빌드·검증한다. 사용자에게는 설치·플레이 확인 등 꼭 필요한 조작만 요청한다.
