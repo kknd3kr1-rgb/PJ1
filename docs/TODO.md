@@ -9,7 +9,7 @@
 - [ ] 실제 지형 참고 맵: core/RealTerrainImport.cs (SRTM .hgt → 계곡·평지·산 1~5·절벽) (테스트 세션 작성), 코딩 세션 리뷰 통과(Godot 참조·core 규칙 위반 없음). 단계 나누는 방식 두 가지(Mode: Rank 높이 순위 / Absolute 중간 높이 기준 150m 당 1단계·30m 이상 낮으면 계곡) 넣음, 테스트 9개 통과. 게임 연결(--hgt=경로 --hgt-size --hgt-x/y --hgt-mode=absolute)·시작 지점 평지 보장 넣음, 가짜 hgt 로 headless 통과(Rank·Absolute). 남은 것: 실제 SRTM 자료 내려받기는 사용자 승인 필요 (2026-12-12 · 착수 2026-12-14)
 
 
-- [ ] [그래픽] 유니티 화면 1차 (2026-12-14 사용자 "유니티 그래픽 작업 시작해줘"): Assets/PJ1/Presentation — 쿼터뷰 직교 카메라(Q/E·휠 줌인만·방향키·가장자리), 회화풍 지형(Godot 보관본 셰이더를 URP HLSL 로, CC0 텍스처), 숲(조각별 인스턴싱·시야 밖 조각 생략), 선 유닛(Position+Team 엔티티 → Burst 로 화면 안만 골라 RenderMeshPrimitives, 걷기·내려치기 셰이더 동작), 임시 데모 지형·데모 부대 1,000기. C# 컴파일 확인(유니티 밖), 유니티 가져오기·셰이더 확인과 화면 확인 남음. Godot 그래픽 항목(지형 스타일·병종 모션·배경 개선)은 Godot 삭제로 끝, 수치는 docs/graphics-godot-archive
+- [ ] [그래픽] 유니티 화면 1차 (2026-12-14 사용자 "유니티 그래픽 작업 시작해줘"): Assets/PJ1/Presentation — 쿼터뷰 직교 카메라(Q/E·휠 줌인만·방향키·가장자리), 회화풍 지형(Godot 보관본 셰이더를 URP HLSL 로, CC0 텍스처), 숲(조각별 인스턴싱·시야 밖 조각 생략), 선 유닛(Position+Team 엔티티 → Burst 로 화면 안만 골라 RenderMeshPrimitives, 걷기·내려치기 셰이더 동작), 임시 데모 지형·데모 부대 1,000기. 컴파일·셰이더·텍스처 가져오기 batchmode 확인 통과, 커밋 09645cf. 실제 화면 확인(창 필요, 사용자 승인 대기) 남음. Godot 그래픽 항목(지형 스타일·병종 모션·배경 개선)은 Godot 삭제로 끝, 수치는 docs/graphics-godot-archive
 
 ## 다음에 할 일 (순서대로)
 - [ ] 창 모드 확인 (사용자 승인 필요): 미니맵·HUD 잘림, 드래그·이동, HP바, 단축키·방향키·가장자리 이동, 부대 카드·프리셋 편집 창 모양 (2026-12-12)
