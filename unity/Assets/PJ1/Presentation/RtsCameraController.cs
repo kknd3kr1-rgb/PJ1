@@ -1,0 +1,132 @@
+using Unity.Mathematics;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace PJ1.Presentation
+{
+    /// <summary>
+    /// 쿼터뷰 직교 카메라. 비스듬히(35°) 내려다보고, Q/E 로 돌리고, 휠로 줌인만 한다 (기본 크기보다 넓게 줌아웃하지 않음).
+    /// 방향키·화면 가장자리로 움직이고, 맵 밖으로 나가지 않는다. 카메라는 바라보는 지면 점(Focus)을 기준으로 놓인다.
+    /// </summary>
+    [RequireComponent(typeof(Camera))]
+    public sealed class RtsCameraController : MonoBehaviour
+    {
+        /// <summary>내려다보는 각도 (도).</summary>
+        public float Pitch = 35f;
+        /// <summary>기본(가장 넓은) 화면 세로 절반 크기 (m).</summary>
+        public float DefaultSize = 60f;
+        /// <summary>가장 가까운 줌 (m).</summary>
+        public float MinSize = 12f;
+        /// <summary>Q/E 회전 속도 (도/초).</summary>
+        public float RotateSpeed = 90f;
+        /// <summary>화면 이동 속도 (화면 세로 크기 배수/초).</summary>
+        public float PanSpeed = 1.4f;
+        /// <summary>가장자리 스크롤 판정 폭 (픽셀). 0 이면 끈다.</summary>
+        public float EdgePixels = 6f;
+
+        public Camera Camera { get; private set; }
+        public float3 Focus { get; private set; }
+        public float Yaw { get; private set; } = 45f;
+
+        private float _targetSize;
+        private float2 _mapHalf = new float2(256, 256);
+        private System.Func<float2, float> _heightAt = _ => 0f;
+
+        private void Awake()
+        {
+            Camera = GetComponent<Camera>();
+            Camera.orthographic = true;
+            Camera.orthographicSize = _targetSize = DefaultSize;
+            Camera.nearClipPlane = 1f;
+            Camera.farClipPlane = 2000f;
+        }
+
+        public void Init(float2 mapHalf, System.Func<float2, float> heightAt, float2 start)
+        {
+            _mapHalf = mapHalf;
+            _heightAt = heightAt;
+            CenterOn(start);
+        }
+
+        public void CenterOn(float2 ground)
+        {
+            ground = math.clamp(ground, -_mapHalf, _mapHalf);
+            Focus = new float3(ground.x, _heightAt(ground), ground.y);
+            Place();
+        }
+
+        private void Update()
+        {
+            var kb = Keyboard.current;
+            var mouse = Mouse.current;
+            float dt = Time.unscaledDeltaTime;
+
+            if (kb != null)
+            {
+                if (kb.qKey.isPressed) Yaw -= RotateSpeed * dt;
+                if (kb.eKey.isPressed) Yaw += RotateSpeed * dt;
+                Yaw = Mathf.Repeat(Yaw, 360f);
+            }
+
+            if (mouse != null)
+            {
+                float wheel = mouse.scroll.ReadValue().y;
+                if (wheel != 0f) _targetSize = math.clamp(_targetSize * (wheel > 0 ? 0.85f : 1f / 0.85f), MinSize, DefaultSize);
+            }
+            Camera.orthographicSize = Mathf.Lerp(Camera.orthographicSize, _targetSize, 1f - Mathf.Exp(-12f * dt));
+
+            // 화면 이동: 방향키 + 가장자리
+            float2 move = float2.zero;
+            if (kb != null)
+            {
+                if (kb.leftArrowKey.isPressed) move.x -= 1;
+                if (kb.rightArrowKey.isPressed) move.x += 1;
+                if (kb.upArrowKey.isPressed) move.y += 1;
+                if (kb.downArrowKey.isPressed) move.y -= 1;
+            }
+            if (mouse != null && EdgePixels > 0 && Application.isFocused)
+            {
+                var p = mouse.position.ReadValue();
+                if (p.x <= EdgePixels) move.x -= 1;
+                if (p.x >= Screen.width - EdgePixels) move.x += 1;
+                if (p.y <= EdgePixels) move.y -= 1;
+                if (p.y >= Screen.height - EdgePixels) move.y += 1;
+            }
+            if (math.any(move != 0))
+            {
+                // 화면 기준 방향을 지면 방향으로 (카메라가 Yaw 만큼 돌아 있다)
+                float r = math.radians(Yaw);
+                float2 right = new float2(math.cos(r), -math.sin(r));
+                float2 forward = new float2(math.sin(r), math.cos(r));
+                float2 delta = (right * move.x + forward * move.y) * (Camera.orthographicSize * PanSpeed * dt);
+                CenterOn(Focus.xz + delta);
+            }
+            Place();
+        }
+
+        /// <summary>Focus 를 바라보도록 카메라를 놓는다 (직교라 거리는 가리기만 피하면 된다).</summary>
+        private void Place()
+        {
+            var rot = Quaternion.Euler(Pitch, Yaw, 0f);
+            transform.SetPositionAndRotation((Vector3)Focus - rot * Vector3.forward * 400f, rot);
+        }
+
+        /// <summary>화면에 보이는 지면 사각형 (여유 margin m 포함). 화면 안 유닛만 그릴 때 쓴다.</summary>
+        public Rect VisibleGround(float margin)
+        {
+            float2 min = new float2(float.MaxValue), max = new float2(float.MinValue);
+            var plane = new Plane(Vector3.up, new Vector3(0, Focus.y, 0));
+            for (int i = 0; i < 4; i++)
+            {
+                var ray = Camera.ViewportPointToRay(new Vector3(i & 1, i >> 1, 0));
+                if (!plane.Raycast(ray, out float t)) t = 400f;
+                var hit = ray.GetPoint(t);
+                min = math.min(min, new float2(hit.x, hit.z));
+                max = math.max(max, new float2(hit.x, hit.z));
+            }
+            // 높낮이(최고 7m)로 화면 위아래가 더 보일 수 있어 높이만큼 더 넓힌다
+            float extra = margin + TerrainRenderer.CliffHeight / math.tan(math.radians(Pitch));
+            return Rect.MinMaxRect(min.x - extra, min.y - extra, max.x + extra, max.y + extra);
+        }
+    }
+}
