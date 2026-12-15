@@ -10,7 +10,7 @@ namespace PJ1.Simulation
 {
     /// <summary>
     /// 규칙 시뮬레이션 한 판 (core GameWorld 를 옮기는 중). ECS World·지형·흐름장·피해 목록을 갖고,
-    /// 명령(이동·정지)을 받아 <see cref="Tick"/> 마다 시스템을 정해진 순서로 돌린다.
+    /// 명령(이동·공격 이동·공격·순찰·정지)을 받아 <see cref="Tick"/> 마다 시스템을 정해진 순서로 돌린다.
     /// 화면 쪽은 World 의 엔티티(Position·Team·Facing·UnitMotion 등)를 읽기만 한다.
     ///
     /// 결정성: 흐름장은 다른 스레드에서 만들지만 항상 명령 후 <see cref="FlowApplyDelayTicks"/> 틱이 지난 틱에 붙인다.
@@ -34,6 +34,11 @@ namespace PJ1.Simulation
         NativeArray<FlowFieldHeader> _flowHeaders;
         NativeArray<float> _flowCosts;
         NativeList<DamageEvent> _damage;
+        NativeParallelMultiHashMap<int, TargetGridEntry> _targetGrid;
+        readonly UnitGridInfo _gridInfo;
+        NativeParallelHashMap<long, ChaseEntry> _chaseCache;
+        NativeList<ChaseRequest> _chaseRequests;
+        int _nextWidenTick;
         readonly List<PendingFlow> _pending = new List<PendingFlow>();
         readonly Dictionary<byte, int> _teamCounts = new Dictionary<byte, int>();
         readonly Entity _context;
@@ -58,6 +63,10 @@ namespace PJ1.Simulation
             _flowHeaders = new NativeArray<FlowFieldHeader>(0, Allocator.Persistent);
             _flowCosts = new NativeArray<float>(0, Allocator.Persistent);
             _damage = new NativeList<DamageEvent>(256, Allocator.Persistent);
+            _targetGrid = new NativeParallelMultiHashMap<int, TargetGridEntry>(1024, Allocator.Persistent);
+            _gridInfo = UnitGridInfo.For(terrain);
+            _chaseCache = new NativeParallelHashMap<long, ChaseEntry>(UnitCombatRules.MaxChaseFields, Allocator.Persistent);
+            _chaseRequests = new NativeList<ChaseRequest>(64, Allocator.Persistent);
 
             var em = EntityManager;
             _context = em.CreateEntity(typeof(BattleContext));
@@ -65,7 +74,8 @@ namespace PJ1.Simulation
             _systems = new[]
             {
                 World.CreateSystem<UnitBeginTickSystem>(),
-                World.CreateSystem<UnitMoveSystem>(),
+                World.CreateSystem<UnitGridSystem>(),
+                World.CreateSystem<UnitUpdateSystem>(),
                 World.CreateSystem<ProjectileSystem>(),
                 World.CreateSystem<DamageSystem>(),
                 World.CreateSystem<SeparationSystem>(),
@@ -88,6 +98,9 @@ namespace PJ1.Simulation
             _flowHeaders.Dispose();
             _flowCosts.Dispose();
             _damage.Dispose();
+            _targetGrid.Dispose();
+            _chaseCache.Dispose();
+            _chaseRequests.Dispose();
         }
 
         // ── 유닛 ──────────────────────────────────────────────
@@ -100,7 +113,8 @@ namespace PJ1.Simulation
 
             var em = EntityManager;
             var entity = em.CreateEntity(typeof(Position), typeof(Team), typeof(Health), typeof(UnitCore), typeof(Facing),
-                                         typeof(UnitMotion), typeof(UnitOrder), typeof(IncomingDamage));
+                                         typeof(UnitMotion), typeof(UnitOrder), typeof(IncomingDamage),
+                                         typeof(TickStart), typeof(UnitCombat));
             var pos = Terrain.NearestPassable(position);
             var face = facing ?? new float2(0, 1);
             face = math.lengthsq(face) > 1e-6f ? face / math.length(face) : new float2(0, 1);
@@ -109,8 +123,9 @@ namespace PJ1.Simulation
             em.SetComponentData(entity, new Health { Value = stats.MaxHp });
             em.SetComponentData(entity, new UnitCore { Stats = stats, TeamIndex = teamIndex });
             em.SetComponentData(entity, new Facing { Value = face });
-            em.SetComponentData(entity, new UnitMotion { TickStart = pos });
+            em.SetComponentData(entity, new TickStart { Value = pos });
             em.SetComponentData(entity, UnitOrder.Idle(teamIndex));
+            em.SetComponentData(entity, UnitCombat.Initial);
             return entity;
         }
 
@@ -126,6 +141,13 @@ namespace PJ1.Simulation
 
         public UnitOrder OrderOf(Entity unit) => EntityManager.GetComponentData<UnitOrder>(unit);
 
+        public UnitCombat CombatOf(Entity unit) => EntityManager.GetComponentData<UnitCombat>(unit);
+
+        /// <summary>공격 대상 (없으면 Entity.Null).</summary>
+        public Entity TargetOf(Entity unit) => CombatOf(unit).Target;
+
+        public bool IsPatrolling(Entity unit) => OrderOf(unit).Patrolling;
+
         public int CountAlive(byte team)
         {
             using var query = EntityManager.CreateEntityQuery(typeof(UnitCore), typeof(Team));
@@ -140,15 +162,72 @@ namespace PJ1.Simulation
         /// <summary>이동 명령. 격자 대열로 가장 느린 유닛 속도에 맞춰 이동한다.</summary>
         public void IssueMove(IEnumerable<Entity> units, float2 target) => OrderGroupMove(units, target, OrderKind.Move);
 
-        /// <summary>정지: 명령을 지우고 그 자리에 선다.</summary>
+        /// <summary>공격 이동 명령. 대열로 이동하다 시야 안에 적이 들어오면 싸우고, 다 잡으면 다시 목표로 간다.</summary>
+        public void IssueAttackMove(IEnumerable<Entity> units, float2 target) => OrderGroupMove(units, target, OrderKind.AttackMove);
+
+        /// <summary>공격 명령. 대상이 죽으면 근처의 다른 적을 자동으로 공격한다.</summary>
+        public void IssueAttack(IEnumerable<Entity> units, Entity target)
+        {
+            if (!IsAlive(target)) return;
+            var em = EntityManager;
+            byte targetTeam = em.GetComponentData<Team>(target).Value;
+            foreach (var unit in units.Where(IsAlive))
+            {
+                if (em.GetComponentData<Team>(unit).Value == targetTeam) continue;
+                var order = em.GetComponentData<UnitOrder>(unit);
+                var combat = em.GetComponentData<UnitCombat>(unit);
+                UnitCombatRules.ClearOrders(ref order, ref combat);
+                combat.Target = target;
+                combat.TargetIsManual = true;
+                combat.RepathTimer = 0f;
+                em.SetComponentData(unit, order);
+                em.SetComponentData(unit, combat);
+            }
+        }
+
+        /// <summary>
+        /// 순찰 명령. 지금 자리와 목표 사이를 공격 이동으로 오간다 (가는 길에 적을 만나면 싸운다). 정지·다른 명령으로 끝난다.
+        /// </summary>
+        public void IssuePatrol(IEnumerable<Entity> unitList, float2 target)
+        {
+            var em = EntityManager;
+            var units = unitList.Where(IsAlive).Distinct().ToList();
+            if (units.Count == 0) return;
+            var home = float2.zero;
+            var starts = units.Select(PositionOf).ToList();
+            foreach (var p in starts) home += p;
+            home = Terrain.NearestPassable(home / units.Count);
+
+            OrderGroupMove(units, target, OrderKind.AttackMove);
+
+            // 돌아올 길: 출발 무리의 중심으로 가는 흐름장을 병종(보병·기병)별로 하나씩
+            var backFields = new Dictionary<bool, int>();
+            for (int i = 0; i < units.Count; i++)
+            {
+                bool mounted = em.GetComponentData<UnitCore>(units[i]).Stats.Mounted;
+                if (!backFields.TryGetValue(mounted, out int back))
+                    backFields[mounted] = back = RequestFlow(home, mounted);
+                var order = em.GetComponentData<UnitOrder>(units[i]);
+                order.Patrolling = true;
+                order.PatrolSlot = Terrain.NearestPassable(starts[i], mounted);
+                order.PatrolFlow = back;
+                em.SetComponentData(units[i], order);
+            }
+        }
+
+        /// <summary>정지: 명령과 대상, 교전 기록을 지우고 그 자리에 선다.</summary>
         public void Stop(IEnumerable<Entity> units)
         {
             var em = EntityManager;
             foreach (var unit in units.Where(IsAlive))
             {
                 var order = em.GetComponentData<UnitOrder>(unit);
-                UnitMovement.Clear(ref order);
+                var combat = em.GetComponentData<UnitCombat>(unit);
+                UnitCombatRules.ClearOrders(ref order, ref combat);
+                combat.Target = Entity.Null;
+                combat.HasEngaged = false;
                 em.SetComponentData(unit, order);
+                em.SetComponentData(unit, combat);
             }
         }
 
@@ -204,18 +283,12 @@ namespace PJ1.Simulation
 
         void StartMove(Entity unit, UnitCore core, float2 slot, int flowSlot, float groupSpeed, OrderKind kind)
         {
-            EntityManager.SetComponentData(unit, new UnitOrder
-            {
-                Kind = kind,
-                Slot = slot,
-                GroupSpeed = groupSpeed,
-                FlowSlot = flowSlot,
-                // 첫 직선 확인 시점을 팀 안 순번으로 흩는다. 그 전까지(흐름장이 붙기 전에는 계속) 슬롯을 향해 직선으로 간다.
-                Direct = false,
-                CheckTimer = UnitMovement.SpreadDelay(core.TeamIndex),
-                BestDistance = float.MaxValue,
-                StallTime = 0f,
-            });
+            var em = EntityManager;
+            var order = em.GetComponentData<UnitOrder>(unit);
+            var combat = em.GetComponentData<UnitCombat>(unit);
+            UnitCombatRules.StartMove(ref order, ref combat, core.TeamIndex, slot, flowSlot, groupSpeed, kind);
+            em.SetComponentData(unit, order);
+            em.SetComponentData(unit, combat);
         }
 
         // ── 흐름장 ────────────────────────────────────────────
@@ -247,8 +320,13 @@ namespace PJ1.Simulation
             var used = new bool[_flowHeaders.Length];
             using (var orders = _orders.ToComponentDataArray<UnitOrder>(Allocator.Temp))
                 foreach (var o in orders)
+                {
                     if (o.Kind != OrderKind.None && o.FlowSlot >= 0 && o.FlowSlot < used.Length) used[o.FlowSlot] = true;
+                    if (o.Patrolling && o.PatrolFlow >= 0 && o.PatrolFlow < used.Length) used[o.PatrolFlow] = true;
+                }
             foreach (var p in _pending) used[p.Slot] = true;
+            using (var chase = _chaseCache.GetValueArray(Allocator.Temp))
+                foreach (var e in chase) used[e.Slot] = true;
             for (int i = 0; i < used.Length; i++)
                 if (!used[i]) return i;
 
@@ -293,6 +371,71 @@ namespace PJ1.Simulation
                 em.SetComponentData(e, order);
             }
         }
+
+        /// <summary>
+        /// 지난 틱에 나온 추격 흐름장 요청을 틱당 <see cref="UnitCombatRules.ChaseFieldBuildsPerTick"/> 개까지 만든다 (유닛 번호 순).
+        /// 처음에는 요청한 유닛까지 돌아갈 만큼만 계산하고(가까운 추격은 아주 싸다), 그래도 닿지 않는 유닛이 있으면
+        /// <see cref="UnitCombatRules.WidenIntervalTicks"/> 틱에 한 번 넓혀서 다시 만든다.
+        /// </summary>
+        void BuildChaseFields()
+        {
+            int budget = UnitCombatRules.ChaseFieldBuildsPerTick;
+            var flows = new FlowFieldSet { Headers = _flowHeaders, Costs = _flowCosts, CellCount = _cells };
+            for (int i = 0; i < _chaseRequests.Length && budget > 0; i++)
+            {
+                var r = _chaseRequests[i];
+                bool exists = _chaseCache.TryGetValue(r.Key, out var entry);
+                bool fresh = exists && TickNumber - entry.BuiltTick < UnitCombatRules.ChaseFieldLifetimeTicks;
+                bool widen = false;
+                if (fresh)
+                {
+                    bool covers = flows.IsComplete(entry.Slot) || flows.Reachable(entry.Slot, _grid, r.Requester);
+                    if (covers || TickNumber < _nextWidenTick) continue;
+                    widen = true;
+                    _nextWidenTick = TickNumber + UnitCombatRules.WidenIntervalTicks;
+                }
+                budget--;
+
+                int slot;
+                if (exists) slot = entry.Slot;
+                else if (_chaseCache.Count() >= UnitCombatRules.MaxChaseFields)
+                {
+                    // 가장 오래된 것을 지우고 그 자리를 쓴다
+                    long oldestKey = 0;
+                    var oldest = new ChaseEntry { BuiltTick = int.MaxValue };
+                    using (var keys = _chaseCache.GetKeyArray(Allocator.Temp))
+                        foreach (var k in keys)
+                        {
+                            var e = _chaseCache[k];
+                            if (e.BuiltTick < oldest.BuiltTick || (e.BuiltTick == oldest.BuiltTick && k < oldestKey)) { oldest = e; oldestKey = k; }
+                        }
+                    _chaseCache.Remove(oldestKey);
+                    slot = oldest.Slot;
+                }
+                else
+                {
+                    slot = AllocateFlowSlot();
+                    flows = new FlowFieldSet { Headers = _flowHeaders, Costs = _flowCosts, CellCount = _cells };
+                }
+
+                float maxCost = widen ? r.RequesterDistance * 4f + 200f : r.RequesterDistance * 1.5f + 40f;
+                using (var header = new NativeArray<FlowFieldHeader>(1, Allocator.TempJob))
+                {
+                    new FlowFieldJob
+                    {
+                        Terrain = _grid, Goal = r.TargetPosition, Mounted = r.Mounted, MaxCost = maxCost,
+                        Cost = _flowCosts.GetSubArray(slot * _cells, _cells), Header = header,
+                    }.Run();
+                    _flowHeaders[slot] = header[0];
+                }
+                _chaseCache[r.Key] = new ChaseEntry { Slot = slot, BuiltTick = TickNumber };
+                ChaseBuilds++;
+            }
+            _chaseRequests.Clear();
+        }
+
+        /// <summary>지금까지 만든 추격 흐름장 수 (확인용).</summary>
+        public int ChaseBuilds { get; private set; }
 
         /// <summary>지형이 바뀌었으면(산 단계 등) 잡용 지형 사본을 다시 만든다. 만들던 흐름장은 먼저 끝낸다.</summary>
         public void RefreshTerrain()
@@ -349,6 +492,7 @@ namespace PJ1.Simulation
         {
             TickNumber++;
             ApplyFlowRequests();
+            BuildChaseFields();
             UpdateContext();
             foreach (var system in _systems)
                 system.Update(World.Unmanaged);
@@ -370,6 +514,10 @@ namespace PJ1.Simulation
                 Flows = new FlowFieldSet { Headers = _flowHeaders, Costs = _flowCosts, CellCount = _cells },
                 Damage = _damage,
                 Tick = TickNumber,
+                Grid = _targetGrid,
+                GridInfo = _gridInfo,
+                ChaseCache = _chaseCache,
+                ChaseRequests = _chaseRequests,
             });
         }
     }

@@ -209,7 +209,7 @@ namespace PJ1.Tests
                 field.IssueMove(a, new float2(10, 0));   // 서로를 향해 걸어 겹친다
                 field.IssueMove(b, new float2(-10, 0));
                 field.Run(10f);
-                return string.Join(";", a.Concat(b).Select(u => { var p = field.PositionOf(u); return $"{p.x:R},{p.y:R}"; }));
+                return string.Join(";", a.Concat(b).Select(u => { if (!field.IsAlive(u)) return "x"; var p = field.PositionOf(u); return $"{p.x:R},{p.y:R}"; }));   // 도착 뒤에는 서로 싸운다
             }
 
             Assert.That(Play(), Is.EqualTo(Play()));
@@ -222,7 +222,7 @@ namespace PJ1.Tests
         {
             using var field = OpenField();
             var archer = field.Spawn(UnitCatalog.Archer, 0, new float2(0, 0));
-            var target = field.Spawn(UnitCatalog.Swordsman, 1, new float2(10, 0));
+            var target = field.Spawn(UnitCatalog.Swordsman, 0, new float2(10, 0));   // 같은 팀: 자동 교전 없이 투사체만 본다
             float hp = field.HealthOf(target);
             field.FireProjectile(archer, target, 7f);
             Assert.That(field.EntityManager.GetComponentData<IncomingDamage>(target).Value, Is.EqualTo(7f));
@@ -243,7 +243,7 @@ namespace PJ1.Tests
         {
             using var field = OpenField();
             var archer = field.Spawn(UnitCatalog.Archer, 0, new float2(0, 0));
-            var target = field.Spawn(UnitCatalog.Swordsman, 1, new float2(20, 0));
+            var target = field.Spawn(UnitCatalog.Swordsman, 0, new float2(20, 0));
             field.FireProjectile(archer, target, 5f);
             field.AddDamage(archer, target, 10000f);   // 다음 틱에 죽는다
             field.Tick();

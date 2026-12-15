@@ -1,0 +1,374 @@
+using System.Collections.Generic;
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Entities;
+using Unity.Mathematics;
+
+namespace PJ1.Simulation
+{
+    /// <summary>
+    /// ③ 유닛 판단 (core GameWorld.UpdateUnit): 이동 명령 중이면 슬롯으로 가고, 아니면 대상을 정리·탐색해 추격하거나 공격한다.
+    /// 공격 이동은 대상이 없을 때 슬롯으로 가고, 순찰은 한쪽 끝에 닿으면 반대쪽 끝으로 이어 간다.
+    ///
+    /// 유닛마다 병렬로 처리하므로 다른 유닛은 틱 시작 사본(격자·TickStart)으로만 본다. 결과(근접 피해·쏠 투사체·추격 흐름장 요청)는
+    /// 대기열에 모았다가 잡이 끝난 뒤 정해진 순서로 정리한다.
+    /// core 와 다른 점: 같은 틱에 여러 궁병이 쏠 때 "날아가는 피해" 는 틱 시작 값으로 본다 (core 는 앞 유닛이 쏜 화살을 바로 반영).
+    /// 추격 흐름장은 요청한 다음 틱에 만들어진다 (core 는 그 틱에 바로 만듦).
+    /// </summary>
+    [DisableAutoCreation]
+    [BurstCompile]
+    public partial struct UnitUpdateSystem : ISystem
+    {
+        public void OnCreate(ref SystemState state) => state.RequireForUpdate<BattleContext>();
+
+        [BurstCompile]
+        public void OnUpdate(ref SystemState state)
+        {
+            var context = SystemAPI.GetSingleton<BattleContext>();
+            var damage = new NativeQueue<DamageEvent>(Allocator.TempJob);
+            var shots = new NativeQueue<ShotRequest>(Allocator.TempJob);
+            var chase = new NativeQueue<ChaseRequest>(Allocator.TempJob);
+
+            state.Dependency = new UpdateJob
+            {
+                Terrain = context.Terrain,
+                Flows = context.Flows,
+                Grid = context.Grid,
+                GridInfo = context.GridInfo,
+                ChaseCache = context.ChaseCache,
+                Starts = SystemAPI.GetComponentLookup<TickStart>(true),
+                Cores = SystemAPI.GetComponentLookup<UnitCore>(true),
+                Teams = SystemAPI.GetComponentLookup<Team>(true),
+                Healths = SystemAPI.GetComponentLookup<Health>(true),
+                Incoming = SystemAPI.GetComponentLookup<IncomingDamage>(true),
+                Damage = damage.AsParallelWriter(),
+                Shots = shots.AsParallelWriter(),
+                ChaseRequests = chase.AsParallelWriter(),
+                Dt = SimTime.TickSeconds,
+                Tick = context.Tick,
+            }.ScheduleParallel(state.Dependency);
+            state.Dependency.Complete();
+
+            // 근접 피해 → 피해 목록 (⑤ 에서 정렬해 적용하므로 넣는 순서는 상관없다)
+            while (damage.TryDequeue(out var d)) context.Damage.Add(d);
+
+            // 투사체: (팀, 팀 안 순번) 순으로 만든다 (병렬 처리 순서와 무관하게)
+            var shotList = shots.ToArray(Allocator.Temp);
+            shotList.Sort(new ShotOrder());
+            var em = state.EntityManager;
+            for (int i = 0; i < shotList.Length; i++)
+            {
+                var s = shotList[i];
+                var entity = em.CreateEntity();
+                em.AddComponentData(entity, new Projectile
+                {
+                    Owner = s.Owner, OwnerTeam = s.OwnerTeam, OwnerTeamIndex = s.OwnerTeamIndex, Target = s.Target,
+                    Start = s.Start, Position = s.Start, TargetPosition = s.TargetPosition, Speed = s.Speed, Damage = s.Damage,
+                });
+                var incoming = em.GetComponentData<IncomingDamage>(s.Target);
+                incoming.Value += s.Damage;
+                em.SetComponentData(s.Target, incoming);
+            }
+            shotList.Dispose();
+
+            // 추격 흐름장 요청: 유닛 번호 순 (Battlefield 가 다음 틱 시작에 앞에서부터 틱당 하나씩 만든다)
+            var requests = chase.ToArray(Allocator.Temp);
+            requests.Sort(new ChaseOrder());
+            context.ChaseRequests.AddRange(requests);
+            requests.Dispose();
+
+            damage.Dispose();
+            shots.Dispose();
+            chase.Dispose();
+        }
+
+        struct ShotOrder : IComparer<ShotRequest>
+        {
+            public int Compare(ShotRequest a, ShotRequest b)
+                => a.OwnerTeam != b.OwnerTeam ? a.OwnerTeam.CompareTo(b.OwnerTeam) : a.OwnerTeamIndex.CompareTo(b.OwnerTeamIndex);
+        }
+
+        struct ChaseOrder : IComparer<ChaseRequest>
+        {
+            public int Compare(ChaseRequest a, ChaseRequest b) => a.Unit.Index.CompareTo(b.Unit.Index);
+        }
+
+        [BurstCompile]
+        partial struct UpdateJob : IJobEntity
+        {
+            [ReadOnly] public TerrainGrid Terrain;
+            [ReadOnly] public FlowFieldSet Flows;
+            [ReadOnly] public NativeParallelMultiHashMap<int, TargetGridEntry> Grid;
+            public UnitGridInfo GridInfo;
+            [ReadOnly] public NativeParallelHashMap<long, ChaseEntry> ChaseCache;
+            [ReadOnly] public ComponentLookup<TickStart> Starts;
+            [ReadOnly] public ComponentLookup<UnitCore> Cores;
+            [ReadOnly] public ComponentLookup<Team> Teams;
+            [ReadOnly] public ComponentLookup<Health> Healths;
+            [ReadOnly] public ComponentLookup<IncomingDamage> Incoming;
+            public NativeQueue<DamageEvent>.ParallelWriter Damage;
+            public NativeQueue<ShotRequest>.ParallelWriter Shots;
+            public NativeQueue<ChaseRequest>.ParallelWriter ChaseRequests;
+            public float Dt;
+            public int Tick;
+
+            void Execute(Entity self, ref Position position, ref Facing facing, ref UnitMotion motion, ref UnitOrder order,
+                         ref UnitCombat combat, in UnitCore core, in Team team, in TickStart start)
+            {
+                if (combat.IgnoreTimer > 0f)
+                {
+                    combat.IgnoreTimer -= Dt;
+                    if (combat.IgnoreTimer <= 0f) combat.IgnoredTarget = Entity.Null;
+                }
+
+                if (order.Kind == OrderKind.Move)
+                {
+                    if (UnitMovement.FollowOrder(ref order, ref position.Value, ref facing.Value, ref motion, core.Stats, Terrain, Flows, Dt))
+                        UnitCombatRules.ClearOrders(ref order, ref combat);
+                }
+                else
+                {
+                    var target = CurrentTarget(ref combat, order, core, team.Value, start.Value);
+                    if (target != Entity.Null)
+                    {
+                        UpdateCombat(self, ref position.Value, ref facing.Value, ref motion, ref combat, core, team.Value, start.Value, target);
+                        // 싸우느라 슬롯에서 멀어졌을 수 있으니 진척 기준을 다시 잡는다
+                        order.BestDistance = float.MaxValue;
+                        order.StallTime = 0f;
+                    }
+                    else if (order.Kind == OrderKind.AttackMove
+                             && UnitMovement.FollowOrder(ref order, ref position.Value, ref facing.Value, ref motion, core.Stats, Terrain, Flows, Dt))
+                    {
+                        if (order.Patrolling)
+                        {
+                            // 순찰: 한쪽 끝에 닿으면 반대쪽 끝으로 공격 이동을 이어 간다
+                            var hereSlot = order.Slot;
+                            int hereFlow = order.FlowSlot;
+                            var other = order.PatrolSlot;
+                            int otherFlow = order.PatrolFlow;
+                            UnitCombatRules.StartMove(ref order, ref combat, core.TeamIndex, other, otherFlow, order.GroupSpeed, OrderKind.AttackMove);
+                            order.Patrolling = true;
+                            order.PatrolSlot = hereSlot;
+                            order.PatrolFlow = hereFlow;
+                        }
+                        else UnitCombatRules.ClearOrders(ref order, ref combat);
+                    }
+                }
+
+                if (!motion.IsMoving) motion.RunDistance = 0f;
+            }
+
+            bool IsValidTarget(Entity target, byte myTeam)
+                => target != Entity.Null && Cores.HasComponent(target) && Healths[target].Value > 0f && Teams[target].Value != myTeam;
+
+            float Sight(in UnitStats stats, float2 start) => CombatRules.UnitSight(stats, Terrain.InfoAt(start), 0f);
+
+            /// <summary>공격 대상을 정리하고 돌려준다. 없으면 새로 찾고, 자동 대상이면 더 가까운 적으로 바꾼다.</summary>
+            Entity CurrentTarget(ref UnitCombat combat, in UnitOrder order, in UnitCore core, byte myTeam, float2 start)
+            {
+                var target = combat.Target;
+                if (!IsValidTarget(target, myTeam))
+                {
+                    combat.Target = Entity.Null;
+                    combat.TargetIsManual = false;
+
+                    combat.SearchTimer -= Dt;
+                    if (combat.SearchTimer > 0f) return Entity.Null;
+
+                    // 공격 이동 중이면 시야 안만, 이미 싸운 유닛은 남은 적이 어디 있든 찾아간다
+                    float range = order.Kind != OrderKind.AttackMove && combat.HasEngaged ? float.MaxValue : Sight(core.Stats, start);
+                    target = FindNearestEnemy(combat, core.Stats, myTeam, start, range);
+                    if (target != Entity.Null) UnitCombatRules.SetAutoTarget(ref combat, target);
+                    else combat.SearchTimer = UnitCombatRules.SearchInterval;
+                    return target;
+                }
+
+                if (!combat.TargetIsManual)
+                {
+                    combat.RetargetTimer -= Dt;
+                    if (combat.RetargetTimer <= 0f)
+                    {
+                        combat.RetargetTimer = UnitCombatRules.RetargetInterval;
+                        var nearest = FindNearestEnemy(combat, core.Stats, myTeam, start, Sight(core.Stats, start));
+                        if (nearest != Entity.Null && nearest != target
+                            && math.distance(start, Starts[nearest].Value) < math.distance(start, Starts[target].Value) - 1f)
+                        {
+                            UnitCombatRules.SetAutoTarget(ref combat, nearest);
+                            target = nearest;
+                        }
+                    }
+                }
+                return target;
+            }
+
+            Entity FindNearestEnemy(in UnitCombat combat, in UnitStats stats, byte myTeam, float2 start, float range)
+            {
+                // 정찰대는 시야 안에 적 정찰대가 있으면 그쪽을 먼저 노린다 (상대 정찰 차단)
+                if (stats.IsScout)
+                {
+                    var scout = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, range, TargetFilter.EnemyScout, myTeam, combat.IgnoredTarget, stats);
+                    if (scout != Entity.Null) return scout;
+                }
+                return UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, range, TargetFilter.Enemy, myTeam, combat.IgnoredTarget, stats);
+            }
+
+            bool TryChaseSlot(long key, out int slot)
+            {
+                slot = -1;
+                if (key < 0 || !ChaseCache.TryGetValue(key, out var entry) || !Flows.IsReady(entry.Slot)) return false;
+                slot = entry.Slot;
+                return true;
+            }
+
+            void UpdateCombat(Entity self, ref float2 position, ref float2 facing, ref UnitMotion motion, ref UnitCombat combat,
+                              in UnitCore core, byte myTeam, float2 start, Entity target)
+            {
+                var stats = core.Stats;
+                var targetStart = Starts[target].Value;
+                var targetStats = Cores[target].Stats;
+                if (UnitTargeting.InRange(Terrain, start, stats, targetStart, targetStats.Radius))
+                {
+                    var dir = targetStart - position;
+                    if (math.lengthsq(dir) > 1e-6f) facing = math.normalize(dir);
+                    if (combat.Cooldown <= 0f) PerformAttack(self, position, ref motion, ref combat, core, myTeam, start, target);
+                    return;
+                }
+
+                // 대상이 바뀌면 추격 기록을 새로 시작
+                if (combat.ChaseTarget != target)
+                {
+                    combat.ChaseTarget = target;
+                    combat.ChaseBestDistance = float.MaxValue;
+                    combat.ChaseStallTime = 0f;
+                    combat.ChaseKey = -1;
+                    combat.ChaseDirect = true;
+                    combat.RepathTimer = 0f;
+                }
+
+                // 오래 다가가지 못하면(막힘·높은 산 위 등) 그 적을 포기하고 다른 적을 고른다.
+                // 흐름장을 따라 돌아가는 중이면 직선 거리 대신 흐름장의 남은 비용으로 진척을 본다.
+                float distance = math.distance(start, targetStart);
+                float progress = distance;
+                if (!combat.ChaseDirect && TryChaseSlot(combat.ChaseKey, out int following))
+                {
+                    float remaining = Flows.CostAt(following, Terrain, start);
+                    if (!float.IsPositiveInfinity(remaining)) progress = remaining;
+                }
+                if (progress < combat.ChaseBestDistance - 0.2f)
+                {
+                    combat.ChaseBestDistance = progress;
+                    combat.ChaseStallTime = 0f;
+                }
+                else
+                {
+                    combat.ChaseStallTime += Dt;
+                    if (combat.ChaseStallTime >= UnitCombatRules.ChaseGiveUpTime)
+                    {
+                        UnitCombatRules.GiveUpTarget(ref combat, target);
+                        return;
+                    }
+                }
+
+                // 추격 (자기 속도로): 통행만 되면 직선, 아니면 대상 구역의 공유 흐름장을 따른다
+                combat.RepathTimer -= Dt;
+                if (combat.RepathTimer <= 0f)
+                {
+                    combat.RepathTimer = UnitCombatRules.RepathInterval;
+                    bool wasDirect = combat.ChaseDirect;
+                    combat.ChaseDirect = Terrain.IsLinePassable(position, targetStart, stats.Mounted);
+                    // 직선 ↔ 흐름장으로 바뀌면 진척을 재는 잣대가 바뀌므로 기준값만 다시 잡는다 (멈춘 시간은 이어서)
+                    if (combat.ChaseDirect && !wasDirect) combat.ChaseBestDistance = distance;
+                    if (!combat.ChaseDirect)
+                    {
+                        long key = UnitTargeting.ChaseKey(Terrain, targetStart, stats.Mounted);
+                        bool cached = ChaseCache.TryGetValue(key, out var entry)
+                                      && Tick - entry.BuiltTick < UnitCombatRules.ChaseFieldLifetimeTicks && Flows.IsReady(entry.Slot);
+                        var request = new ChaseRequest
+                        {
+                            Unit = self, Key = key, TargetPosition = targetStart, Mounted = stats.Mounted,
+                            RequesterDistance = distance, Requester = position,
+                        };
+                        if (!cached)
+                        {
+                            ChaseRequests.Enqueue(request);   // 다음 틱에 만들어진다
+                            combat.RepathTimer = 0f;
+                        }
+                        else if (Flows.Reachable(entry.Slot, Terrain, position))
+                        {
+                            // 따르는 흐름장이 바뀌면 비용 기준도 바뀌므로 기준값만 새 흐름장으로 다시 잡는다.
+                            // 멈춘 시간은 이어서 센다 (흐름장은 몇 초마다 새로 만들어지므로 0 으로 돌리면 영영 포기하지 않는다).
+                            if (combat.ChaseKey != key || combat.ChaseBuiltTick != entry.BuiltTick || wasDirect)
+                            {
+                                float remaining = Flows.CostAt(entry.Slot, Terrain, position);
+                                combat.ChaseBestDistance = float.IsPositiveInfinity(remaining) ? float.MaxValue : remaining;
+                            }
+                            combat.ChaseKey = key;
+                            combat.ChaseBuiltTick = entry.BuiltTick;
+                        }
+                        else if (Flows.IsComplete(entry.Slot))
+                        {
+                            UnitCombatRules.GiveUpTarget(ref combat, target);   // 끝까지 계산했는데 닿지 않음 = 갈 수 없는 대상
+                            return;
+                        }
+                        else
+                        {
+                            ChaseRequests.Enqueue(request);   // 가까운 유닛 기준으로 좁게 만든 흐름장: 넓혀 달라고 요청
+                            combat.ChaseKey = -1;
+                            combat.RepathTimer = 0f;
+                        }
+                    }
+                }
+
+                var waypoint = targetStart;
+                if (!combat.ChaseDirect && TryChaseSlot(combat.ChaseKey, out int chase))
+                {
+                    var next = Flows.NextWaypoint(chase, Terrain, position);
+                    if (!math.all(next == Flows.Goal(chase))) waypoint = next;
+                }
+                UnitMovement.MoveToward(ref position, ref facing, ref motion, stats, Terrain, waypoint, Dt, 0f);
+            }
+
+            void PerformAttack(Entity self, float2 position, ref UnitMotion motion, ref UnitCombat combat, in UnitCore core,
+                               byte myTeam, float2 start, Entity target)
+            {
+                var stats = core.Stats;
+                combat.Cooldown = stats.AttackCooldown;
+                combat.TimeSinceAttack = 0f;
+                combat.HasEngaged = true;
+                var myTerrain = Terrain.InfoAt(start);
+
+                if (stats.IsRanged)
+                {
+                    // 날아가는 화살만으로 이미 죽을 대상이면 사거리 안의 다른 적을 쏜다 (낭비되는 화살 줄이기)
+                    if (Incoming[target].Value >= Healths[target].Value)
+                    {
+                        float searchRange = stats.AttackRange + stats.HighGroundRangeBonus * CombatRules.MaxRangeBonusLevels + 1f;
+                        var other = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, searchRange, TargetFilter.Unreserved, myTeam, Entity.Null, stats);
+                        if (other != Entity.Null)
+                        {
+                            target = other;
+                            if (!combat.TargetIsManual) UnitCombatRules.SetAutoTarget(ref combat, other);
+                        }
+                    }
+                    var targetStart = Starts[target].Value;
+                    float damage = CombatRules.ComputeDamage(stats, Cores[target].Stats, myTerrain, Terrain.InfoAt(targetStart), false);
+                    Shots.Enqueue(new ShotRequest
+                    {
+                        Owner = self, OwnerTeam = myTeam, OwnerTeamIndex = core.TeamIndex, Target = target,
+                        Start = position, TargetPosition = targetStart, Speed = stats.ProjectileSpeed, Damage = damage,
+                    });
+                }
+                else
+                {
+                    bool charging = motion.RunDistance >= CombatRules.ChargeDistance;
+                    float damage = CombatRules.ComputeDamage(stats, Cores[target].Stats, myTerrain, Terrain.InfoAt(Starts[target].Value), charging);
+                    Damage.Enqueue(new DamageEvent
+                    {
+                        Target = target, Amount = damage, Attacker = self, AttackerTeam = myTeam, AttackerTeamIndex = core.TeamIndex,
+                    });
+                }
+                motion.RunDistance = 0f;
+            }
+        }
+    }
+}

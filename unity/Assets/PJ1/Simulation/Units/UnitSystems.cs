@@ -8,10 +8,10 @@ using Unity.Mathematics;
 namespace PJ1.Simulation
 {
     // 한 틱의 순서 (Battlefield.Tick 이 이 순서로 부른다, core GameWorld.Tick 과 같은 흐름):
-    //  ① 틱 시작 기록 → ② 명령 이동 → ③ 투사체 → ④ 피해 적용 → ⑤ 밀어내기 → ⑥ 죽은 유닛 제거
-    // 전투 판단(대상 찾기·추격·공격·반격)은 다음 묶음에서 ②와 ③ 사이에 들어간다.
+    //  ① 틱 시작 기록 → ② 대상 찾기 격자 → ③ 유닛 판단·이동·공격 → ④ 투사체 → ⑤ 피해 적용·반격·아군 반응
+    //  → ⑥ 밀어내기 → ⑦ 죽은 유닛 제거
 
-    /// <summary>① 틱 시작: 이동 여부를 지우고 틱 시작 위치를 기록한다.</summary>
+    /// <summary>① 틱 시작: 이동 여부를 지우고 틱 시작 위치를 기록하고, 공격 대기 시간을 줄인다.</summary>
     [DisableAutoCreation]
     [BurstCompile]
     public partial struct UnitBeginTickSystem : ISystem
@@ -21,59 +21,68 @@ namespace PJ1.Simulation
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
-            state.Dependency = new BeginJob().ScheduleParallel(state.Dependency);
+            state.Dependency = new BeginJob { Dt = SimTime.TickSeconds }.ScheduleParallel(state.Dependency);
         }
 
         [BurstCompile]
         partial struct BeginJob : IJobEntity
         {
-            void Execute(ref UnitMotion motion, in Position position, in UnitCore core)
+            public float Dt;
+
+            void Execute(ref UnitMotion motion, ref TickStart start, ref UnitCombat combat, in Position position)
             {
                 motion.IsMoving = false;
-                motion.TickStart = position.Value;
+                start.Value = position.Value;
+                combat.Cooldown -= Dt;
+                combat.TimeSinceAttack += Dt;
             }
         }
     }
 
-    /// <summary>② 명령 이동: 이동 명령을 받은 유닛이 슬롯으로 간다 (직선 또는 흐름장). 도착하면 명령을 지운다.</summary>
+    /// <summary>② 대상 찾기 격자(8m): 살아 있는 유닛을 틱 시작 위치로 담는다.</summary>
     [DisableAutoCreation]
     [BurstCompile]
-    public partial struct UnitMoveSystem : ISystem
+    public partial struct UnitGridSystem : ISystem
     {
-        public void OnCreate(ref SystemState state) => state.RequireForUpdate<BattleContext>();
+        EntityQuery _units;
+
+        public void OnCreate(ref SystemState state)
+        {
+            _units = SystemAPI.QueryBuilder().WithAll<TickStart, UnitCore, Team, Health, IncomingDamage>().Build();
+            state.RequireForUpdate<BattleContext>();
+        }
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
             var context = SystemAPI.GetSingleton<BattleContext>();
-            state.Dependency = new MoveJob
-            {
-                Terrain = context.Terrain,
-                Flows = context.Flows,
-                Dt = SimTime.TickSeconds,
-            }.ScheduleParallel(state.Dependency);
+            var grid = context.Grid;
+            grid.Clear();
+            int count = _units.CalculateEntityCount();
+            if (grid.Capacity < count) grid.Capacity = count;
+            state.Dependency = new BuildJob { Grid = grid.AsParallelWriter(), Info = context.GridInfo }.ScheduleParallel(_units, state.Dependency);
+            state.Dependency.Complete();   // 다음 단계들이 격자를 읽는다
         }
 
         [BurstCompile]
-        partial struct MoveJob : IJobEntity
+        partial struct BuildJob : IJobEntity
         {
-            [ReadOnly] public TerrainGrid Terrain;
-            [ReadOnly] public FlowFieldSet Flows;
-            public float Dt;
+            public NativeParallelMultiHashMap<int, TargetGridEntry>.ParallelWriter Grid;
+            public UnitGridInfo Info;
 
-            void Execute(ref Position position, ref Facing facing, ref UnitMotion motion, ref UnitOrder order, in UnitCore core)
+            void Execute(Entity entity, in TickStart start, in UnitCore core, in Team team, in Health health, in IncomingDamage incoming)
             {
-                if (order.Kind != OrderKind.None)
+                if (health.Value <= 0f) return;
+                Grid.Add(Info.Key(Info.CellOf(start.Value)), new TargetGridEntry
                 {
-                    if (UnitMovement.FollowOrder(ref order, ref position.Value, ref facing.Value, ref motion, core.Stats, Terrain, Flows, Dt))
-                        UnitMovement.Clear(ref order);
-                }
-                if (!motion.IsMoving) motion.RunDistance = 0f;
+                    Entity = entity, Position = start.Value, Radius = core.Stats.Radius, Team = team.Value,
+                    TeamIndex = core.TeamIndex, IsScout = core.Stats.IsScout, Hp = health.Value, Incoming = incoming.Value,
+                });
             }
         }
     }
 
-    /// <summary>③ 투사체: 대상을 따라 날아가 닿으면 피해 목록에 넣는다. 대상이 사라지면 빗나간 것으로 지운다.</summary>
+    /// <summary>④ 투사체: 대상을 따라 날아가 닿으면 피해 목록에 넣는다. 대상이 사라지면 빗나간 것으로 지운다.</summary>
     [DisableAutoCreation]
     [BurstCompile]
     public partial struct ProjectileSystem : ISystem
@@ -146,13 +155,17 @@ namespace PJ1.Simulation
     }
 
     /// <summary>
-    /// ④ 피해 적용: 이번 틱에 모인 피해를 정해진 순서(대상 → 공격자 팀·순번 → 피해량)로 정렬해 한꺼번에 뺀다.
-    /// 같은 틱에 서로 때린 두 유닛은 둘 다 피해를 받는다. 체력이 0 이하가 되면 죽은 것으로 보고 ⑥ 에서 지운다.
+    /// ⑤ 피해 적용 (core ResolveDamage): ① 모인 피해를 정해진 순서(대상 → 공격자 팀·순번 → 피해량)로 정렬해 뺀다
+    /// ② 맞은 유닛마다 반응할 공격자 하나를 순서와 무관하게 고른다 (사거리 안 → 가까운 순 → 팀 안 순번) ③ 반격
+    /// ④ 근처(10m)에서 쉬던 아군은 가장 가까이에서 맞은 아군의 공격자에게 반응한다.
+    /// 같은 틱에 서로 때린 두 유닛은 둘 다 피해를 받는다. 체력이 0 이하가 되면 죽은 것으로 보고 ⑦ 에서 지운다.
     /// </summary>
     [DisableAutoCreation]
     [BurstCompile]
     public partial struct DamageSystem : ISystem
     {
+        public const float AllyAlertRadius = 10f;
+
         public void OnCreate(ref SystemState state) => state.RequireForUpdate<BattleContext>();
 
         [BurstCompile]
@@ -162,7 +175,16 @@ namespace PJ1.Simulation
             state.Dependency = new ApplyJob
             {
                 Damage = context.Damage,
+                Grid = context.Grid,
+                GridInfo = context.GridInfo,
+                Terrain = context.Terrain,
                 Healths = SystemAPI.GetComponentLookup<Health>(),
+                Combats = SystemAPI.GetComponentLookup<UnitCombat>(),
+                Orders = SystemAPI.GetComponentLookup<UnitOrder>(true),
+                Positions = SystemAPI.GetComponentLookup<Position>(true),
+                Starts = SystemAPI.GetComponentLookup<TickStart>(true),
+                Cores = SystemAPI.GetComponentLookup<UnitCore>(true),
+                Teams = SystemAPI.GetComponentLookup<Team>(true),
             }.Schedule(state.Dependency);
             state.Dependency.Complete();
         }
@@ -183,12 +205,23 @@ namespace PJ1.Simulation
         struct ApplyJob : IJob
         {
             public NativeList<DamageEvent> Damage;
+            [ReadOnly] public NativeParallelMultiHashMap<int, TargetGridEntry> Grid;
+            public UnitGridInfo GridInfo;
+            [ReadOnly] public TerrainGrid Terrain;
             public ComponentLookup<Health> Healths;
+            public ComponentLookup<UnitCombat> Combats;
+            [ReadOnly] public ComponentLookup<UnitOrder> Orders;
+            [ReadOnly] public ComponentLookup<Position> Positions;
+            [ReadOnly] public ComponentLookup<TickStart> Starts;
+            [ReadOnly] public ComponentLookup<UnitCore> Cores;
+            [ReadOnly] public ComponentLookup<Team> Teams;
 
             public void Execute()
             {
                 if (Damage.Length == 0) return;
                 Damage.Sort(new DamageOrder());
+
+                // ① 체력 차감 (협로·협곡 주둔 보너스는 공격할 때 피해에 이미 곱함)
                 for (int i = 0; i < Damage.Length; i++)
                 {
                     var d = Damage[i];
@@ -196,8 +229,130 @@ namespace PJ1.Simulation
                     var h = Healths[d.Target];
                     h.Value -= d.Amount;
                     Healths[d.Target] = h;
+                    if (Combats.HasComponent(d.Target))
+                    {
+                        var c = Combats[d.Target];
+                        c.HasEngaged = true;
+                        Combats[d.Target] = c;
+                    }
                 }
+
+                // ② 맞은 유닛마다 반응할 공격자 하나
+                var victims = new NativeList<Entity>(Damage.Length, Allocator.Temp);
+                var chosen = new NativeHashMap<Entity, Entity>(Damage.Length, Allocator.Temp);
+                for (int i = 0; i < Damage.Length; i++)
+                {
+                    var d = Damage[i];
+                    if (!Alive(d.Target) || !Alive(d.Attacker) || !Combats.HasComponent(d.Target)) continue;
+                    if (chosen.TryGetValue(d.Target, out var current))
+                    {
+                        if (PreferAttacker(d.Target, d.Attacker, current)) chosen[d.Target] = d.Attacker;
+                    }
+                    else
+                    {
+                        chosen.Add(d.Target, d.Attacker);
+                        victims.Add(d.Target);
+                    }
+                }
+
+                // ③ 반격
+                for (int i = 0; i < victims.Length; i++)
+                    React(victims[i], chosen[victims[i]]);
+
+                // ④ 근처에서 쉬고 있는 아군은 가장 가까이에서 맞은 아군의 공격자에게 반응한다
+                var alertVictim = new NativeHashMap<Entity, Entity>(16, Allocator.Temp);
+                var alertDistance = new NativeHashMap<Entity, float>(16, Allocator.Temp);
+                var allies = new NativeList<Entity>(16, Allocator.Temp);
+                for (int i = 0; i < victims.Length; i++)
+                {
+                    var victim = victims[i];
+                    var attacker = chosen[victim];
+                    var victimPos = Positions[victim].Value;
+                    byte victimTeam = Teams[victim].Value;
+                    int victimIndex = Cores[victim].TeamIndex;
+                    float r = AllyAlertRadius + 2f;
+                    var c0 = GridInfo.CellOf(victimPos - r);
+                    var c1 = GridInfo.CellOf(victimPos + r);
+                    for (int y = c0.y; y <= c1.y; y++)
+                        for (int x = c0.x; x <= c1.x; x++)
+                        {
+                            if (!Grid.TryGetFirstValue(GridInfo.Key(new int2(x, y)), out var e, out var it)) continue;
+                            do
+                            {
+                                var ally = e.Entity;
+                                if (ally == victim || e.Team != victimTeam || !Alive(ally)) continue;
+                                if (Orders[ally].Kind == OrderKind.Move) continue;
+                                var allyCombat = Combats[ally];
+                                if (allyCombat.Target != Entity.Null) continue;
+                                if (allyCombat.IgnoredTarget == attacker) continue;
+                                float d = math.distance(Positions[ally].Value, victimPos);
+                                if (d > AllyAlertRadius) continue;
+                                if (alertDistance.TryGetValue(ally, out float best))
+                                {
+                                    int bestIndex = Cores[alertVictim[ally]].TeamIndex;
+                                    if (d > best || (d == best && victimIndex >= bestIndex)) continue;
+                                    alertDistance[ally] = d;
+                                    alertVictim[ally] = victim;
+                                }
+                                else
+                                {
+                                    alertDistance.Add(ally, d);
+                                    alertVictim.Add(ally, victim);
+                                    allies.Add(ally);
+                                }
+                            } while (Grid.TryGetNextValue(out e, ref it));
+                        }
+                }
+                for (int i = 0; i < allies.Length; i++)
+                {
+                    var ally = allies[i];
+                    var c = Combats[ally];
+                    c.HasEngaged = true;
+                    UnitCombatRules.SetAutoTarget(ref c, chosen[alertVictim[ally]]);
+                    Combats[ally] = c;
+                }
+
+                allies.Dispose();
+                alertDistance.Dispose();
+                alertVictim.Dispose();
+                chosen.Dispose();
+                victims.Dispose();
                 Damage.Clear();
+            }
+
+            bool Alive(Entity e) => Healths.HasComponent(e) && Healths[e].Value > 0f;
+
+            bool InRange(Entity unit, Entity target)
+                => UnitTargeting.InRange(Terrain, Starts[unit].Value, Cores[unit].Stats, Starts[target].Value, Cores[target].Stats.Radius);
+
+            /// <summary>맞은 유닛이 반응할 공격자로 candidate 가 current 보다 나은지.</summary>
+            bool PreferAttacker(Entity victim, Entity candidate, Entity current)
+            {
+                bool candidateInRange = InRange(victim, candidate);
+                bool currentInRange = InRange(victim, current);
+                if (candidateInRange != currentInRange) return candidateInRange;
+                var v = Starts[victim].Value;
+                float dc = math.distance(v, Starts[candidate].Value);
+                float du = math.distance(v, Starts[current].Value);
+                if (dc != du) return dc < du;
+                return Cores[candidate].TeamIndex < Cores[current].TeamIndex;
+            }
+
+            /// <summary>
+            /// 맞은 유닛의 반격. 이동 명령 중이면 무시하고, 대상이 없으면 공격자를 노린다.
+            /// 지정 대상이 사거리 밖인데 공격자가 사거리 안이면 공격자부터 처리한다.
+            /// </summary>
+            void React(Entity unit, Entity attacker)
+            {
+                if (Orders[unit].Kind == OrderKind.Move) return;
+                var c = Combats[unit];
+                if (c.IgnoredTarget == attacker) return;   // 닿을 수 없어 포기한 적에게 다시 끌려가지 않는다
+
+                if (!Alive(c.Target))
+                    UnitCombatRules.SetAutoTarget(ref c, attacker);
+                else if (c.Target != attacker && !InRange(unit, c.Target) && InRange(unit, attacker))
+                    UnitCombatRules.SetAutoTarget(ref c, attacker);
+                Combats[unit] = c;
             }
         }
     }
@@ -337,7 +492,7 @@ namespace PJ1.Simulation
         }
     }
 
-    /// <summary>⑥ 죽은 유닛(체력 0 이하)을 지운다.</summary>
+    /// <summary>⑦ 죽은 유닛(체력 0 이하)을 지운다.</summary>
     [DisableAutoCreation]
     [BurstCompile]
     public partial struct UnitCleanupSystem : ISystem

@@ -20,12 +20,18 @@ namespace PJ1.Simulation
         public float2 Value;
     }
 
+    /// <summary>
+    /// 틱 시작 시점 위치. 한 틱 안에서 다른 유닛의 위치는 이 값으로만 봐서,
+    /// 먼저 움직인 유닛의 새 위치가 뒤에 처리되는 유닛의 판단에 끼어들지 않게 한다 (병렬 처리해도 같은 결과).
+    /// </summary>
+    public struct TickStart : IComponentData
+    {
+        public float2 Value;
+    }
+
     /// <summary>이번 틱의 움직임 기록 (걷기 연출·돌격 판정·진척 판정용).</summary>
     public struct UnitMotion : IComponentData
     {
-        /// <summary>틱 시작 시점 위치. 다른 유닛의 판단은 이 값만 봐서 갱신 순서가 결과에 끼어들지 않게 한다.</summary>
-        public float2 TickStart;
-
         /// <summary>이번 틱에 실제로 움직였는지.</summary>
         public bool IsMoving;
 
@@ -43,7 +49,7 @@ namespace PJ1.Simulation
         /// <summary>이동: 도착할 때까지 적을 무시한다.</summary>
         Move,
 
-        /// <summary>공격 이동: 가는 길에 적과 싸운다 (전투 판단은 다음 묶음에서 옮김).</summary>
+        /// <summary>공격 이동: 가는 길에 시야 안의 적과 싸우고, 다 잡으면 다시 슬롯으로 간다.</summary>
         AttackMove,
     }
 
@@ -69,13 +75,136 @@ namespace PJ1.Simulation
         public float BestDistance;
         public float StallTime;
 
+        /// <summary>순찰 중이면 반대쪽 끝 (슬롯, 흐름장). 한쪽 끝에 도착하면 서로 바꿔 공격 이동을 이어 간다.</summary>
+        public bool Patrolling;
+        public float2 PatrolSlot;
+        public int PatrolFlow;
+
         public static UnitOrder Idle(int teamIndex) => new UnitOrder
         {
             Kind = OrderKind.None,
             FlowSlot = -1,
             CheckTimer = UnitMovement.SpreadDelay(teamIndex),
             BestDistance = float.MaxValue,
+            PatrolFlow = -1,
         };
+    }
+
+    /// <summary>교전 상태 (core Unit 의 AttackTargetId·Cooldown·Chase·Ignore 등).</summary>
+    public struct UnitCombat : IComponentData
+    {
+        /// <summary>공격 대상 (없으면 Entity.Null).</summary>
+        public Entity Target;
+
+        /// <summary>플레이어가 직접 지정한 대상이면 true (죽을 때까지 쫓는다).</summary>
+        public bool TargetIsManual;
+
+        /// <summary>한 번이라도 싸웠거나 맞았으면 true. 시야 밖에 남은 적에게도 다가간다. 이동·정지 명령으로 초기화.</summary>
+        public bool HasEngaged;
+
+        public float Cooldown;
+
+        /// <summary>마지막 공격 후 지난 시간 (초). 공격 연출용.</summary>
+        public float TimeSinceAttack;
+
+        public float RetargetTimer;
+
+        /// <summary>대상이 없을 때 다음 탐색까지 남은 시간 (수천 유닛이 매 틱 탐색하지 않도록).</summary>
+        public float SearchTimer;
+        public float RepathTimer;
+
+        /// <summary>추격 대상까지 직선으로 가도 되는지. false 면 추격 흐름장을 따른다.</summary>
+        public bool ChaseDirect;
+
+        /// <summary>따르는 추격 흐름장의 구역 키(-1 = 없음)와 만든 틱 (바뀌면 진척 기준을 다시 잡는다).</summary>
+        public long ChaseKey;
+        public int ChaseBuiltTick;
+
+        /// <summary>지금 쫓는 대상과, 이번 추격에서 가장 가까웠던 거리·더 가까워지지 못한 시간.</summary>
+        public Entity ChaseTarget;
+        public float ChaseBestDistance;
+        public float ChaseStallTime;
+
+        /// <summary>닿을 수 없어 잠시 무시하는 적과 남은 시간 (초).</summary>
+        public Entity IgnoredTarget;
+        public float IgnoreTimer;
+
+        public static UnitCombat Initial => new UnitCombat
+        {
+            TimeSinceAttack = 999f,
+            ChaseDirect = true,
+            ChaseKey = -1,
+            ChaseBestDistance = float.MaxValue,
+        };
+    }
+
+    /// <summary>대상 찾기 격자(8m) 한 칸에 담는 유닛 정보 (틱 시작 시점 사본).</summary>
+    public struct TargetGridEntry
+    {
+        public Entity Entity;
+        public float2 Position;
+        public float Radius;
+        public byte Team;
+        public int TeamIndex;
+        public bool IsScout;
+        public float Hp;
+        public float Incoming;
+    }
+
+    /// <summary>대상 찾기 격자의 칸 규칙 (맵 원점 중심, 맵 밖은 가장자리 칸으로).</summary>
+    public struct UnitGridInfo
+    {
+        public const float DefaultCellSize = 8f;
+        public int Cols, Rows;
+        public float CellSize;
+        public float2 Half;
+
+        public static UnitGridInfo For(TerrainMap map) => new UnitGridInfo
+        {
+            CellSize = DefaultCellSize,
+            Half = new float2(map.HalfWidth, map.HalfHeight),
+            Cols = math.max(1, (int)math.ceil(map.HalfWidth * 2 / DefaultCellSize)),
+            Rows = math.max(1, (int)math.ceil(map.HalfHeight * 2 / DefaultCellSize)),
+        };
+
+        public int2 CellOf(float2 p)
+        {
+            var c = (int2)math.floor((p + Half) / CellSize);
+            return math.clamp(c, int2.zero, new int2(Cols - 1, Rows - 1));
+        }
+
+        public int Key(int2 c) => c.y * Cols + c.x;
+    }
+
+    /// <summary>추격 흐름장 캐시 항목: 흐름장 번호와 만든 틱.</summary>
+    public struct ChaseEntry
+    {
+        public int Slot;
+        public int BuiltTick;
+    }
+
+    /// <summary>추격 흐름장을 만들어 달라는 요청 (틱 사이에 Battlefield 가 틱당 하나씩 만든다).</summary>
+    public struct ChaseRequest
+    {
+        public Entity Unit;
+        public long Key;
+        public float2 TargetPosition;
+        public bool Mounted;
+        public float RequesterDistance;
+        public float2 Requester;
+    }
+
+    /// <summary>원거리 공격으로 쏠 투사체 (전투 단계가 모아 두고 끝에 정해진 순서로 만든다).</summary>
+    public struct ShotRequest
+    {
+        public Entity Owner;
+        public byte OwnerTeam;
+        public int OwnerTeamIndex;
+        public Entity Target;
+        public float2 Start;
+        public float2 TargetPosition;
+        public float Speed;
+        public float Damage;
     }
 
     /// <summary>이 유닛을 향해 날아가는 중인 투사체 피해 합 (이미 죽을 대상에 또 쏘지 않게).</summary>
@@ -132,5 +261,13 @@ namespace PJ1.Simulation
         public FlowFieldSet Flows;
         public NativeList<DamageEvent> Damage;
         public int Tick;
+
+        /// <summary>대상 찾기 격자 (틱 시작 위치 기준, 매 틱 다시 채운다).</summary>
+        public NativeParallelMultiHashMap<int, TargetGridEntry> Grid;
+        public UnitGridInfo GridInfo;
+
+        /// <summary>추격 흐름장 캐시 (구역 키 → 흐름장)와, 이번 틱에 나온 생성 요청.</summary>
+        public NativeParallelHashMap<long, ChaseEntry> ChaseCache;
+        public NativeList<ChaseRequest> ChaseRequests;
     }
 }
