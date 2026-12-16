@@ -444,6 +444,7 @@ namespace PJ1.Simulation
             {
                 UpdateBuildings(SimTime.TickSeconds * EconomyRules.UpdateIntervalTicks);
                 UpdateRoads(SimTime.TickSeconds * EconomyRules.UpdateIntervalTicks);
+                UpdateGathering(SimTime.TickSeconds * EconomyRules.UpdateIntervalTicks);
             }
             if (_economies.Count > 0 && TickNumber % EconomyRules.SupplyIntervalTicks == 3)
             {

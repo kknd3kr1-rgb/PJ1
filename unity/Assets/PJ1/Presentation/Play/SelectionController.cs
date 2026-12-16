@@ -169,6 +169,14 @@ namespace PJ1.Presentation
                 return true;
             }
             if (GroundAt(screen) is not { } ground) return false;
+            // 일꾼은 숲(나무)·산(돌)을 가리키면 캐러 간다. 나머지는 그 자리로 이동
+            var workers = _selected.Where(e => Field.TypeOf(e)?.Id == UnitCatalog.Worker.Id).ToList();
+            if (workers.Count > 0 && Field.Gather(workers, ground))
+            {
+                var rest = _selected.Where(e => !workers.Contains(e)).ToList();
+                if (rest.Count > 0) Field.IssueMove(rest, ground);
+                return true;
+            }
             Field.IssueMove(_selected, ground);
             return true;
         }

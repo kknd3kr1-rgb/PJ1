@@ -198,15 +198,24 @@ namespace PJ1.Simulation
         // ── 명령 ──────────────────────────────────────────────
 
         /// <summary>이동 명령. 격자 대열로 가장 느린 유닛 속도에 맞춰 이동한다.</summary>
-        public void IssueMove(IEnumerable<Entity> units, float2 target) => OrderGroupMove(units, target, OrderKind.Move);
+        public void IssueMove(IEnumerable<Entity> units, float2 target)
+        {
+            CancelGather(units);   // 다른 명령을 받으면 캐기를 그만둔다
+            OrderGroupMove(units, target, OrderKind.Move);
+        }
 
         /// <summary>공격 이동 명령. 대열로 이동하다 시야 안에 적이 들어오면 싸우고, 다 잡으면 다시 목표로 간다.</summary>
-        public void IssueAttackMove(IEnumerable<Entity> units, float2 target) => OrderGroupMove(units, target, OrderKind.AttackMove);
+        public void IssueAttackMove(IEnumerable<Entity> units, float2 target)
+        {
+            CancelGather(units);
+            OrderGroupMove(units, target, OrderKind.AttackMove);
+        }
 
         /// <summary>공격 명령. 대상이 죽으면 근처의 다른 적을 자동으로 공격한다.</summary>
         public void IssueAttack(IEnumerable<Entity> units, Entity target)
         {
             if (!IsAlive(target) && !IsBuilding(target)) return;   // 유닛이나 건물
+            CancelGather(units);
             Changed();
             var em = EntityManager;
             byte targetTeam = em.GetComponentData<Team>(target).Value;
@@ -232,6 +241,7 @@ namespace PJ1.Simulation
             var em = EntityManager;
             var units = unitList.Where(IsAlive).Distinct().ToList();
             if (units.Count == 0) return;
+            CancelGather(units);
             var home = float2.zero;
             var starts = units.Select(PositionOf).ToList();
             foreach (var p in starts) home += p;
@@ -257,6 +267,13 @@ namespace PJ1.Simulation
 
         /// <summary>정지: 명령과 대상, 교전 기록을 지우고 그 자리에 선다.</summary>
         public void Stop(IEnumerable<Entity> units)
+        {
+            CancelGather(units);
+            StopCore(units);
+        }
+
+        /// <summary>캐기를 그만두게 하지 않고 세운다 (캐는 일꾼이 자리에 닿았을 때).</summary>
+        void StopCore(IEnumerable<Entity> units)
         {
             Changed();
             var em = EntityManager;

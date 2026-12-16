@@ -15,6 +15,8 @@ namespace PJ1.Simulation
     /// · 산성 (2026-12-16): 병영이 있고 식량이 넉넉하면 본진에서 가까운 탐색한 높은 산 꼭대기에 하나 짓고, 남으면 증설한다.
     ///   자기 산성 목책 안에는 <see cref="FortressGarrison"/> 기를 남겨 성문을 닫아 두고,
     ///   성문이 열린(방어 병력이 없는) 적 산성을 보면 <see cref="CaptureSquad"/> 기를 안으로 보내 점령한다.
+    /// · 나무·돌 (2026-12-16): 짓는 중인 건물이 있으면 일꾼 <see cref="BuildersKept"/> 기는 건설에 남기고, 나머지 놀고 있는 일꾼은
+    ///   본진에서 <see cref="GatherSearchRadius"/> 안의 숲·산에서 나무 2 : 돌 1 로 캔다. 캐는 일꾼만 남았는데 지을 것이 생기면 한 기를 불러온다.
     /// </summary>
     public sealed partial class TeamAi
     {
@@ -29,6 +31,10 @@ namespace PJ1.Simulation
         public const float FortressFoodReserve = 100f;
         public const int FortressGarrison = 10;
         public const int CaptureSquad = 8;
+
+        public const int BuildersKept = 2;
+        public const float GatherSearchRadius = 70f;
+        public int GatherersSent { get; private set; }
 
         /// <summary>산성 자리 후보: 이만큼 칸을 건너뛰며 고르고, 본진에서 가까운 순으로 최대 이만큼만 자리 확인.</summary>
         const int FortressSiteStride = 3;
@@ -104,10 +110,20 @@ namespace PJ1.Simulation
                 BuildingsPlaced++;
             }
 
-            // ③ 놀고 있는 일꾼은 가장 가까운 짓는 중인 건물로
+            // ③ 짓는 중인 건물이 있으면 그 건물에 가까운 (캐지 않는) 일꾼 BuildersKept 기를 보낸다. 모두 캐는 중이면 한 기를 불러온다
+            var nonGather = workers.Where(w => _world.GatheringOf(w) == null).ToList();
+            var builders = new List<Entity>();
             if (unfinished.Count > 0)
             {
-                foreach (var w in workers)
+                if (nonGather.Count == 0 && workers.Count > 0)
+                {
+                    var site0 = _world.PositionOf(unfinished[0]);
+                    var pulled = workers.OrderBy(w => math.distancesq(_world.PositionOf(w), site0)).First();
+                    _world.Stop(new[] { pulled });   // 캐기를 그만두고 건물로 간다
+                    nonGather.Add(pulled);
+                }
+                builders = nonGather.OrderBy(w => unfinished.Min(b => math.distancesq(_world.PositionOf(b), _world.PositionOf(w)))).Take(BuildersKept).ToList();
+                foreach (var w in builders)
                 {
                     if (_world.OrderOf(w).Kind != OrderKind.None) continue;
                     var pos = _world.PositionOf(w);
@@ -117,6 +133,17 @@ namespace PJ1.Simulation
                     var toward = math.normalizesafe(pos - _world.PositionOf(target), new float2(0f, -1f));
                     _world.IssueMove(new[] { w }, _world.PositionOf(target) + toward * (b.Radius + 1.5f));
                 }
+            }
+
+            // ③-2 나머지 놀고 있는 일꾼은 나무 2 : 돌 1 로 캔다
+            foreach (var w in nonGather)
+            {
+                if (builders.Contains(w) || _world.OrderOf(w).Kind != OrderKind.None) continue;
+                var res = _world.GatherersOf(Team, ResourceKind.Wood) <= 2 * _world.GatherersOf(Team, ResourceKind.Stone) ? ResourceKind.Wood : ResourceKind.Stone;
+                var at = _world.FindResource(res, home, GatherSearchRadius)
+                         ?? _world.FindResource(res == ResourceKind.Wood ? ResourceKind.Stone : ResourceKind.Wood, home, GatherSearchRadius);
+                if (at is not float2 p || !_world.Gather(new[] { w }, p)) break;
+                GatherersSent++;
             }
 
             // ④ 병영마다 대기열이 비면 하나씩 (식량을 조금 남긴다)

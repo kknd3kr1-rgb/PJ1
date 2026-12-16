@@ -413,8 +413,16 @@ namespace PJ1.Presentation
         private void UpdateCursorHint()
         {
             _cursorHint = null;
-            if (_pending == Pending.None || Mouse.current == null) return;
+            if (Mouse.current == null) return;
             var screen = Mouse.current.position.ReadValue();
+            if (_pending == Pending.None)
+            {
+                // 일꾼을 고르고 숲·산 위에 있으면 오른쪽 클릭으로 캔다고 알려 준다
+                if (Selection != null && !OverHud(screen) && Selection.Selected.Any(IsWorker) && Selection.GroundAt(screen) is { } at
+                    && Field.ResourceAt(at) is ResourceKind res)
+                    _cursorHint = res == ResourceKind.Wood ? "오른쪽 클릭: 나무 캐기" : "오른쪽 클릭: 돌 캐기";
+                return;
+            }
             switch (_pending)
             {
                 case Pending.AttackMove: _cursorHint = "공격 이동: 땅을 클릭"; break;
@@ -613,7 +621,10 @@ namespace PJ1.Presentation
                 var roster = Roster;
                 var squadNames = Selection.Selected.Select(u => roster.SquadOf(u)).Where(s => s.HasValue).Select(s => s.Value).Distinct().OrderBy(s => s)
                     .Select(s => { var q = roster.Squads[s]; return $"F{s + 1} 식량 {(q.FoodCapacity > 0f ? q.Food / q.FoodCapacity * 100f : 0f):0}%{(q.Starving ? " <color=#ff7060>굶주림</color>" : "")}"; });
-                GUI.Label(inner, $"<b>선택 {Selection.Selected.Count}기</b>   {string.Join("  ", squadNames)}\n" + string.Join("   ", groups), _label);
+                var alive = Selection.Selected.Where(Field.IsAlive).ToList();
+                int wood = alive.Count(u => Field.GatheringOf(u) == ResourceKind.Wood), stone = alive.Count(u => Field.GatheringOf(u) == ResourceKind.Stone);
+                string gather = wood + stone > 0 ? $"   나무 캐는 일꾼 {wood} · 돌 캐는 일꾼 {stone}" : "";
+                GUI.Label(inner, $"<b>선택 {Selection.Selected.Count}기</b>   {string.Join("  ", squadNames)}{gather}\n" + string.Join("   ", groups), _label);
             }
             else if (_building != Entity.Null)
             {

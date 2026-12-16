@@ -189,6 +189,22 @@ namespace PJ1.EditorTools
             var economy = field.EconomyOf(game.PlayerTeam);
             Check(economy != null && text.Contains($"식량 {economy.Food:0}") && text.Contains($"나무 {economy.Wood:0}") && text.Contains($"돌 {economy.Stone:0}"),
                 $"오른쪽 위 자원 표시: {text}");
+
+            // 일꾼 캐기: 일꾼을 고르고 가까운 숲을 오른쪽 클릭 (화면 밖이면 같은 명령을 직접)
+            var workers = field.UnitsOf(game.PlayerTeam).Where(e => field.TypeOf(e)?.Id == UnitCatalog.Worker.Id).ToList();
+            if (workers.Count > 0 && field.FindResource(ResourceKind.Wood, field.PositionOf(workers[0]), 400f) is float2 wood)
+            {
+                selection.SetSelection(workers);
+                rts.CenterOn(wood);
+                var view = selection.Camera;
+                bool clicked = selection.ScreenOf(wood) is Vector2 ws && ws.x >= 0 && ws.y >= 0 && ws.x <= view.pixelWidth && ws.y <= view.pixelHeight
+                               && selection.GroundAt(ws) is float2 g && field.ResourceAt(g) == ResourceKind.Wood && selection.CommandAt(ws);
+                if (!clicked) field.Gather(workers, wood);
+                Check(workers.All(e => field.GatheringOf(e) == ResourceKind.Wood), $"일꾼 {workers.Count}기가 숲으로 나무를 캐러 감 ({(clicked ? "오른쪽 클릭" : "직접 명령")})");
+                field.Stop(workers);
+                Check(workers.All(e => field.GatheringOf(e) == null), "정지하면 캐기를 그만둠");
+            }
+            else Log("  (일꾼이나 가까운 숲이 없어 캐기 확인은 건너뜀)");
         }
 
         static void Check(bool ok, string what)
