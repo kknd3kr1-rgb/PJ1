@@ -122,6 +122,10 @@ namespace PJ1.Simulation
         /// <summary>경제를 시작할 때 주는 식량.</summary>
         public const float StartFood = 200f;
 
+        /// <summary>경제를 시작할 때 주는 나무·돌 (자원 종류만 먼저 넣음, 캐기·쓰임새는 다음 단계, 2026-12-16).</summary>
+        public const float StartWood = 100f;
+        public const float StartStone = 50f;
+
         /// <summary>건물 자리에서 일꾼이 짓는 거리: 건물 반경 + 이만큼 (m).</summary>
         public const float BuildReach = 4f;
 
@@ -309,10 +313,16 @@ namespace PJ1.Simulation
         {
             Team = team;
             Food = food;
+            Wood = EconomyRules.StartWood;
+            Stone = EconomyRules.StartStone;
         }
 
         public byte Team { get; }
         public float Food { get; internal set; }
+
+        /// <summary>나무·돌 (아직 캐는 곳·쓰는 곳이 없어 시작값 그대로, 화면 표시용).</summary>
+        public float Wood { get; internal set; }
+        public float Stone { get; internal set; }
 
         /// <summary>식량 최대 보유량 (완성된 사령부·저장소의 합).</summary>
         public float Capacity { get; internal set; }

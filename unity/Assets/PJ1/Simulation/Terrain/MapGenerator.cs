@@ -46,6 +46,30 @@ namespace PJ1.Simulation
         private static readonly (int Dx, int Dy)[] Dirs4 = { (1, 0), (-1, 0), (0, 1), (0, -1) };
         private static readonly (int Dx, int Dy)[] Dirs8 = { (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1) };
 
+        /// <summary>
+        /// 이미 만든 맵(실제 지형 등)에 숲을 무작위로 깐다: <see cref="Generate"/> 와 같은 습도 노이즈(맵 폭/6.7 격자, 2옥타브)에서
+        /// forestLevel 이상인 평지(Field) 칸만 숲으로. 산·계곡·절벽·길과 평지 강제 영역(시작 지점 등)은 건드리지 않는다. 바꾼 칸 수를 돌려준다.
+        /// </summary>
+        public static int ScatterForest(TerrainMap map, int seed, (float2 Center, float Radius)[] keepClear = null, float forestLevel = 0.62f)
+        {
+            var moisture = FractalNoise(new LegacyRandom(seed), map.Width, map.Height, MathF.Max(6f, map.Width / 6.7f), 2);
+            int changed = 0;
+            for (int y = 0; y < map.Height; y++)
+                for (int x = 0; x < map.Width; x++)
+                {
+                    if (map[x, y] != TerrainType.Field || moisture[x, y] < forestLevel) continue;
+                    var c = map.CenterOf(x, y);
+                    bool clear = false;
+                    if (keepClear != null)
+                        foreach (var (center, radius) in keepClear)
+                            if (math.distance(c, center) <= radius) { clear = true; break; }
+                    if (clear) continue;
+                    map[x, y] = TerrainType.Forest;
+                    changed++;
+                }
+            return changed;
+        }
+
         public static TerrainMap Generate(MapGenOptions o)
         {
             var rng = new LegacyRandom(o.Seed);

@@ -241,5 +241,78 @@ namespace PJ1.Tests
             Assert.Throws<ArgumentOutOfRangeException>(() => RealTerrainImport.FromHeights(heights, 2 * n, n, badOpts));
             Assert.That(left.Width, Is.EqualTo(40));
         }
+
+        [Test]
+        public void hgt_파일은_첫_줄_북쪽이_맵_위쪽이_되게_뒤집어_읽는다()
+        {
+            // 20×20: 파일 첫 줄(북쪽)이 가장 높고 남쪽으로 갈수록 낮아지는 비탈
+            const int n = 20;
+            var values = new short[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                    values[y * n + x] = (short)(100 + (n - 1 - y) * 60);
+            var path = System.IO.Path.GetTempFileName();
+            try
+            {
+                System.IO.File.WriteAllBytes(path, Hgt(values));
+                var map = RealTerrainImport.FromHgtFile(path, new RealTerrainOptions { Width = 40, Height = 40, SourceCellMeters = 30f, CliffSlope = 0f });
+                Assert.That(LevelOf(map, 20, 36), Is.GreaterThan(0), "맵 위쪽(북쪽)이 산");
+                Assert.That(LevelOf(map, 20, 3), Is.LessThanOrEqualTo(0), "맵 아래쪽(남쪽)은 들");
+            }
+            finally { System.IO.File.Delete(path); }
+        }
+
+        [Test]
+        public void 숲_뿌리기는_평지만_바꾸고_비울_영역은_남긴다()
+        {
+            var map = new TerrainMap(100, 100, 2f, TerrainType.Field);
+            for (int x = 0; x < 100; x++) map[x, 50] = TerrainType.Mountain;
+            var keep = new[] { (new float2(0, 0), 20f) };
+            int changed = MapGenerator.ScatterForest(map, 7, keep);
+            int forest = 0;
+            for (int y = 0; y < 100; y++)
+                for (int x = 0; x < 100; x++)
+                    if (map[x, y] == TerrainType.Forest)
+                    {
+                        forest++;
+                        Assert.That(math.distance(map.CenterOf(x, y), float2.zero), Is.GreaterThan(20f), "비울 영역 안은 숲이 아님");
+                    }
+            Assert.That(forest, Is.EqualTo(changed).And.GreaterThan(0));
+            for (int x = 0; x < 100; x++) Assert.That(map[x, 50], Is.EqualTo(TerrainType.Mountain), "산은 그대로");
+            var again = new TerrainMap(100, 100, 2f, TerrainType.Field);
+            for (int x = 0; x < 100; x++) again[x, 50] = TerrainType.Mountain;
+            Assert.That(MapGenerator.ScatterForest(again, 7, keep), Is.EqualTo(changed), "같은 시드면 같은 결과");
+        }
+
+        [Test]
+        public void 행_뒤집기는_위아래만_바꾼다()
+        {
+            var flipped = RealTerrainImport.FlipRows(new float[] { 1, 2, 3, 4, 5, 6 }, 2, 3);
+            Assert.That(flipped, Is.EqualTo(new float[] { 5, 6, 3, 4, 1, 2 }));
+        }
+
+        [Test]
+        public void 실제_지형_파일로_플레이를_시작하면_시작_지점이_지나갈_수_있는_평지다()
+        {
+            var path = System.IO.Path.Combine(UnityEngine.Application.streamingAssetsPath, "Terrain/yangpyeong_600.hgt");
+            Assume.That(System.IO.File.Exists(path), "실제 지형 파일 없음");
+            using var session = new PlaySession(new PlaySession.Options { UnitsPerTeam = 100, RealTerrainPath = path });
+            Assert.That(session.Map.Width, Is.EqualTo(PlaySession.DefaultMapCells));
+            for (int t = 0; t < session.Teams; t++)
+                Assert.IsTrue(session.Map.IsPassable(session.StartOf(t)), $"팀 {t} 시작 지점");
+            int mountains = 0;
+            for (int y = 0; y < session.Map.Height; y += 4)
+                for (int x = 0; x < session.Map.Width; x += 4)
+                    if (LevelOf(session.Map, x, y) > 0) mountains++;
+            Assert.That(mountains, Is.GreaterThan(0), "산이 있는 실제 지형");
+            int forest = 0;
+            for (int y = 0; y < session.Map.Height; y++)
+                for (int x = 0; x < session.Map.Width; x++)
+                    if (session.Map[x, y] == TerrainType.Forest) forest++;
+            Assert.That(forest, Is.GreaterThan(session.Map.Width * session.Map.Height / 100), "숲을 무작위로 깖 (1% 넘게)");
+            for (int t = 0; t < session.Teams; t++)
+                Assert.That(session.Map[session.Map.CellOf(session.StartOf(t)).x, session.Map.CellOf(session.StartOf(t)).y], Is.Not.EqualTo(TerrainType.Forest), $"팀 {t} 시작 지점은 숲이 아님");
+            for (int i = 0; i < 30; i++) session.Tick();
+        }
     }
 }

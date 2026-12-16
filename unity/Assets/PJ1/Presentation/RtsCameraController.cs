@@ -5,7 +5,7 @@ using UnityEngine.InputSystem;
 namespace PJ1.Presentation
 {
     /// <summary>
-    /// 쿼터뷰 직교 카메라. 비스듬히(35°) 내려다보고, Q/E 로 돌리고, 휠로 줌인만 한다 (기본 크기보다 넓게 줌아웃하지 않음).
+    /// 쿼터뷰 직교 카메라. 비스듬히(35°) 내려다보고, 마우스 오른쪽 버튼을 누른 채 좌우로 끌어 돌리고, 휠로 줌인만 한다 (기본 크기보다 넓게 줌아웃하지 않음).
     /// 방향키·화면 가장자리로 움직이고, 맵 밖으로 나가지 않는다. 카메라는 바라보는 지면 점(Focus)을 기준으로 놓인다.
     /// </summary>
     [RequireComponent(typeof(Camera))]
@@ -17,8 +17,8 @@ namespace PJ1.Presentation
         public float DefaultSize = 60f;
         /// <summary>가장 가까운 줌 (m).</summary>
         public float MinSize = 12f;
-        /// <summary>Q/E 회전 속도 (도/초).</summary>
-        public float RotateSpeed = 90f;
+        /// <summary>오른쪽 끌기 회전 감도 (도/픽셀). 끌지 않고 떼면 오른쪽 클릭 명령이다 (<see cref="SelectionController.DragThreshold"/>).</summary>
+        public float RotateDegreesPerPixel = 0.3f;
         /// <summary>화면 이동 속도 (화면 세로 크기 배수/초).</summary>
         public float PanSpeed = 1.4f;
         /// <summary>가장자리 스크롤 판정 폭 (픽셀). 0 이면 끈다.</summary>
@@ -31,6 +31,12 @@ namespace PJ1.Presentation
         private float _targetSize;
         private float2 _mapHalf = new float2(256, 256);
         private System.Func<float2, float> _heightAt = _ => 0f;
+        private Vector2? _rotateStart;   // 오른쪽 버튼을 누른 화면 지점 (HUD 위에서 누르면 null)
+        private float _rotateLastX;
+        private bool _rotating;
+
+        /// <summary>지금 오른쪽 끌기로 돌리는 중인지 (선택 쪽이 이때 오른쪽 클릭 명령을 내지 않는다).</summary>
+        public bool Rotating => _rotating;
 
         private void Awake()
         {
@@ -48,6 +54,9 @@ namespace PJ1.Presentation
             CenterOn(start);
         }
 
+        /// <summary>줌 목표 (직교 크기, MinSize~DefaultSize 로 자른다). 캡처 등 코드에서 줌할 때.</summary>
+        public void SetZoom(float size) => _targetSize = math.clamp(size, MinSize, DefaultSize);
+
         public void CenterOn(float2 ground)
         {
             ground = math.clamp(ground, -_mapHalf, _mapHalf);
@@ -61,12 +70,7 @@ namespace PJ1.Presentation
             var mouse = Mouse.current;
             float dt = Time.unscaledDeltaTime;
 
-            if (kb != null)
-            {
-                if (kb.qKey.isPressed) Yaw -= RotateSpeed * dt;
-                if (kb.eKey.isPressed) Yaw += RotateSpeed * dt;
-                Yaw = Mathf.Repeat(Yaw, 360f);
-            }
+            if (mouse != null) RotateByRightDrag(mouse);
 
             if (mouse != null)
             {
@@ -102,6 +106,28 @@ namespace PJ1.Presentation
                 CenterOn(Focus.xz + delta);
             }
             Place();
+        }
+
+        /// <summary>오른쪽 버튼을 누른 채 좌우로 문턱 넘게 끌면 돌린다. HUD 위(미니맵 등)에서 누른 것은 돌리지 않는다.</summary>
+        private void RotateByRightDrag(Mouse mouse)
+        {
+            var p = mouse.position.ReadValue();
+            if (mouse.rightButton.wasPressedThisFrame)
+            {
+                _rotateStart = GameHud.TakesClick(p) ? null : p;
+                _rotateLastX = p.x;
+                _rotating = false;
+            }
+            if (!mouse.rightButton.isPressed)
+            {
+                _rotateStart = null;
+                _rotating = false;
+                return;
+            }
+            if (_rotateStart is not { } start) return;
+            if (!_rotating && Mathf.Abs(p.x - start.x) >= SelectionController.DragThreshold) _rotating = true;
+            if (_rotating) Yaw = Mathf.Repeat(Yaw + (p.x - _rotateLastX) * RotateDegreesPerPixel, 360f);
+            _rotateLastX = p.x;
         }
 
         /// <summary>Focus 를 바라보도록 카메라를 놓는다 (직교라 거리는 가리기만 피하면 된다).</summary>

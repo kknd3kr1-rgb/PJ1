@@ -20,7 +20,7 @@
 
 ## 장르 및 기술 스택
 - **장르**: RTS (스타크래프트, 에이지 오브 엠파이어 류).
-- **화면**: 3D 지형 + 비스듬히 내려다보는 직교(Orthographic) 카메라로 쿼터뷰 구성. Q/E 회전, 휠 줌인(기본 크기까지 줌아웃).
+- **화면**: 3D 지형 + 비스듬히 내려다보는 직교(Orthographic) 카메라로 쿼터뷰 구성. 마우스 오른쪽 버튼을 누른 채 좌우로 끌어 회전(끌지 않고 떼면 우클릭 명령), 휠 줌인(기본 크기까지 줌아웃). Q·W·E·R 은 병종 스킬 키 (2026-12-16 사용자 결정).
 - **엔진/언어**: Unity 6 LTS + DOTS (Entities, Burst, Jobs, Entities Graphics) + C#. (2026-12-14 Godot 4 에서 이전 결정. 계획·진행은 [docs/unity-migration.md](docs/unity-migration.md))
 - **코드 구조**: 게임 규칙(유닛 능력치, 전투 계산, 자원·생산, AI 판단)은 ECS 시뮬레이션 계층(`Simulation`)에 두고, 계산 자체는 `Unity.Mathematics` 만 쓰는 정적 함수로 분리해 테스트한다. 렌더링·입력·카메라·UI·사운드(`Presentation`)는 시뮬레이션 데이터를 읽기만 하는 얇은 층으로 둔다. 유닛마다 GameObject 를 만들지 않는다 (엔티티 + 인스턴싱).
 - **폴더 구조**: `unity/` = 유니티 프로젝트 (`Assets/PJ1/Simulation`, `Assets/PJ1/Presentation`, `Assets/PJ1/Tests`), `docs/` = 문서 (병종·지형 설계는 docs/game-design.md). (이전 순수 C# 규칙 `core/`·`tests/` 는 유니티로 모두 옮기고 2026-12-16 지움. 옛 코드는 git 기록에 있다.)

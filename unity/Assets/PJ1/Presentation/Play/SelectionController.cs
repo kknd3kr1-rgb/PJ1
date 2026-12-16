@@ -11,7 +11,8 @@ namespace PJ1.Presentation
     /// <summary>
     /// 유닛 선택과 명령 (Godot SelectionController 의 1차 옮김).
     /// · 왼쪽 드래그: 사각형 안 내 유닛 선택 (Shift: 더하기) · 왼쪽 클릭: 가까운 내 유닛 하나 (Shift: 더하기/빼기)
-    /// · 오른쪽 클릭: 적 위면 공격, 땅이면 이동 · A 다음 왼쪽 클릭: 공격 이동 · S: 정지 · Esc: A 취소
+    /// · 오른쪽 클릭(누른 뒤 끌지 않고 뗌): 적 위면 공격, 땅이면 이동. 좌우로 끌면 카메라 회전(<see cref="RtsCameraController"/>)이라 명령하지 않는다
+    /// · A 다음 왼쪽 클릭: 공격 이동 · S: 정지 · Esc: A 취소
     /// 실제 마우스·키보드 처리는 <see cref="Update"/> 에만 있고, 판정·명령은 화면 좌표를 받는 공개 메서드라
     /// 자동 테스트가 마우스 없이 같은 경로를 부른다.
     /// </summary>
@@ -38,6 +39,8 @@ namespace PJ1.Presentation
         private readonly List<Entity> _selected = new List<Entity>();
         private readonly HashSet<Entity> _selectedSet = new HashSet<Entity>();
         private Vector2? _dragStart;
+        private Vector2? _rightStart;    // 오른쪽 버튼을 누른 화면 지점 (HUD 가 가져갔으면 null)
+        private bool _rightDragged;      // 누른 뒤 좌우로 문턱을 넘게 끌었는지 (= 카메라 회전)
 
         public void Init(PlayGame game, Camera camera)
         {
@@ -216,6 +219,7 @@ namespace PJ1.Presentation
             }
             if (mouse == null) return;
             var pos = mouse.position.ReadValue();
+            UpdateRightClick(mouse, pos);
             // HUD(미니맵·명령 패널·자리 고르기·건물 클릭)가 가져간 클릭은 선택·명령으로 쓰지 않는다
             if ((mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame) && GameHud.TakesClick(pos)) return;
 
@@ -240,11 +244,26 @@ namespace PJ1.Presentation
                 }
             }
 
+            if (mouse.rightButton.wasPressedThisFrame && PendingAttackMove)
+            {
+                PendingAttackMove = false;   // 오른쪽 클릭은 A 취소
+                _rightStart = null;
+            }
+        }
+
+        /// <summary>오른쪽 클릭 명령은 버튼을 뗄 때, 누른 자리에서 좌우로 끌지 않았을 때만 낸다 (끌면 카메라 회전).</summary>
+        private void UpdateRightClick(Mouse mouse, Vector2 pos)
+        {
             if (mouse.rightButton.wasPressedThisFrame)
             {
-                if (PendingAttackMove) PendingAttackMove = false;   // 오른쪽 클릭은 A 취소
-                else CommandAt(pos);
+                _rightStart = GameHud.TakesClick(pos) ? null : pos;
+                _rightDragged = false;
             }
+            if (_rightStart is not { } start) return;
+            if (Mathf.Abs(pos.x - start.x) >= DragThreshold) _rightDragged = true;
+            if (mouse.rightButton.isPressed) return;
+            _rightStart = null;
+            if (!_rightDragged && !PendingAttackMove) CommandAt(start);
         }
     }
 }

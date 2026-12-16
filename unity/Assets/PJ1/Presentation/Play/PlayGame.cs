@@ -20,6 +20,8 @@ namespace PJ1.Presentation
         public TerrainMap Map => Session?.Map;
         public byte PlayerTeam => Session?.PlayerTeam ?? 0;
         public SelectionController Selection { get; private set; }
+        /// <summary>Ctrl+숫자 부대 지정.</summary>
+        public ControlGroups Groups { get; private set; }
 
         /// <summary>마지막 틱 뒤로 흐른 시간 비율 (0~1). 두 틱 사이를 부드럽게 그릴 때 (TickStart → Position).</summary>
         public float TickAlpha => Session?.TickAlpha ?? 0f;
@@ -44,6 +46,8 @@ namespace PJ1.Presentation
             game.Session = new PlaySession(options);
             game.Selection = go.AddComponent<SelectionController>();
             game.Selection.Init(game, camera);
+            game.Groups = go.AddComponent<ControlGroups>();
+            game.Groups.Init(game);
             Current = game;
             Debug.Log($"[플레이] 시드 {options.Seed}, 팀 {game.Session.Teams}, 팀당 {game.Session.UnitsPerTeam}기, 플레이어 팀 {game.PlayerTeam}");
             return game;
@@ -58,6 +62,8 @@ namespace PJ1.Presentation
                 if (TryInt(arg, "-pj1-seed=", out int seed)) o.Seed = seed;
                 else if (TryInt(arg, "-pj1-teams=", out int teams)) o.Teams = teams;
                 else if (TryInt(arg, "-pj1-units=", out int units)) o.UnitsPerTeam = units;
+                else if (arg.StartsWith("-pj1-real=", StringComparison.Ordinal))   // StreamingAssets 기준 경로, 예: Terrain/yangpyeong_600.hgt
+                    o.RealTerrainPath = System.IO.Path.Combine(Application.streamingAssetsPath, arg.Substring("-pj1-real=".Length));
             }
             return o;
         }
@@ -70,7 +76,12 @@ namespace PJ1.Presentation
 
         private void Update()
         {
-            Session?.Advance(Time.deltaTime);
+            if (Session == null) return;
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            int ticks = Session.Advance(Time.deltaTime);
+            double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            // 멈춤이 시뮬레이션 탓인지 그리기 탓인지 가르려고, 한 프레임 시뮬레이션이 100ms 를 넘으면 남긴다
+            if (ms > 100) Debug.Log($"[PlayGame] 시뮬레이션 {ticks}틱에 {ms:F0}ms (게임 시간 {Session.GameTime:F1}초)");
         }
 
         private void OnDestroy()

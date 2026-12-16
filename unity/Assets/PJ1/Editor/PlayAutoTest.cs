@@ -29,6 +29,7 @@ namespace PJ1.EditorTools
             PlayGame game = null;
             GameObject camObject = null;
             RenderTexture target = null;
+            GameHud hud = null;
             try
             {
                 // 화면 크기를 정하려고 1600×900 렌더 텍스처를 카메라 대상으로 (창 없이도 화면 좌표 계산이 같다)
@@ -112,6 +113,11 @@ namespace PJ1.EditorTools
                 Check(finalViews.Count > 0 && field.Units().Any(u => u.Team == game.PlayerTeam && u.HasMoveOrder), "공격 이동 명령");
                 selection.StopSelected();
                 Check(!field.Units().Any(u => u.Team == game.PlayerTeam && u.HasMoveOrder), "정지 명령");
+
+                // 7) 인터페이스: 미니맵 클릭·부대 지정·스킬 키·순찰 자동 토글·자원 표시 (HUD 를 직접 붙여 같은 메서드를 부른다)
+                hud = new GameObject("시험 HUD").AddComponent<GameHud>();
+                hud.Attach(game);
+                CheckInterface(game, hud, rts);
             }
             catch (System.Exception e)
             {
@@ -119,6 +125,7 @@ namespace PJ1.EditorTools
             }
             finally
             {
+                if (hud != null) Object.DestroyImmediate(hud.gameObject);
                 if (game != null) Object.DestroyImmediate(game.gameObject);
                 if (camObject != null) Object.DestroyImmediate(camObject);
                 if (target != null) Object.DestroyImmediate(target);
@@ -126,6 +133,62 @@ namespace PJ1.EditorTools
 
             Log(_failures == 0 ? "[autotest] 통과" : $"[autotest] 실패 ({_failures}개)");
             EditorApplication.Exit(_failures == 0 ? 0 : 1);
+        }
+
+        static void CheckInterface(PlayGame game, GameHud hud, RtsCameraController rts)
+        {
+            var field = game.Battlefield;
+            var selection = game.Selection;
+            var map = game.Map;
+
+            // 미니맵 클릭: 왼쪽 위 1/4 지점 → 화면이 그 지면으로
+            var ground = hud.MinimapClick(new float2(0.25f, 0.75f));
+            Check(math.distance(rts.Focus.xz, ground) < 0.5f && ground.x < 0 && ground.y > 0,
+                $"미니맵 클릭으로 화면 이동 (지면 {ground}, 카메라 초점 {rts.Focus.xz})");
+            rts.CenterOn(game.Session.StartOf(game.PlayerTeam));
+
+            // 부대 지정: Ctrl+1 지정 → 다른 선택 → 1 로 되부르기 → 곧바로 다시 1 이면 화면 이동
+            var groups = game.Groups;
+            selection.SetSelection(field.UnitsOf(game.PlayerTeam));   // 군대가 움직였으므로 드래그 대신 전체를 고른다
+            int all = selection.Selected.Count;
+            Check(groups.Assign(0) == all && groups.Group(0).Count == all, $"Ctrl+1 부대 지정 {groups.Group(0).Count}/{all}기");
+            selection.ClickSelect(selection.ScreenOf(field.PositionOf(selection.Selected[0])).Value, additive: false);
+            groups.Assign(1);
+            Check(groups.Group(1).Count == 1, "Ctrl+2 에 1기 지정");
+            rts.CenterOn(float2.zero);
+            bool moved = groups.Recall(0, additive: false, now: 100f);
+            Check(!moved && selection.Selected.Count == all, $"1 로 부대 선택 ({selection.Selected.Count}기, 화면은 그대로)");
+            moved = groups.Recall(0, additive: false, now: 100.2f);
+            var center = groups.Group(0).Aggregate(float2.zero, (s, e) => s + field.PositionOf(e)) / all;
+            Check(moved && math.distance(rts.Focus.xz, center) < 1f, $"1 을 두 번 누르면 그 부대로 화면 이동 (초점 {rts.Focus.xz}, 부대 중심 {center})");
+            groups.Recall(1, additive: true, now: 101f);
+            Check(selection.Selected.Count == all, "Shift+2 로 더하기 (겹치는 유닛은 한 번만)");
+
+            // 스킬 키: 정찰병이 섞인 선택의 Q 칸은 순찰 → 자리 찍기 → 정찰병만 순찰
+            var slots = hud.SkillSlots;
+            Check(slots.Length == UnitSkills.SlotCount && slots[0].Kind == SkillKind.Patrol && slots.Skip(1).All(s => s.Kind == SkillKind.None),
+                $"스킬 칸 Q·W·E·R = {string.Join(", ", slots.Select(s => s.Kind == SkillKind.None ? "-" : s.Name))}");
+            hud.PressSkill(0);
+            Check(hud.PendingSkill == SkillKind.Patrol, "Q 를 누르면 순찰 자리 고르기");
+            var start = game.Session.StartOf(game.PlayerTeam);
+            hud.ApplyPendingAt(start + math.normalize(-start) * 20f);
+            var scouts = selection.Selected.Where(e => field.TypeOf(e).Stats.IsScout).ToList();
+            var others = selection.Selected.Where(e => !field.TypeOf(e).Stats.IsScout).ToList();
+            Check(scouts.Count > 0 && scouts.All(field.IsPatrolling) && !others.Any(field.IsPatrolling),
+                $"순찰은 정찰병만 ({scouts.Count(field.IsPatrolling)}/{scouts.Count}기 순찰, 다른 병종 {others.Count(field.IsPatrolling)}기)");
+            Check(hud.PendingSkill == SkillKind.None, "자리를 찍으면 자리 고르기가 끝남");
+
+            // 순찰 자동 사용 토글 (버튼 오른쪽 클릭과 같은 메서드)
+            bool on = hud.ToggleSkillAuto(0);
+            Check(on && field.IsSkillAuto(selection.Selected, SkillKind.Patrol) && scouts.All(e => field.StrategyOf(e).AutoExplore), "순찰 자동 사용 켬 = 정찰병 자동 정찰");
+            bool off = hud.ToggleSkillAuto(0);
+            Check(!off && !field.IsSkillAuto(selection.Selected, SkillKind.Patrol), "순찰 자동 사용 끔");
+
+            // 자원 표시
+            var text = hud.ResourceText;
+            var economy = field.EconomyOf(game.PlayerTeam);
+            Check(economy != null && text.Contains($"식량 {economy.Food:0}") && text.Contains($"나무 {economy.Wood:0}") && text.Contains($"돌 {economy.Stone:0}"),
+                $"오른쪽 위 자원 표시: {text}");
         }
 
         static void Check(bool ok, string what)

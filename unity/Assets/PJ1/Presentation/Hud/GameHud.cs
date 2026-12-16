@@ -10,13 +10,14 @@ namespace PJ1.Presentation
 {
     /// <summary>
     /// 게임 화면 인터페이스 (1차, IMGUI):
-    /// · 위: 식량 / 최대 보유량, 일꾼·병력 수, 게임 시간, 알림
+    /// · 위: 일꾼·병력 수, 게임 시간, 알림 / 오른쪽 위: 식량(최대 보유량)·나무·돌
     /// · 왼쪽 아래 미니맵: 지형·안개·건물·유닛 점·카메라 영역. 왼쪽 클릭(끌기) = 카메라 이동, 오른쪽 클릭 = 선택 유닛 이동
     /// · 가운데 아래: 선택 정보 (유닛 수·병종 / 건물 체력·대기열)
     /// · 오른쪽 아래 명령 패널: 버튼과 단축키
-    ///   유닛 선택: A 공격 이동, S 정지, P 순찰 / 일꾼이 있으면 F 밭, B 병영, V 저장소, C 사령부, G 산성, R 흙길, T 돌길
+    ///   유닛 선택: A 공격 이동, S 정지 / 일꾼이 있으면 F 밭, B 병영, V 저장소, C 사령부, G 산성, R 흙길, T 돌길
+    ///   명령 패널 위 스킬 줄: 병종 스킬 Q·W·E·R (<see cref="UnitSkills"/>, 예: 정찰병 Q 순찰). 버튼 오른쪽 클릭 = 자동 사용 켜기/끄기
     ///   건물 선택(내 건물 클릭): 사령부 W 일꾼 / 병영 1~8 병종
-    /// 자리를 고르는 명령(공격 이동·순찰·건설·길)은 땅이나 미니맵을 왼쪽 클릭해 정하고, 오른쪽 클릭·Esc 로 취소한다.
+    /// 자리를 고르는 명령(공격 이동·스킬·건설·길)은 땅이나 미니맵을 왼쪽 클릭해 정하고, 오른쪽 클릭·Esc 로 취소한다.
     /// 판단·명령은 모두 Simulation(Battlefield) 공개 API 를 부른다.
     /// </summary>
     public sealed class GameHud : MonoBehaviour
@@ -32,7 +33,10 @@ namespace PJ1.Presentation
         /// </summary>
         public static bool TakesClick(Vector2 screen) => Instance != null && Instance.Takes(screen);
 
-        private enum Pending { None, AttackMove, Patrol, Build, Road }
+        private enum Pending { None, AttackMove, Skill, Build, Road }
+
+        /// <summary>숫자 키를 HUD 가 쓰는 중인지 (병영을 고르면 1~8 이 훈련). 이때 <see cref="ControlGroups"/> 는 숫자로 고르지 않는다.</summary>
+        public static bool UsesDigitKeys => Instance != null && Instance.BarracksSelected;
 
         private PlayGame _game;
         private RtsCameraController _rts;
@@ -45,6 +49,7 @@ namespace PJ1.Presentation
         private Pending _pending;
         private BuildingKind _buildKind;
         private TerrainType _roadKind;
+        private SkillInfo _skill;
         private float2? _roadStart;
         private Entity _building = Entity.Null;
         private string _notice;
@@ -84,13 +89,15 @@ namespace PJ1.Presentation
         private Rect InfoRect { get { var mm = MinimapRect; var p = PanelRect; float h = 110f * Scale; return new Rect(mm.xMax + 10f * Scale, Screen.height - 10f * Scale - h, p.xMin - mm.xMax - 20f * Scale, h); } }
         private Rect TopRect => new Rect(0, 0, Screen.width, 30f * Scale);
         private Rect SquadBarRect { get { var i = InfoRect; float h = 46f * Scale; return new Rect(i.x, i.y - h - 6f * Scale, i.width, h); } }
+        private Rect SkillBarRect { get { var p = PanelRect; float h = 52f * Scale; return new Rect(p.x, p.y - h - 6f * Scale, p.width, h); } }
 
         private static Rect Gui(Vector2 screen) => new Rect(screen.x, Screen.height - screen.y, 0, 0);
 
         private bool OverHud(Vector2 screen)
         {
             var g = new Vector2(screen.x, Screen.height - screen.y);
-            return MinimapRect.Contains(g) || PanelRect.Contains(g) || InfoRect.Contains(g) || TopRect.Contains(g) || SquadBarRect.Contains(g);
+            return MinimapRect.Contains(g) || PanelRect.Contains(g) || InfoRect.Contains(g) || TopRect.Contains(g) || SquadBarRect.Contains(g)
+                || (HasUnits && SkillBarRect.Contains(g));
         }
 
         // ── 클릭 가져가기 ──────────────────────────────────────
@@ -128,12 +135,9 @@ namespace PJ1.Presentation
         {
             if (_game == null)
             {
-                _game = PlayGame.Current;
-                if (_game == null) return;
-                var cam = _game.Selection != null ? _game.Selection.Camera : Camera.main;
-                _rts = cam != null ? cam.GetComponent<RtsCameraController>() : null;
+                if (PlayGame.Current == null) return;
+                Attach(PlayGame.Current);
                 new GameObject("PJ1 Buildings").AddComponent<BuildingRenderer>().Init(_game);
-                _white = Texture2D.whiteTexture;
             }
             if (Field == null) return;
             if (_noticeTimer > 0f) _noticeTimer -= Time.unscaledDeltaTime;
@@ -159,6 +163,15 @@ namespace PJ1.Presentation
             }
         }
 
+        /// <summary>플레이에 붙인다 (보통 Update 가 알아서 부른다. 창 없는 자동 테스트는 직접 부른다).</summary>
+        public void Attach(PlayGame game)
+        {
+            _game = game;
+            var cam = game.Selection != null ? game.Selection.Camera : Camera.main;
+            _rts = cam != null ? cam.GetComponent<RtsCameraController>() : null;
+            _white = Texture2D.whiteTexture;
+        }
+
         private void HandleKeys()
         {
             var kb = Keyboard.current;
@@ -166,7 +179,10 @@ namespace PJ1.Presentation
             if (kb.escapeKey.wasPressedThisFrame) CancelPending();
             if (HasUnits)
             {
-                if (kb.pKey.wasPressedThisFrame) Begin(Pending.Patrol);
+                var skills = SkillSlots;
+                var skillKeys = new[] { kb.qKey, kb.wKey, kb.eKey, kb.rKey };
+                for (int i = 0; i < UnitSkills.SlotCount; i++)
+                    if (skillKeys[i].wasPressedThisFrame && skills[i].Kind != SkillKind.None) PressSkill(i);
                 if (HasWorkers)
                 {
                     if (kb.fKey.wasPressedThisFrame) BeginBuild(BuildingKind.Farm);
@@ -174,7 +190,7 @@ namespace PJ1.Presentation
                     if (kb.vKey.wasPressedThisFrame) BeginBuild(BuildingKind.Storehouse);
                     if (kb.cKey.wasPressedThisFrame) BeginBuild(BuildingKind.CommandCenter);
                     if (kb.gKey.wasPressedThisFrame) BeginBuild(BuildingKind.Fortress);
-                    if (kb.rKey.wasPressedThisFrame) BeginRoad(TerrainType.DirtRoad);
+                    if (kb.rKey.wasPressedThisFrame && skills[3].Kind == SkillKind.None) BeginRoad(TerrainType.DirtRoad);   // R 칸에 스킬이 있으면 스킬 먼저
                     if (kb.tKey.wasPressedThisFrame) BeginRoad(TerrainType.PavedRoad);
                 }
                 // A·S 는 SelectionController 가 처리한다
@@ -212,7 +228,7 @@ namespace PJ1.Presentation
                 else if (left || _minimapDrag)
                 {
                     _minimapDrag = true;
-                    _rts?.CenterOn(ground);
+                    MinimapClick(uv);
                 }
                 else if (right && HasUnits)
                 {
@@ -236,6 +252,60 @@ namespace PJ1.Presentation
             }
             else if (left) _building = Entity.Null;
         }
+
+        /// <summary>미니맵 왼쪽 클릭: 그 자리로 화면을 옮긴다. uv 는 미니맵 안 (0,0)=왼쪽 아래 ~ (1,1)=오른쪽 위. 옮긴 지면 위치를 돌려준다.</summary>
+        public float2 MinimapClick(float2 uv)
+        {
+            var ground = MinimapImage.GroundOf(_game.Map, uv);
+            _rts?.CenterOn(ground);
+            return ground;
+        }
+
+        // ── 스킬 (Q·W·E·R, 병종 스킬만) ─────────────────────────
+
+        /// <summary>지금 선택의 스킬 네 칸 (빈 칸은 Kind == None).</summary>
+        public SkillInfo[] SkillSlots => HasUnits
+            ? UnitSkills.ForGroup(Selection.Selected.Where(Field.IsAlive).Select(e => Field.TypeOf(e)).Where(t => t != null).Distinct().Select(t => t.Stats))
+            : new SkillInfo[UnitSkills.SlotCount];
+
+        /// <summary>스킬 칸을 누른다: 자리를 찍는 스킬이면 자리 고르기를 시작하고, 아니면 바로 쓴다.</summary>
+        public void PressSkill(int slot)
+        {
+            var skill = SkillSlots[slot];
+            if (skill.Kind == SkillKind.None) return;
+            _skill = skill;
+            Begin(Pending.Skill);
+        }
+
+        /// <summary>스킬 칸의 자동 사용을 켜고 끈다 (버튼 오른쪽 클릭). 바뀐 뒤 켜져 있는지를 돌려준다.</summary>
+        public bool ToggleSkillAuto(int slot)
+        {
+            var skill = SkillSlots[slot];
+            if (!skill.HasAuto) return false;
+            bool on = !Field.IsSkillAuto(Selection.Selected, skill.Kind);
+            Field.SetSkillAuto(Selection.Selected, skill.Kind, on);
+            Notice($"{skill.Name} 자동 사용 {(on ? "켬" : "끔")}");
+            return on;
+        }
+
+        /// <summary>스킬 자리 고르기 중이면 그 스킬.</summary>
+        public SkillKind PendingSkill => _pending == Pending.Skill ? _skill.Kind : SkillKind.None;
+
+        /// <summary>자리 고르기 중인 명령을 이 지면 위치에 낸다 (자동 테스트용, 땅 클릭과 같다).</summary>
+        public void ApplyPendingAt(float2 ground) => ApplyPending(ground);
+
+        /// <summary>오른쪽 위 자원 글 (식량·나무·돌).</summary>
+        public string ResourceText
+        {
+            get
+            {
+                var e = Field?.EconomyOf(_game.PlayerTeam);
+                return e == null ? "식량 -   나무 -   돌 -" : $"식량 {e.Food:0} / {e.Capacity:0}   나무 {e.Wood:0}   돌 {e.Stone:0}";
+            }
+        }
+
+        private bool BarracksSelected => Field != null && !HasUnits && _building != Entity.Null && Field.IsBuilding(_building)
+            && Field.BuildingOf(_building).Kind == BuildingKind.Barracks;
 
         // ── 명령 ─────────────────────────────────────────────
 
@@ -276,8 +346,8 @@ namespace PJ1.Presentation
                 case Pending.AttackMove:
                     if (units.Count > 0) Field.IssueAttackMove(units, ground);
                     break;
-                case Pending.Patrol:
-                    if (units.Count > 0) Field.IssuePatrol(units, ground);
+                case Pending.Skill:
+                    if (Field.UseSkill(units, _skill.Kind, ground) == 0) Notice($"{_skill.Name}: 쓸 수 있는 유닛이 없음");
                     break;
                 case Pending.Build:
                 {
@@ -348,7 +418,7 @@ namespace PJ1.Presentation
             switch (_pending)
             {
                 case Pending.AttackMove: _cursorHint = "공격 이동: 땅을 클릭"; break;
-                case Pending.Patrol: _cursorHint = "순찰: 반대쪽 끝을 클릭"; break;
+                case Pending.Skill: _cursorHint = _skill.Kind == SkillKind.Patrol ? "순찰: 반대쪽 끝을 클릭" : $"{_skill.Name}: 땅을 클릭"; break;
                 case Pending.Build:
                 {
                     var type = BuildingCatalog.Of(_buildKind);
@@ -443,7 +513,7 @@ namespace PJ1.Presentation
             _label = new GUIStyle(GUI.skin.label) { fontSize = fs, richText = true };
             _label.normal.textColor = Color.white;
             _small = new GUIStyle(_label) { fontSize = Mathf.RoundToInt(12 * Scale) };
-            _button = new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(12 * Scale), wordWrap = true, alignment = TextAnchor.MiddleCenter };
+            _button = new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(12 * Scale), wordWrap = true, alignment = TextAnchor.MiddleCenter, richText = true };
         }
 
         private void Panel(Rect r)
@@ -463,6 +533,7 @@ namespace PJ1.Presentation
             DrawSquadBar();
             DrawInfo();
             DrawPanel();
+            DrawSkillBar();
             if (_cursorHint != null && Mouse.current != null)
             {
                 var g = Gui(Mouse.current.position.ReadValue());
@@ -478,12 +549,32 @@ namespace PJ1.Presentation
             var economy = Field.EconomyOf(me);
             var units = Field.UnitsOf(me);
             int workers = units.Count(IsWorker);
-            string food = economy != null ? $"식량 <b>{economy.Food:0}</b> / {economy.Capacity:0}" : "식량 -";
             string starving = economy != null && economy.StarvingUnits > 0 ? $"   <color=#ff7060>굶주림 {economy.StarvingUnits}기</color>" : "";
             int t = (int)_game.Session.GameTime;
-            GUI.Label(new Rect(10f * Scale, 4f * Scale, r.width, r.height), $"{food}   일꾼 {workers}   병력 {units.Count - workers}{starving}   {t / 60:00}:{t % 60:00}", _label);
+            GUI.Label(new Rect(10f * Scale, 4f * Scale, r.width, r.height), $"일꾼 {workers}   병력 {units.Count - workers}{starving}   {t / 60:00}:{t % 60:00}", _label);
+            DrawResources(r);
             if (_noticeTimer > 0f && _notice != null)
                 GUI.Label(new Rect(r.width * 0.5f - 150f * Scale, 4f * Scale, 300f * Scale, r.height), $"<color=#ffd060>{_notice}</color>", _label);
+        }
+
+        /// <summary>오른쪽 위 자원: [식량 아이콘] 식량/최대  [나무] 나무  [돌] 돌 (글 내용은 <see cref="ResourceText"/> 와 같다).</summary>
+        private void DrawResources(Rect top)
+        {
+            var e = Field.EconomyOf(_game.PlayerTeam);
+            var items = new (Texture2D Icon, string Text, float Width)[]
+            {
+                (HudIcons.Food, e == null ? "-" : $"{e.Food:0} / {e.Capacity:0}", 130f),
+                (HudIcons.Wood, e == null ? "-" : $"{e.Wood:0}", 80f),
+                (HudIcons.Stone, e == null ? "-" : $"{e.Stone:0}", 80f),
+            };
+            float icon = top.height - 6f * Scale, x = top.width - 10f * Scale;
+            for (int i = items.Length - 1; i >= 0; i--)
+            {
+                float w = items[i].Width * Scale;
+                x -= w;
+                GUI.DrawTexture(new Rect(x, top.y + 3f * Scale, icon, icon), items[i].Icon);
+                GUI.Label(new Rect(x + icon + 4f * Scale, top.y + 4f * Scale, w - icon - 4f * Scale, top.height), items[i].Text, _label);
+            }
         }
 
         private void DrawMinimap()
@@ -661,6 +752,44 @@ namespace PJ1.Presentation
             }
         }
 
+        /// <summary>스킬 줄: Q·W·E·R 네 칸. 왼쪽 클릭 = 쓰기, 오른쪽 클릭 = 자동 사용 켜기/끄기 (켜지면 초록·"자동").</summary>
+        private void DrawSkillBar()
+        {
+            if (!HasUnits) return;
+            var r = SkillBarRect;
+            Panel(r);
+            var skills = SkillSlots;
+            float pad = 6f * Scale, w = (r.width - pad) / UnitSkills.SlotCount;
+            for (int i = 0; i < UnitSkills.SlotCount; i++)
+            {
+                var cell = new Rect(r.x + pad + i * w, r.y + pad, w - pad, r.height - 2f * pad);
+                var skill = skills[i];
+                if (skill.Kind == SkillKind.None)
+                {
+                    GUI.Label(cell, $"<color=#707070>{UnitSkills.SlotKeys[i]}</color>", _small);
+                    continue;
+                }
+                bool auto = skill.HasAuto && Field.IsSkillAuto(Selection.Selected, skill.Kind);
+                var ev = Event.current;
+                if (ev.type == EventType.MouseDown && ev.button == 1 && cell.Contains(ev.mousePosition))
+                {
+                    ToggleSkillAuto(i);
+                    ev.Use();
+                }
+                var old = GUI.backgroundColor;
+                if (_pending == Pending.Skill && _skill.Kind == skill.Kind) GUI.backgroundColor = new Color(0.4f, 1f, 0.4f);
+                else if (auto) GUI.backgroundColor = new Color(0.5f, 0.85f, 1f);
+                if (GUI.Button(cell, new GUIContent("", $"{skill.Name} ({UnitSkills.SlotKeys[i]})" + (skill.HasAuto ? " · 오른쪽 클릭: 자동 사용" : "")), _button)) PressSkill(i);
+                GUI.backgroundColor = old;
+                float icon = Mathf.Min(cell.width, cell.height) - 8f * Scale;
+                GUI.DrawTexture(new Rect(cell.center.x - icon / 2f, cell.center.y - icon / 2f, icon, icon), HudIcons.Skill(skill.Kind));
+                GUI.Label(new Rect(cell.x + 3f * Scale, cell.y + 1f * Scale, 20f * Scale, 18f * Scale), $"<b>{UnitSkills.SlotKeys[i]}</b>", _small);
+                if (auto) HudIcons.DrawAutoMark(cell);
+            }
+            if (!string.IsNullOrEmpty(GUI.tooltip))   // 마우스를 올린 스킬 이름
+                GUI.Label(new Rect(r.x, r.y - 24f * Scale, r.width, 22f * Scale), GUI.tooltip, _label);
+        }
+
         private List<(string Label, bool Active, System.Action Action)> PanelButtons()
         {
             var list = new List<(string, bool, System.Action)>();
@@ -668,7 +797,6 @@ namespace PJ1.Presentation
             {
                 list.Add(("공격 이동\n(A)", _pending == Pending.AttackMove || Selection.PendingAttackMove, () => Begin(Pending.AttackMove)));
                 list.Add(("정지\n(S)", false, () => Selection.StopSelected()));
-                list.Add(("순찰\n(P)", _pending == Pending.Patrol, () => Begin(Pending.Patrol)));
                 if (HasWorkers)
                 {
                     void Build(BuildingKind k, string key) => list.Add(($"{BuildingCatalog.Of(k).Name}\n({key}) {BuildingCatalog.Of(k).FoodCost:0}",

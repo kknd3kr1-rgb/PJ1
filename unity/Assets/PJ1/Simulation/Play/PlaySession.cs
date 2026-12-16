@@ -35,6 +35,14 @@ namespace PJ1.Simulation
 
             /// <summary>자원·건물: 팀마다 식량·사령부·일꾼으로 시작하고 AI 가 짓고 훈련한다 (<see cref="EconomySetup"/>).</summary>
             public bool Economy = true;
+
+            /// <summary>
+            /// 실제 지형 고도 파일(SRTM .hgt) 전체 경로. 있으면 무작위 맵 대신 이 고도로 맵을 만든다 (<see cref="RealTerrainImport"/>).
+            /// </summary>
+            public string RealTerrainPath;
+
+            /// <summary>실제 지형 파일의 칸 간격 (m). SRTM 1초 ≈ 30, 3초 ≈ 90.</summary>
+            public float RealTerrainCellMeters = 30f;
         }
 
         public TerrainMap Map { get; }
@@ -68,14 +76,25 @@ namespace PJ1.Simulation
             float flatRadius = side * 0.71f + 10f;
             _startOffset = math.min(half - flatRadius - 8f, math.max(flatRadius + 30f, half * 0.3f));
 
-            Map = MapGenerator.Generate(new MapGenOptions
-            {
-                Width = o.MapCells,
-                Height = o.MapCells,
-                Seed = o.Seed,
-                MountainStepCells = 3,   // 넓은 맵: 산 한 단계 폭 6m
-                FlatZones = Enumerable.Range(0, Teams).Select(t => (StartOf(t), flatRadius)).ToArray(),
-            });
+            var flatZones = Enumerable.Range(0, Teams).Select(t => (StartOf(t), flatRadius)).ToArray();
+            Map = !string.IsNullOrEmpty(o.RealTerrainPath)
+                ? RealTerrainImport.FromHgtFile(o.RealTerrainPath, new RealTerrainOptions
+                {
+                    Width = o.MapCells,
+                    Height = o.MapCells,
+                    SourceCellMeters = o.RealTerrainCellMeters,
+                    FlatZones = flatZones,
+                })
+                : MapGenerator.Generate(new MapGenOptions
+                {
+                    Width = o.MapCells,
+                    Height = o.MapCells,
+                    Seed = o.Seed,
+                    MountainStepCells = 3,   // 넓은 맵: 산 한 단계 폭 6m
+                    FlatZones = flatZones,
+                });
+            if (!string.IsNullOrEmpty(o.RealTerrainPath))   // 실제 지형은 높이만 있으므로 숲은 무작위로 (사용자 결정 2026-12-16)
+                MapGenerator.ScatterForest(Map, o.Seed, flatZones);
             Battlefield = new Battlefield(Map) { Strategic = StrategicPoints.Find(Map) };
 
             for (int t = 0; t < Teams; t++) SpawnArmy((byte)t);

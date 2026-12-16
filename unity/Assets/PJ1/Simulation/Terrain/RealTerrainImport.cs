@@ -93,11 +93,23 @@ namespace PJ1.Simulation
             return heights;
         }
 
-        /// <summary>파일에서 .hgt 를 읽어 바로 지형으로 바꾼다.</summary>
+        /// <summary>
+        /// 파일에서 .hgt 를 읽어 바로 지형으로 바꾼다. hgt 는 첫 줄이 북쪽이므로 행을 뒤집어 맵 위쪽(y 큰 쪽)이 북쪽이 되게 한다
+        /// (뒤집지 않으면 남북이 바뀐 거울상).
+        /// </summary>
         public static TerrainMap FromHgtFile(string path, RealTerrainOptions options)
         {
-            var heights = ReadHgt(File.ReadAllBytes(path), out int size);
+            var heights = FlipRows(ReadHgt(File.ReadAllBytes(path), out int size), size, size);
             return FromHeights(heights, size, size, options);
+        }
+
+        /// <summary>행 우선 격자의 위아래를 뒤집은 새 배열.</summary>
+        public static float[] FlipRows(float[] grid, int width, int height)
+        {
+            var flipped = new float[grid.Length];
+            for (int y = 0; y < height; y++)
+                Array.Copy(grid, (height - 1 - y) * width, flipped, y * width, width);
+            return flipped;
         }
 
         /// <summary>고도 격자(m, 행 우선, 첫 줄이 맵 y=0)를 단계 지형으로 바꾼다.</summary>
