@@ -151,7 +151,7 @@ namespace PJ1.Simulation
 
                 if (order.Kind == OrderKind.Move)
                 {
-                    if (UnitMovement.FollowOrder(ref order, ref position.Value, ref facing.Value, ref motion, core.Stats, Terrain, Flows, Dt))
+                    if (UnitMovement.FollowOrder(ref order, ref position.Value, ref facing.Value, ref motion, core.Stats, Terrain, Flows, Dt, team.Value))
                         UnitCombatRules.ClearOrders(ref order, ref combat);
                 }
                 else
@@ -165,7 +165,7 @@ namespace PJ1.Simulation
                         order.StallTime = 0f;
                     }
                     else if (order.Kind == OrderKind.AttackMove
-                             && UnitMovement.FollowOrder(ref order, ref position.Value, ref facing.Value, ref motion, core.Stats, Terrain, Flows, Dt))
+                             && UnitMovement.FollowOrder(ref order, ref position.Value, ref facing.Value, ref motion, core.Stats, Terrain, Flows, Dt, team.Value))
                     {
                         if (order.Patrolling)
                         {
@@ -375,7 +375,7 @@ namespace PJ1.Simulation
                     var next = Flows.NextWaypoint(chase, Terrain, position);
                     if (!math.all(next == Flows.Goal(chase))) waypoint = next;
                 }
-                UnitMovement.MoveToward(ref position, ref facing, ref motion, stats, Terrain, waypoint, Dt, 0f);
+                UnitMovement.MoveToward(ref position, ref facing, ref motion, stats, Terrain, waypoint, Dt, 0f, myTeam);
             }
 
             void PerformAttack(Entity self, float2 position, ref UnitMotion motion, ref UnitCombat combat, in UnitCore core,

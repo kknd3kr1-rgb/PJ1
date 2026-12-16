@@ -233,6 +233,9 @@ namespace PJ1.Simulation
         /// <summary>목책 안 보너스를 받을 수 있는 유닛 수 (산성 단계별, 다른 건물은 0).</summary>
         public static int GarrisonOf(in Building b) => b.Kind == BuildingKind.Fortress ? Fortress(b.Level).Garrison : 0;
 
+        /// <summary>방어 병력(주인 팀 유닛)이 목책 안에 하나도 없고 적만 있으면, 이 시간(초)이 지나 적이 산성을 차지한다.</summary>
+        public const float CaptureSeconds = 10f;
+
         /// <summary>목책 두께: 둘레에서 안팎으로 칸 크기의 이만큼 (0.75 면 두께 1.5칸, 대각선으로도 새지 않는다).</summary>
         public const float PalisadeHalfThickness = 0.75f;
 
@@ -243,10 +246,15 @@ namespace PJ1.Simulation
         /// 목책이 막는 칸: 칸 중심이 둘레(반경)에서 <see cref="PalisadeHalfThickness"/> 칸 안쪽인 칸 가운데, 앞쪽(-y) 성문 자리를 뺀 칸.
         /// 성문은 피아 구분 없이 열려 있다 (좁은 길목이 된다).
         /// </summary>
-        public static List<int2> PalisadeCells(TerrainMap map, float2 center, float radius)
+        public static List<int2> PalisadeCells(TerrainMap map, float2 center, float radius) => RingCells(map, center, radius, gate: false);
+
+        /// <summary>성문 칸: 목책 고리 가운데 앞쪽(-y) 성문 자리.</summary>
+        public static List<int2> GateCells(TerrainMap map, float2 center, float radius) => RingCells(map, center, radius, gate: true);
+
+        static List<int2> RingCells(TerrainMap map, float2 center, float radius, bool gate)
         {
             var cells = new List<int2>();
-            float band = map.CellSize * PalisadeHalfThickness, gate = map.CellSize * GateHalfWidth;
+            float band = map.CellSize * PalisadeHalfThickness, gateHalf = map.CellSize * GateHalfWidth;
             var c0 = map.CellOf(center - (radius + band));
             var c1 = map.CellOf(center + (radius + band));
             for (int y = c0.y; y <= c1.y; y++)
@@ -255,8 +263,8 @@ namespace PJ1.Simulation
                     if (!map.InBounds(x, y)) continue;
                     var d = map.CenterOf(x, y) - center;
                     if (math.abs(math.length(d) - radius) > band) continue;
-                    if (d.y < 0f && math.abs(d.x) <= gate) continue;   // 성문
-                    cells.Add(new int2(x, y));
+                    bool isGate = d.y < 0f && math.abs(d.x) <= gateHalf;
+                    if (isGate == gate) cells.Add(new int2(x, y));
                 }
             return cells;
         }

@@ -534,7 +534,8 @@ namespace PJ1.Simulation
                 if (math.all(total == float2.zero)) return;
 
                 var moved = self + total;
-                if (Terrain.IsPassable(moved, core.Stats.Mounted)) position.Value = moved;
+                if (Terrain.IsPassable(moved, core.Stats.Mounted) && (Terrain.GateLets(moved, team.Value) || !Terrain.GateLets(self, team.Value)))
+                    position.Value = moved;   // 닫힌 산성 성문으로 밀려 들어가지 않는다
             }
         }
     }

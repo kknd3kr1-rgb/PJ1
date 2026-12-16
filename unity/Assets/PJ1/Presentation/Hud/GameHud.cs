@@ -136,7 +136,11 @@ namespace PJ1.Presentation
             }
             if (Field == null) return;
             if (_noticeTimer > 0f) _noticeTimer -= Time.unscaledDeltaTime;
-            if (_building != Entity.Null && !Field.IsBuilding(_building)) _building = Entity.Null;
+            if (_building != Entity.Null && (!Field.IsBuilding(_building) || Field.TeamOf(_building) != _game.PlayerTeam))
+            {
+                if (Field.IsBuilding(_building)) Notice("산성을 빼앗겼다");   // 점령당한 산성
+                _building = Entity.Null;
+            }
             if (Selection != null && Selection.Selected.Count > 0) _building = Entity.Null;
 
             if (Mouse.current != null) Takes(Mouse.current.position.ReadValue());   // 이번 프레임 판정을 먼저 정해 둔다 (선택 쪽과 같은 답)
@@ -528,8 +532,12 @@ namespace PJ1.Presentation
                 {
                     var level = EconomyRules.Fortress(b.Level);
                     title += $" {b.Level}단계";
+                    string gate = !b.Complete ? ""
+                        : Field.CaptureProgress(_building) > 0f ? $" · <color=#ff7060>방어 병력 없음, 적이 점령 중 {Field.CaptureProgress(_building) * 100f:0}%</color>"
+                        : Field.GateOpen(_building) ? " · <color=#ffd060>성문 열림 (방어 병력이 없어 적도 들어옴)</color>"
+                        : " · 성문 닫힘 (우리 편만)";
                     queue += b.Complete
-                        ? $"\n주둔 {Field.GarrisonCount(_building)}/{level.Garrison}기 (받는 피해 ×{type.GarrisonDamageTaken:0.##}) · 식량 보유 +{level.Capacity:0} · 목책 반경 {level.Radius:0}m · 망루 시야 {type.Sight:0}m"
+                        ? $"\n주둔 {Field.GarrisonCount(_building)}/{level.Garrison}기 (받는 피해 ×{type.GarrisonDamageTaken:0.##}) · 식량 보유 +{level.Capacity:0} · 목책 반경 {level.Radius:0}m{gate}"
                         : $"\n완성하면 주둔 {level.Garrison}기 받는 피해 ×{type.GarrisonDamageTaken:0.##} · 식량 보유 +{level.Capacity:0} · 망루 시야 {type.Sight:0}m · 보급 {type.SupplyRadius:0}m";
                 }
                 GUI.Label(inner, $"<b>{title}</b>   {state}{queue}", _label);

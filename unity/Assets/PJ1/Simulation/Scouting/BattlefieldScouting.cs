@@ -130,6 +130,8 @@ namespace PJ1.Simulation
             StrategicHolders = holders;
             var garrisons = GarrisonBuildings();
             var counts = new int[garrisons.Count];
+            var defenders = new int[garrisons.Count];
+            var invaders = new int[garrisons.Count * MaxCaptureTeams];
             bool applied = false;
             using var positions = _viewUnits.ToComponentDataArray<Position>(Allocator.Temp);
             using var teams = _viewUnits.ToComponentDataArray<Team>(Allocator.Temp);
@@ -141,15 +143,22 @@ namespace PJ1.Simulation
                 s.HeldPoint = held?.Index ?? -1;
                 s.SightBonus = held?.SightBonus ?? 0f;
                 float taken = held?.DamageTakenMultiplier ?? 1f;
+                bool bonus = false;
                 for (int k = 0; k < garrisons.Count; k++)
                 {
                     var g = garrisons[k];
-                    if (g.Team != teams[i].Value || counts[k] >= g.Garrison) continue;   // 주둔 수가 차면 더 받지 않는다
                     if (math.distancesq(g.Position, positions[i].Value) > g.Radius * g.Radius) continue;
+                    if (g.Team != teams[i].Value)
+                    {
+                        if (teams[i].Value < MaxCaptureTeams) invaders[k * MaxCaptureTeams + teams[i].Value]++;
+                        continue;
+                    }
+                    defenders[k]++;
+                    if (bonus || counts[k] >= g.Garrison) continue;   // 주둔 수가 차면 더 받지 않는다, 겹친 산성은 한 번만
                     taken *= g.DamageTaken;
                     counts[k]++;
                     applied = true;
-                    break;   // 겹친 산성은 한 번만
+                    bonus = true;
                 }
                 s.DamageTakenMultiplier = taken;
                 strategies[i] = s;
@@ -159,6 +168,7 @@ namespace PJ1.Simulation
             _garrisonApplied = applied;
             _garrisonCounts.Clear();
             for (int k = 0; k < garrisons.Count; k++) _garrisonCounts[garrisons[k].Entity] = counts[k];
+            if (garrisons.Count > 0) UpdateFortressControl(garrisons, defenders, invaders, HoldIntervalTicks * SimTime.TickSeconds);
             Changed();
         }
 

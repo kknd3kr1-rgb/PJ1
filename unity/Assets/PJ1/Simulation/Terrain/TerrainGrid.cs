@@ -15,6 +15,7 @@ namespace PJ1.Simulation
         [ReadOnly] public NativeArray<byte> Types;
         [ReadOnly] public NativeArray<byte> Levels;   // 산 칸만 1~5, 나머지 0
         [ReadOnly] public NativeArray<byte> Blocked;  // 1 = 건물(산성 목책)이 막은 칸
+        [ReadOnly] public NativeArray<byte> Gates;    // 닫힌 산성 성문 칸 = 주인 팀 + 1 (그 팀만 지나감), 0 = 열림·성문 아님
 
         public static TerrainGrid From(TerrainMap map, Allocator allocator)
         {
@@ -26,6 +27,7 @@ namespace PJ1.Simulation
                 Types = new NativeArray<byte>(map.Width * map.Height, allocator),
                 Levels = new NativeArray<byte>(map.Width * map.Height, allocator),
                 Blocked = new NativeArray<byte>(map.Width * map.Height, allocator),
+                Gates = new NativeArray<byte>(map.Width * map.Height, allocator),
             };
             for (int y = 0; y < map.Height; y++)
                 for (int x = 0; x < map.Width; x++)
@@ -34,6 +36,7 @@ namespace PJ1.Simulation
                     grid.Types[i] = (byte)map[x, y];
                     grid.Levels[i] = (byte)map.MountainLevelAt(x, y);
                     grid.Blocked[i] = (byte)(map.IsBlocked(x, y) ? 1 : 0);
+                    grid.Gates[i] = map.GateAt(x, y);
                 }
             return grid;
         }
@@ -58,6 +61,15 @@ namespace PJ1.Simulation
         }
 
         public TerrainInfo InfoAt(float2 p) => InfoAt(CellOf(p));
+
+        /// <summary>이 팀이 이 칸에 들어갈 수 있는지 (닫힌 산성 성문은 주인 팀만). 지형 통행은 <see cref="IsPassable(float2, bool)"/> 로 따로 본다.</summary>
+        public bool GateLets(float2 p, byte team)
+        {
+            var c = CellOf(p);
+            if (!InBounds(c)) return true;
+            byte g = Gates[c.y * Width + c.x];
+            return g == 0 || g == team + 1;
+        }
 
         public bool IsPassable(int2 c, bool mounted) => InfoAt(c).PassableFor(mounted);
 
@@ -135,6 +147,7 @@ namespace PJ1.Simulation
             if (Types.IsCreated) Types.Dispose();
             if (Levels.IsCreated) Levels.Dispose();
             if (Blocked.IsCreated) Blocked.Dispose();
+            if (Gates.IsCreated) Gates.Dispose();
         }
     }
 }

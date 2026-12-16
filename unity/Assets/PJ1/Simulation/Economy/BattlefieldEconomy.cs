@@ -29,6 +29,14 @@ namespace PJ1.Simulation
         /// <summary>완성된 산성마다 목책으로 막은 칸 (증설·파괴 때 푼다).</summary>
         readonly Dictionary<Entity, List<int2>> _walls = new Dictionary<Entity, List<int2>>();
 
+        /// <summary>산성마다 성문 칸과 지금 성문 상태 (0 = 열림, 주인 팀 + 1 = 닫힘), 점령에 걸린 시간 (초).</summary>
+        readonly Dictionary<Entity, List<int2>> _gateCells = new Dictionary<Entity, List<int2>>();
+        readonly Dictionary<Entity, byte> _gateState = new Dictionary<Entity, byte>();
+        readonly Dictionary<Entity, float> _captureTime = new Dictionary<Entity, float>();
+
+        /// <summary>지금까지 점령된 산성 수 (확인용).</summary>
+        public int FortressesCaptured { get; private set; }
+
         /// <summary>지난 주둔 갱신 때 산성마다 보너스를 받은 유닛 수.</summary>
         readonly Dictionary<Entity, int> _garrisonCounts = new Dictionary<Entity, int>();
 
@@ -160,6 +168,13 @@ namespace PJ1.Simulation
             return PlaceResult.Ok;
         }
 
+        /// <summary>산성 성문이 열려 있는지 (방어 병력이 없으면 열려 누구나 드나든다).</summary>
+        public bool GateOpen(Entity building) => _gateState.TryGetValue(building, out var s) && s == 0;
+
+        /// <summary>산성 점령 진행 0~1 (방어 병력 없이 적이 목책 안에 있는 동안 오른다).</summary>
+        public float CaptureProgress(Entity building)
+            => _captureTime.TryGetValue(building, out var t) ? math.saturate(t / EconomyRules.CaptureSeconds) : 0f;
+
         /// <summary>지난 주둔 갱신 때 이 산성의 목책 안 보너스를 받은 유닛 수.</summary>
         public int GarrisonCount(Entity building) => _garrisonCounts.TryGetValue(building, out var n) ? n : 0;
 
@@ -170,6 +185,9 @@ namespace PJ1.Simulation
             var cells = EconomyRules.PalisadeCells(Terrain, position, radius);
             foreach (var c in cells) Terrain.Block(c.x, c.y, true);
             _walls[building] = cells;
+            _gateCells[building] = EconomyRules.GateCells(Terrain, position, radius);
+            _gateState.Remove(building);
+            SetGate(building, (byte)(TeamOf(building) + 1));   // 처음엔 닫고, 주둔 갱신에서 방어 병력이 없으면 연다
 
             var blocked = new HashSet<int2>(cells);
             var em = EntityManager;
@@ -189,7 +207,73 @@ namespace PJ1.Simulation
         {
             if (!_walls.Remove(building, out var cells)) return false;
             foreach (var c in cells) Terrain.Block(c.x, c.y, false);
+            SetGate(building, 0);
+            _gateCells.Remove(building);
+            _gateState.Remove(building);
+            _captureTime.Remove(building);
             return true;
+        }
+
+        /// <summary>성문 칸 상태를 바꾼다 (0 = 열림, 팀 + 1 = 그 팀만). 바뀌었으면 true (지형 사본을 다시 만들어야 함).</summary>
+        bool SetGate(Entity building, byte state)
+        {
+            if (!_gateCells.TryGetValue(building, out var cells)) return false;
+            if (_gateState.TryGetValue(building, out var old) && old == state) return false;
+            foreach (var c in cells) Terrain.SetGate(c.x, c.y, state);
+            _gateState[building] = state;
+            return true;
+        }
+
+        /// <summary>점령에 셀 수 있는 팀 번호 상한 (팀은 최대 4).</summary>
+        internal const int MaxCaptureTeams = 8;
+
+        /// <summary>
+        /// 주둔 갱신마다: 산성 목책 안에 방어 병력(주인 팀 유닛)이 있으면 성문을 주인 팀만 지나게 닫고, 없으면 연다.
+        /// 방어 병력이 없고 적이 안에 있으면 점령 시간이 쌓이고, <see cref="EconomyRules.CaptureSeconds"/> 가 되면
+        /// 안에 가장 많은 적 팀이 산성을 차지한다. defenders[k] = 산성 k 안 주인 팀 유닛 수, invaders[k * MaxCaptureTeams + 팀] = 다른 팀 유닛 수.
+        /// </summary>
+        internal void UpdateFortressControl(List<GarrisonInfo> garrisons, int[] defenders, int[] invaders, float elapsed)
+        {
+            bool changed = false;
+            for (int k = 0; k < garrisons.Count; k++)
+            {
+                var g = garrisons[k];
+                changed |= SetGate(g.Entity, defenders[k] > 0 ? (byte)(g.Team + 1) : (byte)0);
+
+                int best = -1, bestCount = 0;
+                for (int t = 0; t < MaxCaptureTeams; t++)
+                    if (invaders[k * MaxCaptureTeams + t] > bestCount)
+                    {
+                        best = t;
+                        bestCount = invaders[k * MaxCaptureTeams + t];
+                    }
+                if (defenders[k] > 0 || best < 0)
+                {
+                    _captureTime.Remove(g.Entity);
+                    continue;
+                }
+                float time = (_captureTime.TryGetValue(g.Entity, out var t0) ? t0 : 0f) + elapsed;
+                if (time < EconomyRules.CaptureSeconds)
+                {
+                    _captureTime[g.Entity] = time;
+                    continue;
+                }
+                Capture(g.Entity, g.Team, (byte)best);
+                changed = true;
+            }
+            if (changed) RefreshTerrain();
+        }
+
+        /// <summary>산성을 다른 팀이 차지한다: 팀이 바뀌고 성문은 새 주인만 지나게 닫히며, 옛 주인은 보유량을 잃는다 (넘치는 식량도).</summary>
+        void Capture(Entity building, byte oldTeam, byte newTeam)
+        {
+            EntityManager.SetComponentData(building, new Team { Value = newTeam });
+            _captureTime.Remove(building);
+            SetGate(building, (byte)(newTeam + 1));
+            FortressesCaptured++;
+            RecomputeCapacity();
+            if (_economies.TryGetValue(oldTeam, out var e) && e.Food > e.Capacity) e.Food = e.Capacity;
+            Changed();
         }
 
         /// <summary>건물 자리를 정한다: 비용을 내고 짓기 시작 전 상태의 건물을 놓는다. 일꾼이 반경 안에 있어야 지어진다.</summary>

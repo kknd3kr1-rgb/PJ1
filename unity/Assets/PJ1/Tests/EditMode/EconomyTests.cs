@@ -1,6 +1,7 @@
 using System.Linq;
 using NUnit.Framework;
 using PJ1.Simulation;
+using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 
@@ -743,6 +744,94 @@ namespace PJ1.Tests
             int bonus = units.Count(u => field.StrategyOf(u).DamageTakenMultiplier < 1f);
             Assert.That(bonus, Is.EqualTo(cap));
             Assert.That(field.GarrisonCount(fort), Is.EqualTo(cap));
+        }
+
+        [Test]
+        public void 닫힌_성문은_주인_팀만_지나고_성문_칸에_갇힌_적은_빠져나올_수_있다()
+        {
+            var map = new TerrainMap(20, 20, 2f);
+            map.SetGate(10, 10, 1);   // 0팀 산성의 닫힌 성문
+            var grid = TerrainGrid.From(map, Allocator.Temp);
+            try
+            {
+                var stats = UnitCatalog.Swordsman.Stats;
+                float2 Step(byte team, float2 from, float2 to)
+                {
+                    var p = from;
+                    var facing = new float2(1, 0);
+                    var motion = default(UnitMotion);
+                    UnitMovement.MoveToward(ref p, ref facing, ref motion, stats, grid, to, 0.1f, 0f, team);
+                    return p;
+                }
+                var outside = map.CenterOf(9, 10) + new float2(0.9f, 0);   // 성문 칸 바로 옆
+                var gate = map.CenterOf(10, 10);
+                Assert.That(math.all(Step(1, outside, gate) == outside), Is.True, "적은 못 들어감");
+                Assert.That(math.all(Step(0, outside, gate) == outside), Is.False, "주인 팀은 지나감");
+                Assert.That(math.all(Step(1, gate, map.CenterOf(9, 10)) == gate), Is.False, "성문 칸에 있던 적은 나갈 수 있음");
+            }
+            finally { grid.Dispose(); }
+        }
+
+        [Test]
+        public void 방어_병력이_있으면_성문이_닫히고_없으면_열린다()
+        {
+            using var field = new Battlefield(Hill());
+            field.StartEconomy(0);
+            var fort = field.SpawnBuilding(BuildingKind.Fortress, 0, new float2(1, 1));
+            var gate = EconomyRules.GateCells(field.Terrain, new float2(1, 1), BuildingCatalog.Fortress.Radius)[0];
+            Run(field, 0.6f);
+            Assert.That(field.GateOpen(fort), Is.True, "아무도 없으면 열림");
+            Assert.That(field.Terrain.GateAt(gate.x, gate.y), Is.EqualTo(0));
+
+            var defender = field.Spawn(UnitCatalog.Spearman, 0, new float2(1, 4));
+            field.Stop(new[] { defender });
+            Run(field, 0.6f);
+            Assert.That(field.GateOpen(fort), Is.False, "방어 병력이 있으면 닫힘");
+            Assert.That(field.Terrain.GateAt(gate.x, gate.y), Is.EqualTo(1), "0팀만 지나감");
+        }
+
+        [Test]
+        public void 방어_병력이_없으면_안에_들어온_적이_시간이_지나_산성을_점령한다()
+        {
+            using var field = new Battlefield(Hill());
+            field.StartEconomy(0);
+            field.StartEconomy(1);
+            var fort = field.SpawnBuilding(BuildingKind.Fortress, 0, new float2(1, 1));
+            Run(field, 0.2f);
+            Assert.That(field.EconomyOf(0).Capacity, Is.EqualTo(EconomyRules.Fortress(1).Capacity));
+
+            var raider = field.Spawn(UnitCatalog.Spearman, 1, new float2(1, 4));
+            field.Stop(new[] { raider });
+            Run(field, EconomyRules.CaptureSeconds / 2f);
+            Assert.That(field.TeamOf(fort), Is.EqualTo(0));
+            Assert.That(field.CaptureProgress(fort), Is.GreaterThan(0.3f));
+
+            Run(field, EconomyRules.CaptureSeconds / 2f + 1f);
+            Assert.That(field.TeamOf(fort), Is.EqualTo(1), "점령됨");
+            Assert.That(field.FortressesCaptured, Is.EqualTo(1));
+            Assert.That(field.EconomyOf(0).Capacity, Is.EqualTo(0f));
+            Assert.That(field.EconomyOf(1).Capacity, Is.EqualTo(EconomyRules.Fortress(1).Capacity));
+            Assert.That(field.GateOpen(fort), Is.False, "새 주인 병력이 안에 있어 닫힘");
+            var gate = EconomyRules.GateCells(field.Terrain, new float2(1, 1), BuildingCatalog.Fortress.Radius)[0];
+            Assert.That(field.Terrain.GateAt(gate.x, gate.y), Is.EqualTo(2), "1팀만 지나감");
+        }
+
+        [Test]
+        public void 방어_병력이_돌아오면_점령이_멈춘다()
+        {
+            using var field = new Battlefield(Hill());
+            field.StartEconomy(0);
+            var fort = field.SpawnBuilding(BuildingKind.Fortress, 0, new float2(1, 1));
+            var raider = field.Spawn(UnitCatalog.Worker, 1, new float2(1, 4));
+            field.Stop(new[] { raider });
+            Run(field, EconomyRules.CaptureSeconds / 2f);
+            Assert.That(field.CaptureProgress(fort), Is.GreaterThan(0f));
+
+            var defender = field.Spawn(UnitCatalog.Worker, 0, new float2(-6, 6));
+            field.Stop(new[] { defender });
+            Run(field, 0.6f);
+            Assert.That(field.CaptureProgress(fort), Is.EqualTo(0f));
+            Assert.That(field.TeamOf(fort), Is.EqualTo(0));
         }
     }
 }

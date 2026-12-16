@@ -58,6 +58,18 @@ namespace PJ1.Simulation
         /// <summary>막힌 칸 수 (산성 목책). 지형 종류는 그대로 두고 통행만 막는다. 겹쳐 막으면 센다. 처음 막을 때 만든다.</summary>
         private byte[] _blocked;
 
+        /// <summary>닫힌 산성 성문 칸 = 주인 팀 + 1 (그 팀만 지나감), 0 = 열림. 길찾기 비용에는 넣지 않는다 (잡의 이동 판정만).</summary>
+        private byte[] _gates;
+
+        public byte GateAt(int x, int y) => _gates != null && InBounds(x, y) ? _gates[y * Width + x] : (byte)0;
+
+        public void SetGate(int x, int y, byte ownerPlusOne)
+        {
+            if (!InBounds(x, y)) return;
+            _gates ??= new byte[_cells.Length];
+            _gates[y * Width + x] = ownerPlusOne;
+        }
+
         /// <summary>건물(산성 목책)이 막은 칸인지.</summary>
         public bool IsBlocked(int x, int y) => _blocked != null && InBounds(x, y) && _blocked[y * Width + x] > 0;
 

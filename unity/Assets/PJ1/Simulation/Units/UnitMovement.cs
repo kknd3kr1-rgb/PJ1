@@ -36,7 +36,7 @@ namespace PJ1.Simulation
 
         /// <summary>한 지점을 향해 이동. 다음 위치가 통행 불가면 방향만 돌리고 멈춘다.</summary>
         public static void MoveToward(ref float2 position, ref float2 facing, ref UnitMotion motion, in UnitStats stats,
-                                      in TerrainGrid terrain, float2 point, float dt, float groupSpeed)
+                                      in TerrainGrid terrain, float2 point, float dt, float groupSpeed, byte team)
         {
             var toPoint = point - position;
             float distance = math.length(toPoint);
@@ -47,6 +47,8 @@ namespace PJ1.Simulation
             var next = step >= distance ? point : position + direction * step;
             facing = direction;
             if (!terrain.IsPassable(next, stats.Mounted)) return;
+            // 닫힌 산성 성문: 다른 팀은 못 들어간다 (이미 성문 칸에 있으면 빠져나올 수 있게 막지 않는다)
+            if (!terrain.GateLets(next, team) && terrain.GateLets(position, team)) return;
 
             position = next;
             motion.IsMoving = true;
@@ -59,7 +61,7 @@ namespace PJ1.Simulation
         /// 슬롯이 통행 불가 칸 옆이거나 멈춘 아군에 막히면 영원히 못 닿으므로, 진척이 없으면 도착으로 처리한다.
         /// </summary>
         public static bool FollowOrder(ref UnitOrder order, ref float2 position, ref float2 facing, ref UnitMotion motion,
-                                       in UnitStats stats, in TerrainGrid terrain, in FlowFieldSet flows, float dt)
+                                       in UnitStats stats, in TerrainGrid terrain, in FlowFieldSet flows, float dt, byte team)
         {
             var slot = order.Slot;
             bool hasFlow = flows.IsReady(order.FlowSlot);
@@ -77,7 +79,7 @@ namespace PJ1.Simulation
             // 흐름장이 그룹 목표 칸에 닿으면 각자 슬롯으로
             if (hasFlow && math.all(waypoint == flows.Goal(order.FlowSlot))) waypoint = slot;
 
-            MoveToward(ref position, ref facing, ref motion, stats, terrain, waypoint, dt, order.GroupSpeed);
+            MoveToward(ref position, ref facing, ref motion, stats, terrain, waypoint, dt, order.GroupSpeed, team);
 
             float distance = math.distance(position, slot);
             if (distance < 1e-3f) return true;
