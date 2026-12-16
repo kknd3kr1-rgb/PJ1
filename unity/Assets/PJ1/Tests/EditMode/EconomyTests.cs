@@ -392,6 +392,30 @@ namespace PJ1.Tests
             Assert.That(field.TargetOf(archers[0]), Is.EqualTo(barracks));
         }
 
+        // ── 건물 시야 ─────────────────────────────────────────
+
+        [Test]
+        public void 건물은_주변을_보고_짓는_중이면_좁게_보며_부서지면_시야가_사라진다()
+        {
+            using var field = Open();
+            var center = field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(0, 0));
+            field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(60, 0), complete: false);
+            var vision = field.VisionOf(0);
+            Run(field, 0.2f);
+
+            Assert.That(vision.IsVisible(new float2(16, 0)), Is.True);
+            Assert.That(vision.IsVisible(new float2(26, 0)), Is.False);
+            Assert.That(vision.IsVisible(new float2(64, 0)), Is.True);    // 짓는 중: 6m
+            Assert.That(vision.IsVisible(new float2(70, 0)), Is.False);
+            Assert.That(field.VisionOf(1).IsVisible(new float2(16, 0)), Is.False);   // 다른 팀은 못 본다
+
+            var striker = field.Spawn(UnitCatalog.Swordsman, 1, new float2(-90, -90));
+            field.Stop(new[] { striker });
+            field.AddDamage(striker, center, 100000f);
+            Run(field, 0.2f);
+            Assert.That(vision.At(new float2(16, 0)), Is.EqualTo(Visibility.Explored));
+        }
+
         // ── AI ───────────────────────────────────────────────
 
         [Test]
@@ -400,12 +424,8 @@ namespace PJ1.Tests
             using var field = Open();
             field.StartEconomy(0, food: 1000);
             field.SpawnBuilding(BuildingKind.CommandCenter, 0, float2.zero);
-            // 건물 시야는 아직 없으므로 일꾼을 사방에 두어 둘레를 탐색해 둔다
-            for (int i = 0; i < 4; i++)
-            {
-                float a = i * math.PI / 2f;
-                field.Spawn(UnitCatalog.Worker, 0, new float2(math.cos(a), math.sin(a)) * 12f);
-            }
+            // 둘레 탐색은 사령부 시야(20m)와 새로 지은 건물 시야로
+            for (int i = 0; i < 2; i++) field.Spawn(UnitCatalog.Worker, 0, new float2(-1 + i * 2, -9));
             var ai = new TeamAi(field, 0);
             for (int s = 0; s < 180; s++)
             {

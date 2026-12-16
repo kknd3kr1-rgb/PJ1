@@ -44,6 +44,9 @@ namespace PJ1.Simulation
         /// <summary>완성 뒤 보급 범위 반경 (m). 0 이면 보급 출발점이 아니다.</summary>
         public float SupplyRadius;
 
+        /// <summary>완성 뒤 시야 (m). 짓는 중에는 <see cref="EconomyRules.UnfinishedSight"/>.</summary>
+        public float Sight;
+
         /// <summary>이 건물에서 만들 수 있는 병종인지.</summary>
         public bool CanTrain(UnitType type)
             => Kind == BuildingKind.CommandCenter ? type.Id == UnitCatalog.Worker.Id
@@ -56,23 +59,23 @@ namespace PJ1.Simulation
         public static readonly BuildingType CommandCenter = new BuildingType
         {
             Kind = BuildingKind.CommandCenter, Name = "사령부", FoodCost = 400, BuildSeconds = 90, MaxHp = 2000, Radius = 6,
-            Capacity = 500, SupplyRadius = 40,
+            Capacity = 500, SupplyRadius = 40, Sight = 20,
         };
 
         public static readonly BuildingType Barracks = new BuildingType
         {
-            Kind = BuildingKind.Barracks, Name = "병영", FoodCost = 150, BuildSeconds = 40, MaxHp = 1000, Radius = 5,
+            Kind = BuildingKind.Barracks, Name = "병영", FoodCost = 150, BuildSeconds = 40, MaxHp = 1000, Radius = 5, Sight = 14,
         };
 
         public static readonly BuildingType Farm = new BuildingType
         {
-            Kind = BuildingKind.Farm, Name = "밭", FoodCost = 60, BuildSeconds = 25, MaxHp = 400, Radius = 4, FoodPerSecond = 1f,
+            Kind = BuildingKind.Farm, Name = "밭", FoodCost = 60, BuildSeconds = 25, MaxHp = 400, Radius = 4, FoodPerSecond = 1f, Sight = 10,
         };
 
         public static readonly BuildingType Storehouse = new BuildingType
         {
             Kind = BuildingKind.Storehouse, Name = "저장소", FoodCost = 100, BuildSeconds = 30, MaxHp = 600, Radius = 4,
-            Capacity = 500, SupplyRadius = 30,
+            Capacity = 500, SupplyRadius = 30, Sight = 12,
         };
 
         /// <summary>종류 순서 = <see cref="BuildingKind"/> 값.</summary>
@@ -84,6 +87,9 @@ namespace PJ1.Simulation
     /// <summary>자원·생산·보급 규칙의 수치 (임시값 2026-12-16, 밸런스 때 조정).</summary>
     public static class EconomyRules
     {
+        /// <summary>짓는 중인 건물 자리의 시야 (m).</summary>
+        public const float UnfinishedSight = 6f;
+
         /// <summary>경제를 시작할 때 주는 식량.</summary>
         public const float StartFood = 200f;
 

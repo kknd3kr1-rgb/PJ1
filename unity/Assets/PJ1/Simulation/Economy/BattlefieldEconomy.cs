@@ -200,6 +200,21 @@ namespace PJ1.Simulation
             return list;
         }
 
+        /// <summary>건물 시야 출처 (팀 시야 계산용, 건물이 없으면 빈 배열).</summary>
+        NativeArray<SightSource> BuildingSightSources()
+        {
+            if (!_economyQueries || _buildingQuery.IsEmpty) return new NativeArray<SightSource>(0, Allocator.TempJob);
+            var list = AllBuildings();
+            var sources = new NativeArray<SightSource>(list.Count, Allocator.TempJob);
+            for (int i = 0; i < list.Count; i++)
+                sources[i] = new SightSource
+                {
+                    Position = list[i].Position, Team = list[i].Team,
+                    Sight = list[i].Building.Complete ? BuildingCatalog.Of(list[i].Building.Kind).Sight : EconomyRules.UnfinishedSight,
+                };
+            return sources;
+        }
+
         void RecomputeCapacity()
         {
             foreach (var e in _economies.Values) e.Capacity = 0f;

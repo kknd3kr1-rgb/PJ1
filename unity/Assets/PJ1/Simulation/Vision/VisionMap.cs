@@ -72,12 +72,12 @@ namespace PJ1.Simulation
 
         /// <summary>갱신 잡을 만든다 (유닛 위치·팀·능력치 배열은 여러 팀이 같이 읽는다).</summary>
         internal VisionUpdateJob CreateJob(in TerrainGrid terrain, NativeArray<Position> positions, NativeArray<Team> teams, NativeArray<UnitCore> cores,
-                                           NativeArray<UnitStrategy> strategies)
+                                           NativeArray<UnitStrategy> strategies, NativeArray<SightSource> extra)
         {
             Version++;
             return new VisionUpdateJob
             {
-                Terrain = terrain, Positions = positions, Teams = teams, Cores = cores, Strategies = strategies, Team = Team,
+                Terrain = terrain, Positions = positions, Teams = teams, Cores = cores, Strategies = strategies, Extra = extra, Team = Team,
                 State = _state, VisibleCells = _visibleCells, CellRadius = _cellRadius, Sources = _sources,
             };
         }
@@ -91,6 +91,14 @@ namespace PJ1.Simulation
         }
     }
 
+    /// <summary>유닛이 아닌 시야 출처 (건물). 시야는 지형 높이와 상관없이 정해진 반경.</summary>
+    public struct SightSource
+    {
+        public float2 Position;
+        public float Sight;
+        public byte Team;
+    }
+
     /// <summary>한 팀의 시야를 다시 계산한다: 지난번 보이던 칸은 "탐색됨", 칸마다 가장 넓은 시야 원을 "보임" 으로 칠한다.</summary>
     [BurstCompile]
     public struct VisionUpdateJob : IJob
@@ -100,6 +108,7 @@ namespace PJ1.Simulation
         [ReadOnly] public NativeArray<Team> Teams;
         [ReadOnly] public NativeArray<UnitCore> Cores;
         [ReadOnly] public NativeArray<UnitStrategy> Strategies;
+        [ReadOnly] public NativeArray<SightSource> Extra;
         public byte Team;
         public NativeArray<byte> State;
         public NativeList<int> VisibleCells;
@@ -123,10 +132,13 @@ namespace PJ1.Simulation
                 var c = Terrain.CellOf(p);
                 if (!Terrain.InBounds(c)) continue;
                 float sight = CombatRules.UnitSight(Cores[i].Stats, Terrain.InfoAt(c), Strategies[i].SightBonus);
-                int r = math.max(1, (int)math.ceil(sight / cs));
-                int index = c.y * w + c.x;
-                if (CellRadius[index] == 0) Sources.Add(index);
-                if (r > CellRadius[index]) CellRadius[index] = r;
+                AddSource(c, sight, w, cs);
+            }
+            for (int i = 0; i < Extra.Length; i++)
+            {
+                if (Extra[i].Team != Team) continue;
+                var c = Terrain.CellOf(Extra[i].Position);
+                if (Terrain.InBounds(c)) AddSource(c, Extra[i].Sight, w, cs);
             }
 
             for (int i = 0; i < Sources.Length; i++)
@@ -134,6 +146,14 @@ namespace PJ1.Simulation
                 int index = Sources[i];
                 Stamp(index % w, index / w, CellRadius[index]);
             }
+        }
+
+        void AddSource(int2 c, float sight, int w, float cs)
+        {
+            int r = math.max(1, (int)math.ceil(sight / cs));
+            int index = c.y * w + c.x;
+            if (CellRadius[index] == 0) Sources.Add(index);
+            if (r > CellRadius[index]) CellRadius[index] = r;
         }
 
         void Stamp(int cx, int cy, int r)

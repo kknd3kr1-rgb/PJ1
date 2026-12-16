@@ -617,10 +617,11 @@ namespace PJ1.Simulation
             using var teams = _visionUnits.ToComponentDataArray<Team>(Allocator.TempJob);
             using var cores = _visionUnits.ToComponentDataArray<UnitCore>(Allocator.TempJob);
             using var strategies = _visionUnits.ToComponentDataArray<UnitStrategy>(Allocator.TempJob);
+            using var buildings = BuildingSightSources();   // 건물 시야 (BattlefieldEconomy.cs)
             var handles = new NativeList<JobHandle>(_visions.Count, Allocator.Temp);
             foreach (var vision in _visions.Values)
                 if (only == null || vision == only)
-                    handles.Add(vision.CreateJob(_grid, positions, teams, cores, strategies).Schedule());
+                    handles.Add(vision.CreateJob(_grid, positions, teams, cores, strategies, buildings).Schedule());
             JobHandle.CompleteAll(handles.AsArray());
             handles.Dispose();
         }
