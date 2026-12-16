@@ -416,6 +416,36 @@ namespace PJ1.Tests
             Assert.That(vision.At(new float2(16, 0)), Is.EqualTo(Visibility.Explored));
         }
 
+        // ── 한 판 시작 ───────────────────────────────────────
+
+        [Test]
+        public void 판_시작_때_식량_사령부_일꾼을_준비한다()
+        {
+            using var field = Open();
+            var center = EconomySetup.StartTeam(field, 0, new float2(-40, 0), new float2(1, 0));
+            Assert.That(field.EconomyOf(0).Food, Is.EqualTo(EconomyRules.StartFood));
+            Assert.That(field.EconomyOf(0).Capacity, Is.EqualTo(BuildingCatalog.CommandCenter.Capacity));
+            Assert.That(field.BuildingOf(center).Complete, Is.True);
+            var workers = field.UnitsOf(0);
+            Assert.That(workers.Count, Is.EqualTo(EconomySetup.StartWorkers));
+            foreach (var w in workers)
+            {
+                Assert.That(field.TypeOf(w).Id, Is.EqualTo(UnitCatalog.Worker.Id));
+                Assert.That(field.PositionOf(w).x, Is.GreaterThan(-40f));   // 앞쪽(+x)에
+            }
+        }
+
+        [Test]
+        public void 사령부_자리는_뒤쪽에서_지을_수_있는_가장_먼_곳()
+        {
+            var map = new TerrainMap(100, 100, 2f);
+            Assert.That(EconomySetup.HomeBehind(map, float2.zero, new float2(1, 0), 30f), Is.EqualTo(new float2(-30, 0)));
+            map.Fill(30, 0, 35, 99, TerrainType.Mountain);   // x -40~-28m 산
+            var home = EconomySetup.HomeBehind(map, float2.zero, new float2(1, 0), 30f);
+            Assert.That(home.x, Is.GreaterThan(-30f + 0.1f));
+            Assert.That(home.x - BuildingCatalog.CommandCenter.Radius, Is.GreaterThanOrEqualTo(-28f));
+        }
+
         // ── AI ───────────────────────────────────────────────
 
         [Test]
