@@ -267,6 +267,9 @@ namespace PJ1.Simulation
             if (enemyCells.Count == 0) AddKnownBuildingTargets(enemyCells, CellOf);   // 아는 적 유닛이 없으면 본 적 있는 적 건물
             KnownEnemyGroups = enemyCells.Count;
 
+            // 산성: 자기 산성 지키기·성문 열린 적 산성 점령 (요충지보다 먼저, TeamAiEconomy.cs)
+            ManageFortresses(idle, units);
+
             // 실제 게임 모드: 요충지를 먼저 확보하고, 그 자리 병력은 남겨 둔다
             if (SeizeStrategicPoints && _world.Strategic != null && hasArmy)
                 AssignGarrisons(_world.Strategic, idle, units);

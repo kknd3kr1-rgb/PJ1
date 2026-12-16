@@ -12,6 +12,9 @@ namespace PJ1.Simulation
     /// · 병영마다 대기열이 비면 병종을 돌아가며 훈련한다 (식량 <see cref="ArmyFoodReserve"/> 은 남김).
     /// · 본대가 <see cref="AttackArmySize"/> 기가 될 때까지는 집에서 모은다.
     /// · 공격할 적 유닛을 모르면 본 적 있는 적 건물로 공격 이동한다 (안개 모드면 자기 시야에 들어온 건물만 기억).
+    /// · 산성 (2026-12-16): 병영이 있고 식량이 넉넉하면 본진에서 가까운 탐색한 높은 산 꼭대기에 하나 짓고, 남으면 증설한다.
+    ///   자기 산성 목책 안에는 <see cref="FortressGarrison"/> 기를 남겨 성문을 닫아 두고,
+    ///   성문이 열린(방어 병력이 없는) 적 산성을 보면 <see cref="CaptureSquad"/> 기를 안으로 보내 점령한다.
     /// </summary>
     public sealed partial class TeamAi
     {
@@ -22,6 +25,15 @@ namespace PJ1.Simulation
         public const int MaxBarracks = 2;
         public const int MaxStorehouses = 2;
 
+        public const int MaxFortresses = 1;
+        public const float FortressFoodReserve = 100f;
+        public const int FortressGarrison = 10;
+        public const int CaptureSquad = 8;
+
+        /// <summary>산성 자리 후보: 이만큼 칸을 건너뛰며 고르고, 본진에서 가까운 순으로 최대 이만큼만 자리 확인.</summary>
+        const int FortressSiteStride = 3;
+        const int MaxFortressSiteChecks = 80;
+
         static readonly UnitType[] TrainOrder =
         {
             UnitCatalog.Spearman, UnitCatalog.Swordsman, UnitCatalog.Archer, UnitCatalog.Hammerman, UnitCatalog.Spearman, UnitCatalog.Archer,
@@ -31,6 +43,12 @@ namespace PJ1.Simulation
         readonly Dictionary<Entity, float2> _knownBuildings = new Dictionary<Entity, float2>();
 
         public int BuildingsPlaced { get; private set; }
+        public int FortressesPlaced { get; private set; }
+        public int FortressUpgrades { get; private set; }
+        public int CaptureUnitsSent { get; private set; }
+
+        /// <summary>산성마다 지키러·점령하러 보낸 유닛 (가는 중).</summary>
+        readonly Dictionary<Entity, List<Entity>> _fortressOrders = new Dictionary<Entity, List<Entity>>();
         public int UnitsTrained { get; private set; }
 
         /// <summary>기억하는 적 건물 수 (확인용).</summary>
@@ -57,8 +75,27 @@ namespace PJ1.Simulation
             if (workers.Count + _world.QueueLength(center) < TargetWorkers && _world.QueueLength(center) == 0)
                 _world.Train(center, UnitCatalog.Worker);
 
-            // ② 건물: 짓는 중인 것이 없을 때만 하나 더
-            var unfinished = buildings.Where(b => !b.Info.Complete).Select(b => b.Entity).ToList();
+            // ② 건물: 짓는 중인 것(증설 중인 산성 포함)이 없을 때만 하나 더. 산성은 병영이 있고 식량이 넉넉할 때 먼저
+            var unfinished = buildings.Where(b => !b.Info.Complete || b.Info.Upgrading).Select(b => b.Entity).ToList();
+            int fortresses = buildings.Count(b => b.Info.Kind == BuildingKind.Fortress);
+            if (unfinished.Count == 0 && workers.Count > 0 && fortresses < MaxFortresses
+                && buildings.Any(b => b.Info.Kind == BuildingKind.Barracks && b.Info.Complete)
+                && economy.Food >= BuildingCatalog.Fortress.FoodCost + FortressFoodReserve
+                && FindFortressSite(home) is float2 site && _world.PlaceBuilding(Team, BuildingKind.Fortress, site, out var fort) == PlaceResult.Ok)
+            {
+                unfinished.Add(fort);
+                BuildingsPlaced++;
+                FortressesPlaced++;
+            }
+            // 산성 증설: 짓는 중인 것이 없고 증설 비용 + 여유가 있으면
+            if (unfinished.Count == 0 && workers.Count > 0)
+                foreach (var b in buildings.Where(b => b.Info.Kind == BuildingKind.Fortress && b.Info.Complete && b.Info.Level < EconomyRules.MaxFortressLevel))
+                    if (economy.Food >= EconomyRules.Fortress(b.Info.Level + 1).UpgradeFood + FortressFoodReserve && _world.Upgrade(b.Entity) == PlaceResult.Ok)
+                    {
+                        unfinished.Add(b.Entity);
+                        FortressUpgrades++;
+                        break;
+                    }
             if (unfinished.Count == 0 && workers.Count > 0 && NextBuilding(buildings, economy) is BuildingKind kind
                 && economy.Food >= BuildingCatalog.Of(kind).FoodCost && FindSpot(kind, home) is float2 spot
                 && _world.PlaceBuilding(Team, kind, spot, out var placed) == PlaceResult.Ok)
@@ -124,12 +161,84 @@ namespace PJ1.Simulation
         }
 
         /// <summary>
+        /// 산성 자리: 탐색한 산 3단계 이상 칸을 <see cref="FortressSiteStride"/> 칸 건너 고르고, 본진에서 가까운 순으로 자리 조건을 확인한다.
+        /// </summary>
+        float2? FindFortressSite(float2 home)
+        {
+            var map = _world.Terrain;
+            var vision = _world.VisionOf(Team);
+            int min = BuildingCatalog.Fortress.MinMountainLevel;
+            var candidates = new List<(float Dist, float2 Pos)>();
+            for (int y = 0; y < map.Height; y += FortressSiteStride)
+                for (int x = 0; x < map.Width; x += FortressSiteStride)
+                {
+                    if (map.MountainLevelAt(x, y) < min || vision.At(x, y) == Visibility.Unexplored) continue;
+                    var p = map.CenterOf(x, y);
+                    candidates.Add((math.distancesq(p, home), p));
+                }
+            foreach (var c in candidates.OrderBy(c => c.Dist).ThenBy(c => c.Pos.x).ThenBy(c => c.Pos.y).Take(MaxFortressSiteChecks))
+                if (_world.CanPlace(Team, BuildingKind.Fortress, c.Pos) == PlaceResult.Ok) return c.Pos;
+            return null;
+        }
+
+        /// <summary>
+        /// 산성 지키기·점령 (판단마다, 대기 유닛에서 뽑아 idle 에서 뺀다):
+        /// 자기 완성된 산성 안에는 전투 병력 <see cref="FortressGarrison"/> 기를 남기고 모자라면 가까운 대기 유닛을 보낸다.
+        /// 성문이 열린 아는 적 산성에는 <see cref="CaptureSquad"/> 기를 목책 안 한가운데로 이동시켜 점령한다.
+        /// </summary>
+        void ManageFortresses(List<UnitView> idle, IReadOnlyList<UnitView> units)
+        {
+            var forts = _world.AllBuildingEntities().Where(b => { var i = _world.BuildingOf(b); return i.Kind == BuildingKind.Fortress && i.Complete; }).ToList();
+            foreach (var key in _fortressOrders.Keys.ToList())
+                if (!forts.Contains(key)) _fortressOrders.Remove(key);
+            if (forts.Count == 0) return;
+            var idleSet = new HashSet<Entity>(idle.Select(u => u.Entity));
+            bool Fighter(in UnitView u) => u.Team == Team && !u.Stats.IsScout && !IsWorker(u);
+
+            foreach (var f in forts)
+            {
+                var pos = _world.PositionOf(f);
+                float radius = _world.BuildingOf(f).Radius, r2 = (radius - 1f) * (radius - 1f);
+                bool mine = _world.TeamOf(f) == Team;
+                int target;
+                if (mine) target = FortressGarrison;
+                else if ((Vision == null || Vision.IsVisible(pos)) && _world.GateOpen(f)) target = CaptureSquad;
+                else continue;
+
+                // 안에 있는 우리 전투 병력 (대기 중이면 그 자리에 남긴다)
+                int inside = 0;
+                foreach (var u in units)
+                {
+                    if (!Fighter(u) || math.distancesq(u.Position, pos) > r2) continue;
+                    inside++;
+                    idleSet.Remove(u.Entity);
+                }
+                if (!_fortressOrders.TryGetValue(f, out var sent)) _fortressOrders[f] = sent = new List<Entity>();
+                sent.RemoveAll(id => !_world.IsAlive(id) || _world.OrderOf(id).Kind == OrderKind.None
+                                     || math.distancesq(_world.PositionOf(id), pos) <= r2);
+                int need = target - inside - sent.Count;
+                if (need <= 0) continue;
+                var go = idle.Where(u => idleSet.Contains(u.Entity) && Fighter(u))
+                    .OrderBy(u => math.distancesq(u.Position, pos)).ThenBy(u => u.Id).Take(need).Select(u => u.Entity).ToList();
+                if (go.Count == 0) continue;
+                foreach (var id in go) idleSet.Remove(id);
+                _world.IssueMove(go, pos);   // 이동 명령: 싸우며 밀고 가지 않고 성문으로 들어가 자리를 잡는다
+                sent.AddRange(go);
+                if (!mine) CaptureUnitsSent += go.Count;
+                OrdersIssued++;
+            }
+            idle.RemoveAll(u => !idleSet.Contains(u.Entity));
+        }
+
+        /// <summary>
         /// 적 건물 기억: 보이는 적 건물을 기록하고, 자리가 보이는데 없어졌으면 지운다 (안개 모드가 아니면 모두 안다).
+        /// 점령해 우리 것이 된 건물도 지운다.
         /// </summary>
         void UpdateKnownBuildings()
         {
             foreach (var kv in _knownBuildings.ToList())
-                if (!_world.IsBuilding(kv.Key) && (Vision == null || Vision.IsVisible(kv.Value))) _knownBuildings.Remove(kv.Key);
+                if ((!_world.IsBuilding(kv.Key) && (Vision == null || Vision.IsVisible(kv.Value)))
+                    || (_world.IsBuilding(kv.Key) && _world.TeamOf(kv.Key) == Team)) _knownBuildings.Remove(kv.Key);
             foreach (var b in _world.AllBuildingEntities())
             {
                 if (_world.TeamOf(b) == Team) continue;
