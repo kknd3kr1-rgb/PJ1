@@ -120,7 +120,7 @@ namespace PJ1.Presentation
         }
 
         /// <summary>
-        /// 산성: 반경 둘레에 뾰족한 나무 기둥(목책)을 촘촘히 세우고 앞쪽(-z)에 성문, 한가운데 높은 망루와 팀 색 지붕.
+        /// 산성: 반경 둘레에 뾰족한 나무 기둥(목책)을 촘촘히 세우고 동서남북에 성문, 한가운데 높은 망루와 팀 색 지붕.
         /// 산은 계단식이라 둘레가 한가운데보다 한 단계쯤 낮으므로 기둥을 땅속 깊이 내려 뜨지 않게 한다.
         /// </summary>
         private static Mesh FortressMesh(int level)
@@ -140,15 +140,19 @@ namespace PJ1.Presentation
                 float a = i * Mathf.PI * 2f / posts;
                 var d = new Vector3(Mathf.Sin(a), 0f, -Mathf.Cos(a));   // i = 0 이 앞쪽(-z)
                 var p = d * r;
-                if (p.z < 0f && Mathf.Abs(p.x) < 2.4f) continue;        // 성문 자리 (시뮬레이션 성문 2~3칸)
+                if (Mathf.Abs(p.x) < 2.4f || Mathf.Abs(p.z) < 2.4f) continue;   // 동서남북 성문 자리 (시뮬레이션 성문 2~3칸)
                 k.Bar(p + Vector3.down * 6f, p + Vector3.up * 2.6f, 0.45f, i % 2 == 0 ? wood : dark);
                 k.Bar(p + Vector3.up * 2.6f, p + Vector3.up * 3.1f, 0.2f, dark);   // 뾰족한 끝
             }
-            // 성문 기둥과 위 가로대
-            var gl = new Vector3(-2.4f, 0f, -r); var gr = new Vector3(2.4f, 0f, -r);
-            k.Bar(gl + Vector3.down * 6f, gl + Vector3.up * 3.4f, 0.6f, dark);
-            k.Bar(gr + Vector3.down * 6f, gr + Vector3.up * 3.4f, 0.6f, dark);
-            k.Bar(gl + Vector3.up * 3.2f, gr + Vector3.up * 3.2f, 0.5f, wood);
+            // 동서남북 성문 기둥과 위 가로대
+            for (int g = 0; g < 4; g++)
+            {
+                var rot = Quaternion.Euler(0f, 90f * g, 0f);
+                var gl = rot * new Vector3(-2.4f, 0f, -r); var gr = rot * new Vector3(2.4f, 0f, -r);
+                k.Bar(gl + Vector3.down * 6f, gl + Vector3.up * 3.4f, 0.6f, dark);
+                k.Bar(gr + Vector3.down * 6f, gr + Vector3.up * 3.4f, 0.6f, dark);
+                k.Bar(gl + Vector3.up * 3.2f, gr + Vector3.up * 3.2f, 0.5f, wood);
+            }
             // 망루: 네 기둥, 엇갈린 버팀대, 발판, 팀 색 지붕
             float s = 1.3f + 0.2f * (level - 1), top = 7f + 2f * (level - 1);   // 단계가 오를수록 망루가 크고 높다
             var legs = new[] { new Vector3(-s, 0, -s), new Vector3(s, 0, -s), new Vector3(s, 0, s), new Vector3(-s, 0, s) };

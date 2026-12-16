@@ -622,6 +622,7 @@ namespace PJ1.Tests
                     for (int x = 0; x < 100; x++)
                         if (math.abs(math.length(map.CenterOf(x, y) - center) - radius) <= map.CellSize * EconomyRules.PalisadeHalfThickness) closed.Add(new int2(x, y));
                 Assert.That(Escapes(closed), Is.False, $"{radius}m: 성문 말고는 새는 곳이 없어야 함");
+                Assert.That(EconomyRules.GateCells(map, center, radius).Count, Is.InRange(4 * 2, 4 * 12), $"{radius}m: 성문 네 곳");
 
                 bool Escapes(System.Collections.Generic.HashSet<int2> blocked)
                 {
@@ -651,26 +652,30 @@ namespace PJ1.Tests
         {
             using var field = new Battlefield(Hill());
             field.StartEconomy(0);
-            var onWall = field.Spawn(UnitCatalog.Swordsman, 0, new float2(11, 1));   // 동쪽 목책 자리에 서 있음
+            var diag = new float2(1, 1) + math.normalize(new float2(1, 1)) * BuildingCatalog.Fortress.Radius;   // 북동쪽 목책 (성문 사이)
+            var onWall = field.Spawn(UnitCatalog.Swordsman, 0, diag);   // 목책 자리에 서 있음
             var fort = field.SpawnBuilding(BuildingKind.Fortress, 0, new float2(1, 1));
-            var wallCell = field.Terrain.CellOf(new float2(11, 1));
-            var gateCell = field.Terrain.CellOf(new float2(1, -9));
+            var wallCell = field.Terrain.CellOf(diag);
+            var gateCells = new[] { new float2(1, -9), new float2(1, 11), new float2(11, 1), new float2(-9, 1) };   // 남·북·동·서 성문
             Assert.That(field.Terrain.IsPassable(wallCell.x, wallCell.y), Is.False);
-            Assert.That(field.Terrain.IsPassable(gateCell.x, gateCell.y), Is.True);
+            foreach (var g in gateCells) Assert.That(field.Terrain.IsPassable(g), Is.True, $"성문 {g}");
             Assert.That(field.Terrain.IsPassable(field.PositionOf(onWall)), Is.True, "목책 자리에 있던 유닛은 옆으로 밀려남");
 
-            // 동쪽 밖에서 한가운데로: 목책을 뚫지 못하고 남쪽 성문으로 돌아 들어간다
-            var walker = field.Spawn(UnitCatalog.Swordsman, 0, new float2(20, 1));
-            field.IssueMove(new[] { walker }, new float2(1, 3));
-            float minY = float.MaxValue;
+            // 북동쪽 밖에서 한가운데로: 목책을 뚫지 못하고 북쪽이나 동쪽 성문으로 들어간다
+            var start = new float2(1, 1) + math.normalize(new float2(1, 1)) * 18f;
+            var walker = field.Spawn(UnitCatalog.Swordsman, 0, start);
+            field.IssueMove(new[] { walker }, new float2(1, 1));
+            bool viaGate = false;
             for (int i = 0; i < 60 * 40; i++)
             {
                 field.Tick();
-                minY = math.min(minY, field.PositionOf(walker).y);
-                Assert.That(field.Terrain.IsPassable(field.PositionOf(walker)), Is.True, "목책 칸을 지나가면 안 됨");
+                var p = field.PositionOf(walker);
+                Assert.That(field.Terrain.IsPassable(p), Is.True, "목책 칸을 지나가면 안 됨");
+                var d = p - new float2(1, 1);
+                if (math.abs(math.length(d) - BuildingCatalog.Fortress.Radius) < 1.5f && (math.abs(d.x) < 3f || math.abs(d.y) < 3f)) viaGate = true;
             }
-            Assert.That(math.distance(field.PositionOf(walker), new float2(1, 3)), Is.LessThan(3f));
-            Assert.That(minY, Is.LessThan(1f - BuildingCatalog.Fortress.Radius + 1f), "성문(남쪽)으로 돌아 들어감");
+            Assert.That(math.distance(field.PositionOf(walker), new float2(1, 1)), Is.LessThan(3f));
+            Assert.That(viaGate, Is.True, "성문으로 들어감");
 
             var striker = field.Spawn(UnitCatalog.Swordsman, 1, new float2(-25, -25));
             field.Stop(new[] { striker });
@@ -718,8 +723,9 @@ namespace PJ1.Tests
             Assert.That(b.Upgrading, Is.False);
             Assert.That(b.Radius, Is.EqualTo(EconomyRules.Fortress(2).Radius));
             Assert.That(field.EconomyOf(0).Capacity, Is.EqualTo(EconomyRules.Fortress(2).Capacity));
-            var oldWall = field.Terrain.CellOf(new float2(11, 1));
-            var newWall = field.Terrain.CellOf(new float2(15, 1));
+            var dir = math.normalize(new float2(1, 1));   // 성문 사이 북동쪽
+            var oldWall = field.Terrain.CellOf(new float2(1, 1) + dir * EconomyRules.Fortress(1).Radius);
+            var newWall = field.Terrain.CellOf(new float2(1, 1) + dir * EconomyRules.Fortress(2).Radius);
             Assert.That(field.Terrain.IsPassable(oldWall.x, oldWall.y), Is.True, "옛 목책은 걷힘");
             Assert.That(field.Terrain.IsPassable(newWall.x, newWall.y), Is.False, "넓어진 목책");
 
