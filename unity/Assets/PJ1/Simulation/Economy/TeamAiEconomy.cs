@@ -218,10 +218,9 @@ namespace PJ1.Simulation
                                      || math.distancesq(_world.PositionOf(id), pos) <= r2);
                 int need = target - inside - sent.Count;
                 if (need <= 0) continue;
-                var go = idle.Where(u => idleSet.Contains(u.Entity) && Fighter(u))
-                    .OrderBy(u => math.distancesq(u.Position, pos)).ThenBy(u => u.Id).Take(need).Select(u => u.Entity).ToList();
+                var go = TakeWholeSquads(idle.Where(u => Fighter(u)).OrderBy(u => math.distancesq(u.Position, pos)).ThenBy(u => u.Id), need, idleSet, idle)
+                    .Select(u => u.Entity).ToList();   // 부대째로 보낸다 (부대 단위 운용)
                 if (go.Count == 0) continue;
-                foreach (var id in go) idleSet.Remove(id);
                 _world.IssueMove(go, pos);   // 이동 명령: 싸우며 밀고 가지 않고 성문으로 들어가 자리를 잡는다
                 sent.AddRange(go);
                 if (!mine) CaptureUnitsSent += go.Count;

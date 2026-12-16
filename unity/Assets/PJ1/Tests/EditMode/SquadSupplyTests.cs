@@ -155,5 +155,46 @@ namespace PJ1.Tests
             Run(field, 5f);
             Assert.That(field.BuildingOf(fort).Stock, Is.LessThanOrEqualTo(sieged + 0.01f), "포위되면 창고 보급이 끊김 (주둔 부대가 쓰는 만큼 줄기만 함)");
         }
+
+        [Test]
+        public void AI_는_대기_부대를_부대째로_한_번에_보내고_대부분_바쁜_부대는_건드리지_않는다()
+        {
+            using var field = new Battlefield(new TerrainMap(200, 200, 2f));
+            var roster = field.SquadsOf(0);
+            var ready = Enumerable.Range(0, 4).Select(i => field.Spawn(UnitCatalog.Swordsman, 0, new float2(-150 + i * 2f, 0))).ToList();
+            var busy = Enumerable.Range(0, 4).Select(i => field.Spawn(UnitCatalog.Swordsman, 0, new float2(-150 + i * 2f, -100))).ToList();
+            foreach (var u in ready) roster.EnlistNew(u, s => s.Index == 0);
+            foreach (var u in busy) roster.EnlistNew(u, s => s.Index == 1);
+            field.IssueMove(new[] { ready[0] }, new float2(-150, 60));            // F1: 1기만 바쁨 → 부대째 대기
+            field.IssueMove(busy.Take(3).ToList(), new float2(-150, -160));     // F2: 3기가 바쁨 → 건드리지 않음
+            field.Spawn(UnitCatalog.Swordsman, 1, new float2(150, 0));
+
+            var ai = new TeamAi(field, 0);
+            ai.Think();
+
+            Assert.That(ai.OrdersIssued, Is.EqualTo(1), "부대마다 한 번");
+            Assert.That(ai.UnitsOrdered, Is.EqualTo(4), "F1 전체 (바쁘던 1기 포함)");
+            foreach (var u in ready) Assert.That(ScoutHelpers.MoveTarget(field, u).Value.x, Is.GreaterThan(100));
+            Assert.That(TeamAi.IsIdle(field, busy[3]), Is.True, "F2 의 대기 1기는 혼자 가지 않음");
+        }
+
+        [Test]
+        public void AI_는_사령부_근처에서_편입을_기다리는_미지정_병력을_보내지_않는다()
+        {
+            var (field, _) = Home();
+            using var __ = field;
+            var roster = field.SquadsOf(0);
+            for (int i = 0; i < roster.Squads.Count; i++)   // 모든 부대가 멀리 나가 싸우는 중
+            {
+                var u = field.Spawn(UnitCatalog.Swordsman, 0, new float2(80, -80 + i * 4));
+                roster.EnlistNew(u, s => s.Index == i);
+                field.IssueMove(new[] { u }, new float2(90, -80 + i * 4));
+            }
+            var waiting = field.Spawn(UnitCatalog.Spearman, 0, new float2(5, -10));
+            field.Spawn(UnitCatalog.Swordsman, 1, new float2(150, 150));
+            var ai = new TeamAi(field, 0);
+            ai.Think();
+            Assert.That(TeamAi.IsIdle(field, waiting), Is.True);
+        }
     }
 }

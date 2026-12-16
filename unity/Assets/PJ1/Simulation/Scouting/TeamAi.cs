@@ -14,6 +14,9 @@ namespace PJ1.Simulation
     /// · 정찰: 대기 중인 정찰대 중 <see cref="MaxExplorers"/> 기까지 자동 탐색을 켠다. 본대가 <see cref="RecallArmySize"/> 기 아래로 줄면 불러들인다.
     /// · 정찰 차단: <see cref="HuntInterval"/> 마다 자기 군대 근처에 들어온 적 정찰대에 가장 빨리 닿는 유닛 <see cref="HuntersPerScout"/> 기를 붙인다.
     /// · 실제 게임 모드: <see cref="UseFog"/> (자기 시야·마지막 목격으로만 판단), <see cref="SeizeStrategicPoints"/> (아는 요충지 확보).
+    /// · 부대 단위 운용 (2026-12-16): 부대에 든 병력은 부대째로만 명령한다. 부대원 절반 이상이 대기면 부대 전체가 대기 부대가 되고,
+    ///   공격 이동은 부대마다 한 번, 요충지·산성 병력은 필요한 수가 찰 때까지 가까운 부대를 통째로 보낸다.
+    ///   사령부 근처에서 편입을 기다리는 미지정 병력은 움직이지 않는다 (부대 밖 병력은 전처럼 유닛 단위).
     /// </summary>
     public sealed partial class TeamAi
     {
@@ -253,6 +256,8 @@ namespace PJ1.Simulation
                 }
             }
 
+            KeepWholeSquads(idle, units);
+
             // 안개 모드: 지금은 안 보이지만 마지막으로 본 적 무리도 노린다
             if (Sightings is EnemySightings sightings)
                 foreach (var s in sightings.All)
@@ -277,10 +282,11 @@ namespace PJ1.Simulation
                 foreach (var u in units)   // 본대가 줄면 주둔을 풀어 남은 적을 끝까지 찾게 한다
                     if (u.Team == Team) _world.SetGarrison(u.Entity, null);
 
-            var idleCells = new Dictionary<int, List<UnitView>>();
+            var roster = _world.SquadsOf(Team);
+            var idleCells = new Dictionary<int, List<UnitView>>();   // 부대 밖 유닛은 칸별, 부대는 부대별 (키 -1 - 부대 번호)
             foreach (var unit in idle)
             {
-                int cell = CellOf(unit.Position);
+                int cell = roster.SquadOf(unit.Entity) is int squad ? -1 - squad : CellOf(unit.Position);
                 if (!idleCells.TryGetValue(cell, out var list)) idleCells[cell] = list = new List<UnitView>();
                 list.Add(unit);
             }
@@ -305,6 +311,13 @@ namespace PJ1.Simulation
                         best = d;
                         bestCell = kv.Key;
                     }
+                }
+                if (cell < 0)   // 부대는 부대마다 한 번 명령한다
+                {
+                    _world.IssueAttackMove(group.Select(u => u.Entity).ToList(), enemyCells[bestCell].Sum / enemyCells[bestCell].Count);
+                    OrdersIssued++;
+                    UnitsOrdered += group.Count;
+                    continue;
                 }
                 if (!ordersByTarget.TryGetValue(bestCell, out var ids)) ordersByTarget[bestCell] = ids = new List<Entity>();
                 foreach (var u in group) ids.Add(u.Entity);
@@ -366,9 +379,8 @@ namespace PJ1.Simulation
 
                 int need = GarrisonSize - present - sent.Count;
                 if (need <= 0) continue;
-                var go = idle.Where(u => idleSet.Contains(u.Entity) && !u.Stats.IsScout)
-                    .OrderBy(u => math.distancesq(u.Position, p.Position)).ThenBy(u => u.Id)
-                    .Take(need).ToList();
+                var go = TakeWholeSquads(idle.Where(u => !u.Stats.IsScout).OrderBy(u => math.distancesq(u.Position, p.Position)).ThenBy(u => u.Id),
+                    need, idleSet, idle);   // 부대째로 보낸다 (부대 단위 운용)
                 if (go.Count == 0) continue;
                 foreach (var u in go)
                 {
@@ -383,6 +395,61 @@ namespace PJ1.Simulation
             foreach (var u in own)
                 _world.SetGarrison(u.Entity, garrison.TryGetValue(u.Entity, out var point) ? point : (float2?)null);
             idle.RemoveAll(u => !idleSet.Contains(u.Entity));
+        }
+
+        /// <summary>
+        /// 부대 단위 운용: 대기 목록을 부대째로 맞춘다. 부대원 절반 이상이 대기인 부대는 (자동 탐색·정찰대 사냥 중이 아닌) 부대원 모두를 넣고,
+        /// 아니면 부대원 모두를 뺀다. 사령부 근처에서 편입을 기다리는 미지정 병력도 뺀다.
+        /// </summary>
+        void KeepWholeSquads(List<UnitView> idle, IReadOnlyList<UnitView> units)
+        {
+            var roster = _world.SquadsOf(Team);
+            var idleSet = new HashSet<Entity>(idle.Select(u => u.Entity));
+            var mine = new Dictionary<Entity, UnitView>();
+            foreach (var u in units)
+                if (u.Team == Team) mine[u.Entity] = u;
+            var result = new List<UnitView>();
+            var seen = new HashSet<int>();
+            foreach (var u in idle)
+            {
+                if (roster.SquadOf(u.Entity) is int s)
+                {
+                    if (!seen.Add(s)) continue;
+                    var members = roster.Squads[s].Units.Where(mine.ContainsKey).Select(e => mine[e]).ToList();
+                    if (members.Count(m => idleSet.Contains(m.Entity)) * 2 < members.Count) continue;   // 부대 대부분이 싸우거나 가는 중
+                    result.AddRange(members.Where(m => !IsWorker(m) && !m.Strategy.AutoExplore && !_huntTargetOf.ContainsKey(m.Entity)));
+                }
+                else if (!_world.NearHome(Team, u.Position)) result.Add(u);
+            }
+            idle.Clear();
+            idle.AddRange(result);
+        }
+
+        /// <summary>가까운 순 후보에서 need 기 이상이 될 때까지 부대째로 뽑는다 (부대 밖 유닛은 한 기씩). 뽑은 유닛은 idleSet 에서 뺀다.</summary>
+        List<UnitView> TakeWholeSquads(IEnumerable<UnitView> ordered, int need, HashSet<Entity> idleSet, List<UnitView> idle)
+        {
+            var roster = _world.SquadsOf(Team);
+            var picked = new List<UnitView>();
+            foreach (var u in ordered)
+            {
+                if (picked.Count >= need) break;
+                if (!idleSet.Contains(u.Entity)) continue;
+                if (roster.SquadOf(u.Entity) is int s)
+                {
+                    foreach (var m in idle)
+                        if (idleSet.Contains(m.Entity) && roster.SquadOf(m.Entity) == s)
+                        {
+                            picked.Add(m);
+                            idleSet.Remove(m.Entity);
+                        }
+                }
+                else
+                {
+                    picked.Add(u);
+                    idleSet.Remove(u.Entity);
+                }
+            }
+            return picked;
         }
     }
 }

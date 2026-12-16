@@ -482,12 +482,14 @@ namespace PJ1.Tests
             field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-60, -60));
             var army = Enumerable.Range(0, TeamAi.AttackArmySize - 1).Select(i => field.Spawn(UnitCatalog.Swordsman, 0, new float2(-60 + i * 1.5f, -45))).ToList();
             field.Spawn(UnitCatalog.Swordsman, 1, new float2(60, 60));
+            var roster = field.SquadsOf(0);   // 사령부 근처 병력은 부대에 들어야 움직인다 (훈련하면 자동 편입)
+            foreach (var u in army) roster.EnlistNew(u, _ => true);
             var ai = new TeamAi(field, 0);
 
             ai.Think();
             Assert.That(ai.UnitsOrdered, Is.EqualTo(0));
 
-            field.Spawn(UnitCatalog.Swordsman, 0, new float2(-60, -43));
+            roster.EnlistNew(field.Spawn(UnitCatalog.Swordsman, 0, new float2(-60, -43)), _ => true);
             ai.Think();
             Assert.That(ai.UnitsOrdered, Is.EqualTo(TeamAi.AttackArmySize));
         }
