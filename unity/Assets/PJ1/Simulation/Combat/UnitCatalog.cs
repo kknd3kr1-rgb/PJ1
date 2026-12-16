@@ -157,12 +157,21 @@ namespace PJ1.Simulation
             },
             "가장 빠름, 시야 32m, 정찰대에 1.5배", "창병, 궁병");
 
+        // ── 일꾼 ──────────────────────────────────────────────
+
+        /// <summary>일꾼: 건물·길 자리 반경 안에 있으면 저절로 짓는다 (사용자 결정 2026-12-16). 싸움은 거의 못 한다.</summary>
+        public static readonly UnitType Worker = Make(13, "worker", "일꾼",
+            UnitStats.Base(UnitClass.Infantry, WeaponKind.Dagger, ArmorType.Light, 50, 3.4f, 3, DamageType.Slash, 1.0f, 1.2f),
+            null,
+            "건물·길 자리 반경 안에 있으면 저절로 짓는다", "모든 전투 병종");
+
         /// <summary>전체 병종. 순서 = 병종 번호.</summary>
         public static readonly IReadOnlyList<UnitType> All = new[]
         {
             Spearman, Swordsman, Dagger, Hammerman, Scout,
             Archer, Longbowman, Crossbowman,
             SwordCavalry, Lancer, HorseArcher, HeavyCavalry, ScoutCavalry,
+            Worker,
         };
 
         /// <summary>잡에서 병종 번호로 능력치를 찾는 표 (부르는 쪽이 Dispose).</summary>

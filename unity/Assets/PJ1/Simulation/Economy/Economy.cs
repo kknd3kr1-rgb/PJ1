@@ -1,0 +1,208 @@
+using System.Collections.Generic;
+using Unity.Entities;
+
+namespace PJ1.Simulation
+{
+    /// <summary>건물 종류 (자원·건물 1차, 사용자 결정 2026-12-16).</summary>
+    public enum BuildingKind : byte
+    {
+        /// <summary>사령부: 본진 중심. 일꾼을 만들고, 식량 기본 보유량·보급 출발점.</summary>
+        CommandCenter,
+
+        /// <summary>병영: 전투 병종을 만든다.</summary>
+        Barracks,
+
+        /// <summary>밭: 지어 두면 일꾼 없이 저절로 식량이 쌓인다.</summary>
+        Farm,
+
+        /// <summary>저장소: 식량 최대 보유량을 늘리고 보급 출발점도 겸한다.</summary>
+        Storehouse,
+    }
+
+    /// <summary>건물 종류 하나의 수치 (임시값, 밸런스 때 조정).</summary>
+    public sealed class BuildingType
+    {
+        public BuildingKind Kind;
+        public string Name;
+
+        /// <summary>짓는 비용(식량)과 일꾼 한 기로 짓는 시간(초).</summary>
+        public float FoodCost;
+        public float BuildSeconds;
+
+        public float MaxHp;
+
+        /// <summary>차지하는 원 반경 (m).</summary>
+        public float Radius;
+
+        /// <summary>완성 뒤 초당 식량 생산 (밭).</summary>
+        public float FoodPerSecond;
+
+        /// <summary>완성 뒤 늘어나는 식량 최대 보유량.</summary>
+        public float Capacity;
+
+        /// <summary>완성 뒤 보급 범위 반경 (m). 0 이면 보급 출발점이 아니다.</summary>
+        public float SupplyRadius;
+
+        /// <summary>이 건물에서 만들 수 있는 병종인지.</summary>
+        public bool CanTrain(UnitType type)
+            => Kind == BuildingKind.CommandCenter ? type.Id == UnitCatalog.Worker.Id
+             : Kind == BuildingKind.Barracks && type.Id != UnitCatalog.Worker.Id;
+    }
+
+    /// <summary>건물 목록과 수치 (임시값 2026-12-16, 밸런스 때 조정).</summary>
+    public static class BuildingCatalog
+    {
+        public static readonly BuildingType CommandCenter = new BuildingType
+        {
+            Kind = BuildingKind.CommandCenter, Name = "사령부", FoodCost = 400, BuildSeconds = 90, MaxHp = 2000, Radius = 6,
+            Capacity = 500, SupplyRadius = 40,
+        };
+
+        public static readonly BuildingType Barracks = new BuildingType
+        {
+            Kind = BuildingKind.Barracks, Name = "병영", FoodCost = 150, BuildSeconds = 40, MaxHp = 1000, Radius = 5,
+        };
+
+        public static readonly BuildingType Farm = new BuildingType
+        {
+            Kind = BuildingKind.Farm, Name = "밭", FoodCost = 60, BuildSeconds = 25, MaxHp = 400, Radius = 4, FoodPerSecond = 1f,
+        };
+
+        public static readonly BuildingType Storehouse = new BuildingType
+        {
+            Kind = BuildingKind.Storehouse, Name = "저장소", FoodCost = 100, BuildSeconds = 30, MaxHp = 600, Radius = 4,
+            Capacity = 500, SupplyRadius = 30,
+        };
+
+        /// <summary>종류 순서 = <see cref="BuildingKind"/> 값.</summary>
+        public static readonly IReadOnlyList<BuildingType> All = new[] { CommandCenter, Barracks, Farm, Storehouse };
+
+        public static BuildingType Of(BuildingKind kind) => All[(int)kind];
+    }
+
+    /// <summary>자원·생산·보급 규칙의 수치 (임시값 2026-12-16, 밸런스 때 조정).</summary>
+    public static class EconomyRules
+    {
+        /// <summary>경제를 시작할 때 주는 식량.</summary>
+        public const float StartFood = 200f;
+
+        /// <summary>건물 자리에서 일꾼이 짓는 거리: 건물 반경 + 이만큼 (m).</summary>
+        public const float BuildReach = 4f;
+
+        /// <summary>일꾼이 여럿이면 한 기 더할 때마다 짓는 속도 +50%, 최대 5기까지 센다.</summary>
+        public const float ExtraWorkerSpeed = 0.5f;
+        public const int MaxCountedWorkers = 5;
+
+        /// <summary>건물마다 대기열에 넣을 수 있는 병력 수.</summary>
+        public const int MaxQueue = 5;
+
+        /// <summary>보급 범위 밖 유닛 한 기가 초당 쓰는 식량.</summary>
+        public const float SupplyFoodPerSecond = 0.02f;
+
+        /// <summary>굶주리면 이동 속도·공격력에 곱하는 값.</summary>
+        public const float StarvingEfficiency = 0.75f;
+
+        /// <summary>건설·생산·훈련 갱신 간격, 보급 판정 간격 (틱).</summary>
+        public const int UpdateIntervalTicks = 6;
+        public const int SupplyIntervalTicks = 30;
+
+        /// <summary>병종별 식량 비용과 훈련 시간(초).</summary>
+        public static (float Food, float Seconds) UnitCost(UnitType type)
+        {
+            switch (type.Key)
+            {
+                case "worker": return (25, 8);
+                case "scout": return (35, 10);
+                case "dagger": return (45, 15);
+                case "spearman": return (50, 15);
+                case "swordsman": return (60, 15);
+                case "hammer": return (65, 15);
+                case "archer": return (55, 18);
+                case "longbow": return (70, 18);
+                case "crossbow": return (70, 18);
+                case "scout_cav": return (70, 22);
+                case "sword_cav": return (100, 22);
+                case "lancer": return (110, 22);
+                case "horse_archer": return (110, 22);
+                case "heavy_cav": return (140, 22);
+                default: return (50, 15);
+            }
+        }
+
+        /// <summary>건물을 세울 수 있는 지형 (들판·길·계곡). 산·숲·절벽·협곡 위는 안 된다 (산성은 나중에).</summary>
+        public static bool Buildable(TerrainType type)
+            => type == TerrainType.Field || type == TerrainType.DirtRoad || type == TerrainType.PavedRoad || type == TerrainType.Valley;
+    }
+
+    /// <summary>건물 엔티티의 상태 (Position·Team·Health 와 함께). 유닛 쿼리(UnitCore)에는 잡히지 않는다.</summary>
+    public struct Building : IComponentData
+    {
+        public BuildingKind Kind;
+
+        /// <summary>건설 진행 0~1. 1 이 되면 완성.</summary>
+        public float Progress;
+        public bool Complete;
+        public float Radius;
+
+        /// <summary>훈련 중인 병종 번호 (-1 = 없음)와 지난 시간 (초).</summary>
+        public int Training;
+        public float TrainElapsed;
+
+        /// <summary>만든 순서 (같은 결과를 위해 이 순서로 처리한다).</summary>
+        public int Id;
+    }
+
+    /// <summary>한 팀의 식량 (사령부·저장소가 최대 보유량, 밭이 생산, 보급 범위 밖 유닛이 소비).</summary>
+    public sealed class TeamEconomy
+    {
+        public TeamEconomy(byte team, float food)
+        {
+            Team = team;
+            Food = food;
+        }
+
+        public byte Team { get; }
+        public float Food { get; internal set; }
+
+        /// <summary>식량 최대 보유량 (완성된 사령부·저장소의 합).</summary>
+        public float Capacity { get; internal set; }
+
+        /// <summary>지금까지 생산·소비한 식량 (확인용).</summary>
+        public float Produced { get; internal set; }
+        public float Consumed { get; internal set; }
+
+        /// <summary>지난 판정 때 보급 범위 밖·굶주린 유닛 수 (확인용).</summary>
+        public int OutOfSupplyUnits { get; internal set; }
+        public int StarvingUnits { get; internal set; }
+    }
+
+    public enum PlaceResult
+    {
+        Ok,
+
+        /// <summary>이 팀은 경제를 시작하지 않았다 (<see cref="Battlefield.StartEconomy"/>).</summary>
+        NoEconomy,
+
+        /// <summary>자리 일부가 이 팀이 아직 탐색하지 않은 곳이다.</summary>
+        Unexplored,
+
+        /// <summary>자리 일부가 맵 밖이거나 지을 수 없는 지형(산·숲·절벽·협곡)이다.</summary>
+        BadTerrain,
+
+        /// <summary>다른 건물과 겹친다.</summary>
+        Overlap,
+        NotEnoughFood,
+    }
+
+    public enum TrainResult
+    {
+        Ok,
+        NotABuilding,
+        NotComplete,
+
+        /// <summary>이 건물에서 만들 수 없는 병종 (사령부 = 일꾼, 병영 = 전투 병종).</summary>
+        WrongBuilding,
+        QueueFull,
+        NotEnoughFood,
+    }
+}

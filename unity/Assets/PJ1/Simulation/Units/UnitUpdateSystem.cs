@@ -131,8 +131,16 @@ namespace PJ1.Simulation
             public int Tick;
 
             void Execute(Entity self, ref Position position, ref Facing facing, ref UnitMotion motion, ref UnitOrder order,
-                         ref UnitCombat combat, in UnitCore core, in Team team, in TickStart start)
+                         ref UnitCombat combat, in UnitCore baseCore, in Team team, in TickStart start)
             {
+                // 보급이 끊겨 굶주리면 이동 속도·공격력이 줄어든다
+                var core = baseCore;
+                if (Strategies[self].Starving)
+                {
+                    core.Stats.MoveSpeed *= EconomyRules.StarvingEfficiency;
+                    core.Stats.Damage *= EconomyRules.StarvingEfficiency;
+                }
+
                 if (combat.IgnoreTimer > 0f)
                 {
                     combat.IgnoreTimer -= Dt;

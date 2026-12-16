@@ -57,6 +57,12 @@ namespace PJ1.Simulation
         /// <summary>정찰대 자동 탐색이 켜져 있는지 (<see cref="ScoutExplorer"/>).</summary>
         public bool AutoExplore;
 
+        /// <summary>보급 범위(사령부·저장소 반경, 주둔한 요충지) 밖이라 식량을 소비하는 중인지 (<see cref="EconomyRules"/>).</summary>
+        public bool OutOfSupply;
+
+        /// <summary>보급 범위 밖인데 팀 식량이 떨어져 굶주리는 중인지. 굶주리면 이동 속도·공격력이 줄어든다.</summary>
+        public bool Starving;
+
         public static UnitStrategy Initial => new UnitStrategy { HeldPoint = -1, DamageTakenMultiplier = 1f };
     }
 

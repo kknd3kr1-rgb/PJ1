@@ -77,14 +77,17 @@ namespace PJ1.Simulation
         public int HuntersSent { get; private set; }
         public int ScoutsSent { get; private set; }
 
-        /// <summary>대기 유닛: 공격 대상도, 이동·공격 이동·순찰 명령도 없음. 자동 탐색 중인 정찰대는 제외.</summary>
+        /// <summary>일꾼은 AI 가 싸우러 보내지 않는다 (건설은 플레이어·나중의 AI 건설 몫).</summary>
+        public static bool IsWorker(in UnitView u) => u.Core.TypeId == UnitCatalog.Worker.Id;
+
+        /// <summary>대기 유닛: 공격 대상도, 이동·공격 이동·순찰 명령도 없음. 자동 탐색 중인 정찰대와 일꾼은 제외.</summary>
         public static bool IsIdle(in UnitView u)
-            => !u.Strategy.AutoExplore && u.Combat.Target == Entity.Null && !u.HasMoveOrder && !u.Order.Patrolling;
+            => !IsWorker(u) && !u.Strategy.AutoExplore && u.Combat.Target == Entity.Null && !u.HasMoveOrder && !u.Order.Patrolling;
 
         /// <summary>대기 유닛인지 (지금 상태로).</summary>
         public static bool IsIdle(Battlefield world, Entity unit)
         {
-            if (!world.IsAlive(unit)) return false;
+            if (!world.IsAlive(unit) || world.TypeOf(unit)?.Id == UnitCatalog.Worker.Id) return false;
             var order = world.OrderOf(unit);
             return !world.StrategyOf(unit).AutoExplore && world.TargetOf(unit) == Entity.Null
                    && order.Kind == OrderKind.None && !order.Patrolling;
@@ -213,7 +216,7 @@ namespace PJ1.Simulation
             foreach (var u in units)
             {
                 if (u.Team != Team) continue;
-                if (!u.Stats.IsScout) army++;
+                if (!u.Stats.IsScout && !IsWorker(u)) army++;
                 if (u.Strategy.AutoExplore) explorers++;
             }
             bool hasArmy = army >= RecallArmySize;

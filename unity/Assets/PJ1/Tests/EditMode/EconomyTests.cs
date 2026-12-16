@@ -1,0 +1,261 @@
+using System.Linq;
+using NUnit.Framework;
+using PJ1.Simulation;
+using Unity.Entities;
+using Unity.Mathematics;
+
+namespace PJ1.Tests
+{
+    /// <summary>자원·건물 1차: 건물 자리·건설·밭·저장소·훈련·보급·굶주림 (docs/game-design.md 10장).</summary>
+    public class EconomyTests
+    {
+        static Battlefield Open() => new Battlefield(new TerrainMap(100, 100, 2f));   // 200m 들판
+
+        static void Run(Battlefield field, float seconds) => ScoutHelpers.Run(field, seconds);
+
+        // ── 일꾼 ─────────────────────────────────────────────
+
+        [Test]
+        public void 일꾼은_가장_약하고_정찰병보다_느리다()
+        {
+            var worker = UnitCatalog.Worker.Stats;
+            foreach (var t in UnitCatalog.All.Where(t => t.Id != UnitCatalog.Worker.Id))
+            {
+                Assert.That(worker.MaxHp, Is.LessThan(t.Stats.MaxHp), t.Key);
+                Assert.That(worker.Damage, Is.LessThan(t.Stats.Damage), t.Key);
+            }
+            Assert.That(worker.MoveSpeed, Is.LessThan(UnitCatalog.Scout.Stats.MoveSpeed));
+        }
+
+        // ── 자리 ─────────────────────────────────────────────
+
+        [Test]
+        public void 경제를_시작하지_않았거나_탐색하지_않은_곳에는_못_짓는다()
+        {
+            using var field = Open();
+            field.Spawn(UnitCatalog.Worker, 0, float2.zero);
+            Assert.That(field.PlaceBuilding(0, BuildingKind.Farm, new float2(5, 0), out _), Is.EqualTo(PlaceResult.NoEconomy));
+
+            field.StartEconomy(0);
+            Assert.That(field.PlaceBuilding(0, BuildingKind.Farm, new float2(80, 80), out _), Is.EqualTo(PlaceResult.Unexplored));
+            Assert.That(field.PlaceBuilding(0, BuildingKind.Farm, new float2(5, 0), out var farm), Is.EqualTo(PlaceResult.Ok));
+            Assert.That(field.IsBuilding(farm), Is.True);
+            Assert.That(field.EconomyOf(0).Food, Is.EqualTo(EconomyRules.StartFood - BuildingCatalog.Farm.FoodCost));
+        }
+
+        [Test]
+        public void 겹치거나_산_위이거나_식량이_모자라면_못_짓는다()
+        {
+            var map = new TerrainMap(100, 100, 2f);
+            map.Fill(55, 45, 60, 55, TerrainType.Mountain);   // x 10~20m 산
+            using var field = new Battlefield(map);
+            field.Spawn(UnitCatalog.Worker, 0, float2.zero);
+            field.StartEconomy(0, food: 100);
+
+            Assert.That(field.PlaceBuilding(0, BuildingKind.Farm, new float2(-6, 0), out _), Is.EqualTo(PlaceResult.Ok));
+            Assert.That(field.CanPlace(0, BuildingKind.Farm, new float2(-6, 3)), Is.EqualTo(PlaceResult.Overlap));
+            Assert.That(field.CanPlace(0, BuildingKind.Farm, new float2(14, 0)), Is.EqualTo(PlaceResult.BadTerrain));
+            Assert.That(field.CanPlace(0, BuildingKind.Farm, new float2(0, -8)), Is.EqualTo(PlaceResult.NotEnoughFood));   // 남은 40 < 60
+        }
+
+        // ── 건설 ─────────────────────────────────────────────
+
+        [Test]
+        public void 반경_안에_일꾼이_없으면_지어지지_않고_있으면_시간이_지나_완성된다()
+        {
+            using var field = Open();
+            field.Spawn(UnitCatalog.Swordsman, 0, new float2(5, -6));   // 자리를 보지만 일꾼이 아님
+            field.StartEconomy(0);
+            field.PlaceBuilding(0, BuildingKind.Farm, new float2(10, 0), out var farm);
+
+            Run(field, 5f);
+            Assert.That(field.BuildingOf(farm).Progress, Is.EqualTo(0f));
+
+            field.Spawn(UnitCatalog.Worker, 0, new float2(10, 6));   // 반경 4 + 4m 안
+            Run(field, BuildingCatalog.Farm.BuildSeconds - 2f);
+            Assert.That(field.BuildingOf(farm).Complete, Is.False);
+            Run(field, 3f);
+            Assert.That(field.BuildingOf(farm).Complete, Is.True);
+        }
+
+        [Test]
+        public void 일꾼이_여럿이면_빨리_짓고_다른_팀_일꾼은_못_짓는다()
+        {
+            using var field = Open();
+            for (int i = 0; i < 3; i++) field.Spawn(UnitCatalog.Worker, 0, new float2(-2 + i * 2, 6));
+            field.StartEconomy(0);
+            field.StartEconomy(1);
+            field.PlaceBuilding(0, BuildingKind.Farm, new float2(0, 0), out var fast);
+            // 팀 0 의 다른 자리 옆에는 팀 1 일꾼만 (근처에 팀 0 유닛이 없어 싸우지 않는다)
+            var lonely = field.SpawnBuilding(BuildingKind.Farm, 0, new float2(70, 70), complete: false);
+            field.Spawn(UnitCatalog.Worker, 1, new float2(70, 76));
+
+            // 일꾼 3기 = 2배 빠르기 → 12.5초
+            Run(field, BuildingCatalog.Farm.BuildSeconds / 2f + 1f);
+            Assert.That(field.BuildingOf(fast).Complete, Is.True);
+            Assert.That(field.BuildingOf(lonely).Progress, Is.EqualTo(0f));
+        }
+
+        // ── 식량 ─────────────────────────────────────────────
+
+        [Test]
+        public void 밭은_저절로_식량을_쌓고_최대_보유량에서_멈추며_저장소가_보유량을_늘린다()
+        {
+            using var field = Open();
+            var economy = field.StartEconomy(0, food: 480);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-30, 0));
+            field.SpawnBuilding(BuildingKind.Farm, 0, new float2(0, 0));
+            Assert.That(economy.Capacity, Is.EqualTo(BuildingCatalog.CommandCenter.Capacity));
+
+            Run(field, 10f);
+            Assert.That(economy.Food, Is.EqualTo(490f).Within(0.5f));
+            Run(field, 20f);
+            Assert.That(economy.Food, Is.EqualTo(500f).Within(0.01f));   // 최대 보유량
+
+            field.SpawnBuilding(BuildingKind.Storehouse, 0, new float2(30, 0));
+            Assert.That(economy.Capacity, Is.EqualTo(1000f));
+            Run(field, 10f);
+            Assert.That(economy.Food, Is.EqualTo(510f).Within(0.5f));
+        }
+
+        // ── 훈련 ─────────────────────────────────────────────
+
+        [Test]
+        public void 병영에서_병력을_만들면_식량을_내고_시간이_지나면_나온다()
+        {
+            using var field = Open();
+            var economy = field.StartEconomy(0);
+            var barracks = field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(0, 0));
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-40, 0));   // 보급 범위 안에서 기다리게
+
+            Assert.That(field.Train(barracks, UnitCatalog.Spearman), Is.EqualTo(TrainResult.Ok));
+            Assert.That(economy.Food, Is.EqualTo(EconomyRules.StartFood - EconomyRules.UnitCost(UnitCatalog.Spearman).Food));
+            float seconds = EconomyRules.UnitCost(UnitCatalog.Spearman).Seconds;
+            Run(field, seconds - 1f);
+            Assert.That(field.CountAlive(0), Is.EqualTo(0));
+            Run(field, 1.5f);
+            Assert.That(field.CountAlive(0), Is.EqualTo(1));
+            var unit = field.UnitsOf(0)[0];
+            Assert.That(field.TypeOf(unit).Id, Is.EqualTo(UnitCatalog.Spearman.Id));
+            Assert.That(math.distance(field.PositionOf(unit), float2.zero), Is.LessThan(10f));
+        }
+
+        [Test]
+        public void 맞지_않는_건물_미완성_대기열_가득_식량_부족이면_못_만든다()
+        {
+            using var field = Open();
+            field.StartEconomy(0, food: 1000);
+            var center = field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-40, 0));
+            var barracks = field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(0, 0));
+            var unfinished = field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(30, 0), complete: false);
+
+            Assert.That(field.Train(center, UnitCatalog.Spearman), Is.EqualTo(TrainResult.WrongBuilding));
+            Assert.That(field.Train(barracks, UnitCatalog.Worker), Is.EqualTo(TrainResult.WrongBuilding));
+            Assert.That(field.Train(center, UnitCatalog.Worker), Is.EqualTo(TrainResult.Ok));
+            Assert.That(field.Train(unfinished, UnitCatalog.Spearman), Is.EqualTo(TrainResult.NotComplete));
+            for (int i = 0; i < EconomyRules.MaxQueue; i++) Assert.That(field.Train(barracks, UnitCatalog.Spearman), Is.EqualTo(TrainResult.Ok));
+            Assert.That(field.Train(barracks, UnitCatalog.Spearman), Is.EqualTo(TrainResult.QueueFull));
+
+            field.StartEconomy(0, food: 10f);
+            Assert.That(field.Train(center, UnitCatalog.Worker), Is.EqualTo(TrainResult.NotEnoughFood));
+        }
+
+        // ── 보급 ─────────────────────────────────────────────
+
+        [Test]
+        public void 보급_범위_안은_식량을_쓰지_않고_밖은_쓴다()
+        {
+            using var field = Open();
+            var economy = field.StartEconomy(0, food: 100);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(0, 0));
+            var inside = field.Spawn(UnitCatalog.Swordsman, 0, new float2(10, 0));
+            var outside = Enumerable.Range(0, 10).Select(i => field.Spawn(UnitCatalog.Swordsman, 0, new float2(80, -10 + i * 2))).ToList();
+
+            Run(field, 3f);   // 보급 판정 0.5초마다 6번
+
+            Assert.That(field.StrategyOf(inside).OutOfSupply, Is.False);
+            Assert.That(field.StrategyOf(outside[0]).OutOfSupply, Is.True);
+            Assert.That(economy.OutOfSupplyUnits, Is.EqualTo(10));
+            Assert.That(economy.Consumed, Is.EqualTo(10 * EconomyRules.SupplyFoodPerSecond * 3f).Within(1e-3f));
+            Assert.That(field.StrategyOf(outside[0]).Starving, Is.False);
+        }
+
+        [Test]
+        public void 저장소를_앞에_짓거나_요충지에_주둔하면_보급된다()
+        {
+            using var field = Open();
+            field.StartEconomy(0);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-80, 0));
+            var front = field.Spawn(UnitCatalog.Swordsman, 0, new float2(60, 0));
+            var held = Enumerable.Range(0, StrategicPoints.HoldMinUnits)
+                .Select(i => field.Spawn(UnitCatalog.Swordsman, 0, new float2(0, 60 + i * 1.5f))).ToList();
+            field.Strategic = new StrategicPoints(new[] { new StrategicPoint(0, StrategicKind.HighGround, new float2(0, 62), 2) });
+            Run(field, 1f);
+            Assert.That(field.StrategyOf(front).OutOfSupply, Is.True);
+            Assert.That(field.StrategyOf(held[0]).OutOfSupply, Is.False);   // 주둔한 요충지
+
+            field.SpawnBuilding(BuildingKind.Storehouse, 0, new float2(70, 10));
+            Run(field, 1f);
+            Assert.That(field.StrategyOf(front).OutOfSupply, Is.False);
+        }
+
+        [Test]
+        public void 식량이_떨어지면_보급_범위_밖_유닛은_굶주려_느려진다()
+        {
+            using var field = Open();
+            field.StartEconomy(0, food: 0f);
+            var hungry = field.Spawn(UnitCatalog.Swordsman, 0, new float2(-50, -20));
+            var fed = field.Spawn(UnitCatalog.Swordsman, 1, new float2(-50, 20));   // 팀 1 은 경제 없음 → 보급 영향 없음
+            Run(field, 1f);
+            Assert.That(field.StrategyOf(hungry).Starving, Is.True);
+            Assert.That(field.StrategyOf(fed).OutOfSupply, Is.False);
+            Assert.That(field.EconomyOf(0).StarvingUnits, Is.EqualTo(1));
+
+            float h0 = field.MotionOf(hungry).DistanceTravelled, f0 = field.MotionOf(fed).DistanceTravelled;
+            field.IssueMove(new[] { hungry }, new float2(50, -20));
+            field.IssueMove(new[] { fed }, new float2(50, 20));
+            Run(field, 3f);
+            float hungryDist = field.MotionOf(hungry).DistanceTravelled - h0, fedDist = field.MotionOf(fed).DistanceTravelled - f0;
+            Assert.That(hungryDist / fedDist, Is.EqualTo(EconomyRules.StarvingEfficiency).Within(0.03f));
+        }
+
+        [Test]
+        public void 굶주린_유닛은_피해가_줄어든다()
+        {
+            float FirstHit(bool starving)
+            {
+                using var field = Open();
+                field.StartEconomy(0, food: starving ? 0f : 1000f);
+                var attacker = field.Spawn(UnitCatalog.Swordsman, 0, new float2(-1.2f, 0));
+                var victim = field.Spawn(UnitCatalog.Swordsman, 1, new float2(0.2f, 0));
+                field.Stop(new[] { attacker, victim });
+                Run(field, 0.6f);   // 보급 판정 한 번
+                Assert.That(field.StrategyOf(attacker).Starving, Is.EqualTo(starving));
+                field.IssueAttack(new[] { attacker }, victim);
+                float before = field.HealthOf(victim);
+                for (int i = 0; i < 120 && field.HealthOf(victim) == before; i++) field.Tick();
+                return before - field.HealthOf(victim);
+            }
+            float normal = FirstHit(false), weak = FirstHit(true);
+            Assert.That(normal, Is.GreaterThan(0f));
+            Assert.That(weak, Is.EqualTo(normal * EconomyRules.StarvingEfficiency).Within(0.01f));
+        }
+
+        // ── AI ───────────────────────────────────────────────
+
+        [Test]
+        public void AI_는_일꾼을_싸우러_보내지_않는다()
+        {
+            using var field = Open();
+            var workers = Enumerable.Range(0, 3).Select(i => field.Spawn(UnitCatalog.Worker, 0, new float2(-60 + i * 2, -60))).ToList();
+            ScoutHelpers.Army(field, 0, new float2(-60, -50));
+            field.Spawn(UnitCatalog.Swordsman, 1, new float2(60, 60));
+            var ai = new TeamAi(field, 0);
+
+            ai.Think();
+
+            Assert.That(ai.UnitsOrdered, Is.EqualTo(TeamAi.RecallArmySize));
+            foreach (var w in workers) Assert.That(field.OrderOf(w).Kind, Is.EqualTo(OrderKind.None));
+        }
+    }
+}

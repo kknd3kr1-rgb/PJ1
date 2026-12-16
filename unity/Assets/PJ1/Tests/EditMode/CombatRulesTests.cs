@@ -139,7 +139,7 @@ namespace PJ1.Tests
         [Test]
         public void 병종_번호는_목록_순서이고_키로_찾을_수_있다()
         {
-            Assert.That(UnitCatalog.All.Count, Is.EqualTo(13));
+            Assert.That(UnitCatalog.All.Count, Is.EqualTo(14));   // 전투 13종 + 일꾼
             for (int i = 0; i < UnitCatalog.All.Count; i++)
             {
                 Assert.That(UnitCatalog.All[i].Id, Is.EqualTo(i));
