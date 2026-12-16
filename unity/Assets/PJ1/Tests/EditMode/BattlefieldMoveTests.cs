@@ -101,6 +101,25 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 목표에서_8초_넘게_멀어지는_큰_우회도_멈추지_않고_목표에_닿는다()
+        {
+            // 가운데 절벽 벽은 맨 위쪽 10m 만 트여 있다: 목표 바로 옆에서 시작하지만 50m 넘게 멀어졌다가 돌아와야 한다
+            var map = new TerrainMap(60, 60, 2f);
+            map.Fill(30, 0, 30, 54, TerrainType.Cliff);
+            using var field = new Battlefield(map);
+            var start = map.CenterOf(26, 6);
+            var target = map.CenterOf(34, 6);
+            var unit = field.Spawn(UnitCatalog.Swordsman, 0, start);
+            field.IssueMove(new[] { unit }, target);
+
+            field.Run(15f);
+            Assert.That(field.OrderOf(unit).Kind, Is.Not.EqualTo(OrderKind.None), "우회하느라 멀어지는 중에도 명령이 이어진다");
+
+            field.Run(60f);
+            Assert.That(math.distance(field.PositionOf(unit), target), Is.LessThan(1f), "벽 위쪽 틈을 돌아 목표에 닿음");
+        }
+
+        [Test]
         public void 흐름장은_명령_후_정해진_틱이_지나야_붙는다()
         {
             using var field = OpenField();
@@ -156,6 +175,18 @@ namespace PJ1.Tests
         }
 
         // ── 밀어내기 ──
+
+        [Test]
+        public void 같은_자리_같은_방향으로_겹쳐_나온_같은_팀_유닛은_서로_떨어진다()
+        {
+            // 같은 건물에서 훈련돼 같은 자리·같은 방향으로 나온 경우: 예전에는 둘이 같은 쪽으로 같이 밀려 영영 겹쳐 있었다
+            using var field = OpenField();
+            var a = field.Spawn(UnitCatalog.Worker, 0, new float2(0, 0), new float2(0, -1));
+            var b = field.Spawn(UnitCatalog.Worker, 0, new float2(0, 0), new float2(0, -1));
+            field.Tick();
+            float r = UnitCatalog.Worker.Stats.Radius;
+            Assert.That(math.distance(field.PositionOf(a), field.PositionOf(b)), Is.EqualTo(r * 2f).Within(1e-3f), "한 틱 만에 딱 붙은 거리로 떨어짐");
+        }
 
         [Test]
         public void 겹친_정지_유닛은_반씩_밀려_딱_붙는다()

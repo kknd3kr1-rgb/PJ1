@@ -17,6 +17,9 @@ namespace PJ1.Simulation
     ///   성문이 열린(방어 병력이 없는) 적 산성을 보면 <see cref="CaptureSquad"/> 기를 안으로 보내 점령한다.
     /// · 나무·돌 (2026-12-16): 짓는 중인 건물이 있으면 일꾼 <see cref="BuildersKept"/> 기는 건설에 남기고, 나머지 놀고 있는 일꾼은
     ///   본진에서 <see cref="GatherSearchRadius"/> 안의 숲·산에서 나무 2 : 돌 1 로 캔다. 캐는 일꾼만 남았는데 지을 것이 생기면 한 기를 불러온다.
+    /// · 길 (2026-12-17): 병영이 있고 짓는 길이 없고 식량이 <see cref="RoadFoodReserve"/> 넘게 남으면, 사령부에서 산성(없으면 맵 가운데) 쪽으로
+    ///   탐색한 곳 끝까지 흙길을 하나 정한다 (최대 <see cref="MaxAiRoads"/> 개, 한 번에 <see cref="AiRoadCells"/> 칸까지, 막히면 굽은 길).
+    ///   짓는 건물이 있으면 일꾼 한 기, 없으면 <see cref="BuildersKept"/> 기가 가장 가까운 미완성 길 칸으로 간다.
     /// </summary>
     public sealed partial class TeamAi
     {
@@ -33,6 +36,14 @@ namespace PJ1.Simulation
         public const int CaptureSquad = 8;
 
         public const int BuildersKept = 2;
+
+        public const int MaxAiRoads = 2;
+        public const float RoadFoodReserve = 150f;
+        public const int AiRoadCells = 50;
+        public int RoadsPlaced { get; private set; }
+
+        /// <summary>길을 정한 목표 (같은 곳에 두 번 깔지 않는다).</summary>
+        readonly List<float2> _roadTargets = new List<float2>();
         public const float GatherSearchRadius = 70f;
         public int GatherersSent { get; private set; }
 
@@ -111,6 +122,13 @@ namespace PJ1.Simulation
                 BuildingsPlaced++;
             }
 
+            // ②-2 길: 짓는 길이 없고 병영이 있고 식량이 넉넉하면 하나
+            bool roadInProgress = _world.RoadSites.Any(r => r.Team == Team && !r.Complete);
+            if (!roadInProgress && workers.Count > 0 && RoadsPlaced < MaxAiRoads
+                && buildings.Any(b => b.Info.Kind == BuildingKind.Barracks && b.Info.Complete)
+                && economy.Food >= RoadFoodReserve + EconomyRules.RoadCellPrice(TerrainType.DirtRoad).Food * AiRoadCells)
+                roadInProgress = TryPlaceRoad(home, buildings);
+
             // ③ 짓는 중인 건물이 있으면 그 건물에 가까운 (캐지 않는) 일꾼 BuildersKept 기를 보낸다. 모두 캐는 중이면 한 기를 불러온다
             var nonGather = workers.Where(w => _world.GatheringOf(w) == null).ToList();
             var builders = new List<Entity>();
@@ -133,6 +151,35 @@ namespace PJ1.Simulation
                     if (math.distance(_world.PositionOf(target), pos) <= b.Radius + EconomyRules.BuildReach - 1f) continue;
                     var toward = math.normalizesafe(pos - _world.PositionOf(target), new float2(0f, -1f));
                     _world.IssueMove(new[] { w }, _world.PositionOf(target) + toward * (b.Radius + 1.5f));
+                }
+            }
+
+            // ③-1 짓는 길이 있으면 일꾼을 가장 가까운 미완성 길 칸으로 (짓는 건물이 있으면 건물 일꾼 말고 한 기, 없으면 BuildersKept 기)
+            if (roadInProgress)
+            {
+                var spare = nonGather.Where(w => !builders.Contains(w)).ToList();
+                var cells = _world.RoadSites.Where(r => r.Team == Team && !r.Complete)
+                    .SelectMany(r => r.Cells.Where((c, i) => r.Progress[i] < 1f)).Select(c => _world.Terrain.CenterOf(c.x, c.y)).ToList();
+                var gathering = workers.Where(w => _world.GatheringOf(w) != null).ToList();
+                if (cells.Count > 0 && spare.Count == 0 && gathering.Count > 0)
+                {
+                    var pulled = gathering.OrderBy(w => cells.Min(c => math.distancesq(c, _world.PositionOf(w)))).First();
+                    _world.Stop(new[] { pulled });   // 캐기를 그만두고 길을 지으러 간다
+                    nonGather.Add(pulled);
+                    spare.Add(pulled);
+                }
+                if (cells.Count > 0)
+                {
+                    var roadBuilders = spare.OrderBy(w => cells.Min(c => math.distancesq(c, _world.PositionOf(w)))).Take(unfinished.Count > 0 ? 1 : BuildersKept).ToList();
+                    builders.AddRange(roadBuilders);
+                    foreach (var w in roadBuilders)
+                    {
+                        if (_world.OrderOf(w).Kind != OrderKind.None) continue;
+                        var pos = _world.PositionOf(w);
+                        var cell = cells.OrderBy(c => math.distancesq(c, pos)).ThenBy(c => c.x).ThenBy(c => c.y).First();
+                        if (math.distance(cell, pos) <= EconomyRules.BuildReach - 0.5f) continue;   // 이미 닿음 (UpdateRoads 가 짓는다)
+                        _world.IssueMove(new[] { w }, cell);
+                    }
                 }
             }
 
@@ -164,6 +211,40 @@ namespace PJ1.Simulation
                     UnitsTrained++;
                 }
             }
+        }
+
+        /// <summary>
+        /// 사령부에서 목표(완성된 우리 산성, 없으면 맵 가운데) 쪽으로 흙길을 정한다. 목표 쪽 직선에서 탐색한 곳 끝까지,
+        /// <see cref="AiRoadCells"/> 칸 길이까지만. 정했으면 true.
+        /// </summary>
+        bool TryPlaceRoad(float2 home, List<(Entity Entity, Building Info)> buildings)
+        {
+            var fort = buildings.Where(b => b.Info.Kind == BuildingKind.Fortress && b.Info.Complete).Select(b => (float2?)_world.PositionOf(b.Entity)).FirstOrDefault();
+            float2 target = fort ?? float2.zero;
+            if (_roadTargets.Any(t => math.distancesq(t, target) < 1f)) target = float2.zero;   // 산성 길은 이미 있으면 가운데로
+            if (_roadTargets.Any(t => math.distancesq(t, target) < 1f) || math.distance(home, target) < 20f) return false;
+
+            var map = _world.Terrain;
+            var vision = _world.VisionOf(Team);
+            var dir = math.normalize(target - home);
+            var start = home + dir * (BuildingCatalog.CommandCenter.Radius + 2f);
+            float maxLength = math.min(math.distance(start, target), AiRoadCells * map.CellSize * 0.9f);
+            // 직선을 따라 탐색한 곳 끝을 찾는다 (뒤에서부터 줄이며 정할 수 있는 끝을 고른다)
+            float end = 0f;
+            for (float d = 0f; d <= maxLength; d += map.CellSize)
+            {
+                var c = map.CellOf(start + dir * d);
+                if (!map.InBounds(c.x, c.y) || vision.At(c.x, c.y) == Visibility.Unexplored) break;
+                end = d;
+            }
+            for (float d = end; d >= 10f; d -= map.CellSize * 3f)
+                if (_world.PlaceRoad(Team, TerrainType.DirtRoad, start, start + dir * d, out _) == PlaceResult.Ok)
+                {
+                    _roadTargets.Add(target);
+                    RoadsPlaced++;
+                    return true;
+                }
+            return false;
         }
 
         /// <summary>다음에 지을 건물 (없으면 null).</summary>

@@ -19,6 +19,9 @@ namespace PJ1.Simulation
         /// <summary>슬롯까지 이보다 멀면 직선 확인 없이 흐름장을 따른다 (긴 직선 검사 비용 절약).</summary>
         public const float OrderDirectCheckRange = 40f;
 
+        /// <summary>슬롯에서 이보다 멀고 흐름장을 따라 돌아가는 중이면 진척을 흐름장 남은 비용으로 잰다 (큰 우회도 멈추지 않게).</summary>
+        public const float FlowProgressMinDistance = 12f;
+
         /// <summary>주기 작업 첫 시점을 팀 안 순번으로 흩는다 (수천 기가 한 틱에 몰리지 않게, 팀 간 대칭 유지).</summary>
         public static float SpreadDelay(int teamIndex) => (teamIndex % 30) / 60f;
 
@@ -84,9 +87,30 @@ namespace PJ1.Simulation
             float distance = math.distance(position, slot);
             if (distance < 1e-3f) return true;
 
-            if (distance < order.BestDistance - 0.1f)
+            // 흐름장을 따라 돌아가는 중이면 직선 거리 대신 흐름장의 남은 비용으로 진척을 본다
+            // (슬롯에서 멀어지는 큰 우회도 길을 따라 나아가는 중이면 멈춘 것으로 보지 않는다).
+            float progress = distance;
+            bool byFlow = false;
+            // 슬롯 가까이(무리가 서로 밀치는 곳)에서는 칸 단위 비용이 흔들려 멈춤 판정이 늦어지므로 직선 거리로 잰다.
+            if (hasFlow && !order.Direct && !math.all(waypoint == slot) && distance > FlowProgressMinDistance)
             {
-                order.BestDistance = distance;
+                float remaining = flows.CostAt(order.FlowSlot, terrain, position);
+                if (!float.IsPositiveInfinity(remaining))
+                {
+                    progress = remaining;
+                    byFlow = true;
+                }
+            }
+            // 잣대가 바뀌면 기준값만 다시 잡는다 (멈춘 시간은 이어서 센다)
+            if (byFlow != order.ProgressByFlow)
+            {
+                order.ProgressByFlow = byFlow;
+                order.BestDistance = progress;
+            }
+
+            if (progress < order.BestDistance - 0.1f)
+            {
+                order.BestDistance = progress;
                 order.StallTime = 0f;
             }
             else order.StallTime += dt;

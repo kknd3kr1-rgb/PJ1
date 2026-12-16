@@ -127,6 +127,9 @@ namespace PJ1.Simulation
         public float BestDistance;
         public float StallTime;
 
+        /// <summary>지난 틱에 흐름장 남은 비용으로 진척을 쟀는지 (잣대가 바뀌면 기준값만 다시 잡는다).</summary>
+        public bool ProgressByFlow;
+
         /// <summary>순찰 중이면 반대쪽 끝 (슬롯, 흐름장). 한쪽 끝에 도착하면 서로 바꿔 공격 이동을 이어 간다.</summary>
         public bool Patrolling;
         public float2 PatrolSlot;

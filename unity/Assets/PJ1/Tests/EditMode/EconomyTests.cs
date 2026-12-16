@@ -294,6 +294,62 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 직선이_산에_막히면_탐색한_들판으로_돌아가는_굽은_길을_정한다()
+        {
+            var map = new TerrainMap(100, 100, 2f);
+            map.Fill(50, 44, 51, 55, TerrainType.Mountain);   // x 0~4m, y -12~12m 산줄기
+            using var field = new Battlefield(map);
+            field.Spawn(UnitCatalog.Scout, 0, new float2(2, 0));   // 시야 28m: 둘레를 모두 탐색
+            field.StartEconomy(0, food: 1000);
+            Run(field, 0.5f);
+
+            var from = new float2(-11, 1);
+            var to = new float2(15, 1);
+            Assert.That(field.CanPlaceRoad(0, TerrainType.DirtRoad, from, to, out var cells), Is.EqualTo(PlaceResult.Ok), "산을 돌아가는 길");
+            foreach (var c in cells)
+                Assert.That(EconomyRules.RoadBuildable(field.Terrain[c.x, c.y], TerrainType.DirtRoad), Is.True, $"칸 {c} 은 길을 깔 수 있는 땅");
+            Assert.That(cells[0], Is.EqualTo(field.Terrain.CellOf(from)));
+            Assert.That(cells[cells.Count - 1], Is.EqualTo(field.Terrain.CellOf(to)));
+            for (int i = 1; i < cells.Count; i++)
+                Assert.That(math.abs(cells[i].x - cells[i - 1].x) <= 1 && math.abs(cells[i].y - cells[i - 1].y) <= 1, Is.True, "칸이 끊김 없이 이어짐");
+            Assert.That(cells.Any(c => math.abs(field.Terrain.CenterOf(c.x, c.y).y) > 12f), Is.True, "산줄기 끝(y ±12m) 너머로 돌아감");
+            Assert.That(cells.Count, Is.LessThan(40), "가까운 쪽 끝으로 돌아감");
+
+            // 건물 바닥도 피한다
+            field.Spawn(UnitCatalog.Scout, 0, new float2(-20, -30));
+            field.SpawnBuilding(BuildingKind.Storehouse, 0, new float2(-20, -30));
+            Run(field, 0.5f);
+            Assert.That(field.CanPlaceRoad(0, TerrainType.DirtRoad, new float2(-30, -30), new float2(-10, -30), out var around), Is.EqualTo(PlaceResult.Ok));
+            foreach (var c in around) Assert.That(field.Terrain.IsBlocked(c.x, c.y), Is.False, "건물 바닥에는 길을 깔지 않음");
+            int row = field.Terrain.CellOf(new float2(-30, -30)).y;
+            Assert.That(around.Any(c => c.y != row), Is.True, "저장소를 돌아감");
+        }
+
+        [Test]
+        public void 경제가_있는_AI_는_병영을_짓고_나면_흙길을_정해_일꾼이_짓는다()
+        {
+            using var field = Open();
+            field.StartEconomy(0, food: 3000, wood: 2000f, stone: 500f);
+            var center = field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-40, -40));
+            field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(-60, -40));
+            for (int i = 0; i < 4; i++) field.Spawn(UnitCatalog.Worker, 0, new float2(-44 + i * 2, -50));
+            field.Spawn(UnitCatalog.ScoutCavalry, 0, new float2(-20, -20));   // 맵 가운데 쪽을 탐색해 둔다
+            var ai = new TeamAi(field, 0);
+            int built = 0;
+            for (int s = 0; s < 240 && built == 0; s++)
+            {
+                Run(field, 1f);
+                ai.Think();
+                var cells = field.Terrain;
+                for (int y = 0; y < cells.Height; y++)
+                    for (int x = 0; x < cells.Width; x++)
+                        if (cells[x, y] == TerrainType.DirtRoad) built++;
+            }
+            Assert.That(ai.RoadsPlaced, Is.GreaterThanOrEqualTo(1), "AI 가 길을 정함");
+            Assert.That(built, Is.GreaterThan(0), "일꾼이 길 칸을 지음");
+        }
+
+        [Test]
         public void 다_지은_돌길_위에서는_빨리_움직인다()
         {
             using var field = Open();
@@ -684,6 +740,36 @@ namespace PJ1.Tests
             field.AddDamage(striker, fort, 1e6f);
             Run(field, 0.2f);
             Assert.That(field.Terrain.IsPassable(wallCell.x, wallCell.y), Is.True);
+        }
+
+        [Test]
+        public void 사령부_병영_저장소는_자리를_정하면_길을_막고_밭은_막지_않으며_부서지면_풀린다()
+        {
+            using var field = Open();
+            field.StartEconomy(0);
+            var standing = field.Spawn(UnitCatalog.Swordsman, 0, new float2(0, 0));   // 병영 자리 한가운데 서 있음
+            var barracks = field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(0, 0), complete: false);
+            var farm = field.SpawnBuilding(BuildingKind.Farm, 0, new float2(40, 0));
+            Assert.That(field.Terrain.IsPassable(new float2(0, 0)), Is.False, "짓는 중인 병영 바닥도 막힘");
+            Assert.That(field.Terrain.IsPassable(new float2(BuildingCatalog.Barracks.Radius + 1f, 0)), Is.True, "둘레(반경 + 1m)는 지나감 — 일꾼·공격 유닛이 다가선다");
+            Assert.That(field.Terrain.IsPassable(new float2(40, 0)), Is.True, "밭은 걸어 지나감");
+            Assert.That(field.Terrain.IsPassable(field.PositionOf(standing)), Is.True, "자리에 서 있던 유닛은 옆으로 밀려남");
+
+            // 서쪽에서 동쪽으로 병영을 가로지르는 이동: 바닥을 밟지 않고 돌아간다
+            var walker = field.Spawn(UnitCatalog.Swordsman, 0, new float2(-20, 0));
+            field.IssueMove(new[] { walker }, new float2(20, 0));
+            for (int i = 0; i < 60 * 20; i++)
+            {
+                field.Tick();
+                Assert.That(field.Terrain.IsPassable(field.PositionOf(walker)), Is.True, "병영 바닥을 지나가면 안 됨");
+            }
+            Assert.That(math.distance(field.PositionOf(walker), new float2(20, 0)), Is.LessThan(1f), "돌아서 목표에 닿음");
+
+            var striker = field.Spawn(UnitCatalog.Swordsman, 1, new float2(-60, -60));
+            field.Stop(new[] { striker });
+            field.AddDamage(striker, barracks, 1e6f);
+            Run(field, 0.2f);
+            Assert.That(field.Terrain.IsPassable(new float2(0, 0)), Is.True, "부서지면 바닥이 풀림");
         }
 
         [Test]

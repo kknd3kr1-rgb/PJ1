@@ -164,6 +164,14 @@ namespace PJ1.EditorTools
             groups.Recall(1, additive: true, now: 101f);
             Check(selection.Selected.Count == all, "Shift+2 로 더하기 (겹치는 유닛은 한 번만)");
 
+            // 전군 선택 (Ctrl+A): 일꾼을 뺀 내 병력 전부
+            selection.ClearSelection();
+            var myUnits = field.Units().Where(u => u.Team == game.PlayerTeam).ToList();
+            var workerSet = new HashSet<Entity>(myUnits.Where(u => u.Core.TypeId == UnitCatalog.Worker.Id).Select(u => u.Entity));
+            int army = myUnits.Count - workerSet.Count;
+            Check(selection.SelectArmy() == army && army > 0 && workerSet.Count > 0 && !selection.Selected.Any(workerSet.Contains),
+                $"Ctrl+A 전군 선택 {selection.Selected.Count}/{army}기 (일꾼 {workerSet.Count}기 뺌)");
+
             // 스킬 키: 정찰병이 섞인 선택의 Q 칸은 순찰 → 자리 찍기 → 정찰병만 순찰
             var slots = hud.SkillSlots;
             Check(slots.Length == UnitSkills.SlotCount && slots[0].Kind == SkillKind.Patrol && slots.Skip(1).All(s => s.Kind == SkillKind.None),

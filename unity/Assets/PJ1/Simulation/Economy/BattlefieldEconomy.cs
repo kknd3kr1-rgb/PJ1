@@ -29,6 +29,9 @@ namespace PJ1.Simulation
         /// <summary>완성된 산성마다 목책으로 막은 칸 (증설·파괴 때 푼다).</summary>
         readonly Dictionary<Entity, List<int2>> _walls = new Dictionary<Entity, List<int2>>();
 
+        /// <summary>사령부·병영·저장소마다 바닥으로 막은 칸 (부서지면 푼다).</summary>
+        readonly Dictionary<Entity, List<int2>> _footprints = new Dictionary<Entity, List<int2>>();
+
         /// <summary>산성마다 성문 칸과 지금 성문 상태 (0 = 열림, 주인 팀 + 1 = 닫힘), 점령에 걸린 시간 (초).</summary>
         readonly Dictionary<Entity, List<int2>> _gateCells = new Dictionary<Entity, List<int2>>();
         readonly Dictionary<Entity, byte> _gateState = new Dictionary<Entity, byte>();
@@ -85,6 +88,13 @@ namespace PJ1.Simulation
             if (complete && type.Palisade)
             {
                 SetWall(entity, position, type.Radius);
+                RefreshTerrain();
+            }
+            if (type.Solid)   // 자리를 정한 때부터 바닥이 길을 막는다
+            {
+                var cells = EconomyRules.FootprintCells(Terrain, position, type.Radius);
+                BlockCells(cells);
+                _footprints[entity] = cells;
                 RefreshTerrain();
             }
             return entity;
@@ -191,12 +201,17 @@ namespace PJ1.Simulation
         {
             ClearWall(building);
             var cells = EconomyRules.PalisadeCells(Terrain, position, radius);
-            foreach (var c in cells) Terrain.Block(c.x, c.y, true);
             _walls[building] = cells;
             _gateCells[building] = EconomyRules.GateCells(Terrain, position, radius);
             _gateState.Remove(building);
             SetGate(building, (byte)(TeamOf(building) + 1));   // 처음엔 닫고, 주둔 갱신에서 방어 병력이 없으면 연다
+            BlockCells(cells);
+        }
 
+        /// <summary>칸을 막는다. 막힌 칸에 서 있던 유닛은 가장 가까운 지나갈 수 있는 칸으로 옮긴다 (지형 사본은 부른 쪽이 다시 만든다).</summary>
+        void BlockCells(List<int2> cells)
+        {
+            foreach (var c in cells) Terrain.Block(c.x, c.y, true);
             var blocked = new HashSet<int2>(cells);
             var em = EntityManager;
             using var units = _workerQuery.ToEntityArray(Allocator.Temp);
@@ -208,6 +223,14 @@ namespace PJ1.Simulation
                 em.SetComponentData(units[i], new Position { Value = p });
                 if (em.HasComponent<TickStart>(units[i])) em.SetComponentData(units[i], new TickStart { Value = p });
             }
+        }
+
+        /// <summary>건물 바닥이 막은 칸을 푼다. 푼 것이 있으면 true (지형을 다시 읽어야 함).</summary>
+        bool ClearFootprint(Entity building)
+        {
+            if (!_footprints.Remove(building, out var cells)) return false;
+            foreach (var c in cells) Terrain.Block(c.x, c.y, false);
+            return true;
         }
 
         /// <summary>목책 칸을 푼다. 푼 것이 있으면 true (지형을 다시 읽어야 함).</summary>
@@ -316,6 +339,7 @@ namespace PJ1.Simulation
                 if (healths[i].Value > 0f) continue;
                 if (buildings[i].Complete && EconomyRules.CapacityOf(buildings[i]) > 0f) lostCapacity.Add(teams[i].Value);
                 wallsRemoved |= ClearWall(entities[i]);
+                wallsRemoved |= ClearFootprint(entities[i]);
                 _garrisonCounts.Remove(entities[i]);
                 _trainQueues.Remove(entities[i]);   // 대기열 비용은 돌려주지 않는다
                 EntityManager.DestroyEntity(entities[i]);

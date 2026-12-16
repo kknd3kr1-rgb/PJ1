@@ -504,8 +504,13 @@ namespace PJ1.Simulation
                             if (distSq >= minDistance * minDistance) continue;
 
                             float distance = math.sqrt(distSq);
-                            // 완전히 겹치면 자기 진행 방향의 반대로 물러난다 (팀 간 대칭)
-                            var normal = distance > 1e-4f ? away / distance : -facing.Value;
+                            // 완전히 겹치면 자기 진행 방향의 반대로 물러난다 (팀 간 대칭).
+                            // 같은 팀끼리는 같은 방향을 보고 겹쳐 나오는 일이 많아(같은 자리에서 훈련) 둘이 같이 밀려 영영 안 떨어지므로,
+                            // 팀 안 순번으로 한쪽은 왼쪽, 다른 쪽은 오른쪽으로 비켜선다.
+                            var normal = -facing.Value;
+                            if (distance > 1e-4f) normal = away / distance;
+                            else if (other.Team == team.Value)
+                                normal = new float2(-facing.Value.y, facing.Value.x) * (core.TeamIndex < other.TeamIndex ? 1f : -1f);
                             float overlap = minDistance - distance;
                             if (contributions.Length < contributions.Capacity)
                                 contributions.Add(new Contribution

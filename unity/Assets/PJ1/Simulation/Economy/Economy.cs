@@ -69,6 +69,12 @@ namespace PJ1.Simulation
         /// <summary>완성 뒤 반경 둘레 칸을 목책으로 막고 앞쪽(-y) 성문만 연다 (<see cref="EconomyRules.PalisadeCells"/>).</summary>
         public bool Palisade;
 
+        /// <summary>
+        /// 자리를 정한 때부터 건물 바닥(<see cref="EconomyRules.FootprintCells"/>)이 길을 막는다. 사령부·병영·저장소.
+        /// 밭은 걸어 지나갈 수 있는 땅, 산성은 목책만 막는다.
+        /// </summary>
+        public bool Solid;
+
         /// <summary>이 건물에서 만들 수 있는 병종인지.</summary>
         public bool CanTrain(UnitType type)
             => Kind == BuildingKind.CommandCenter ? type.Id == UnitCatalog.Worker.Id
@@ -81,12 +87,12 @@ namespace PJ1.Simulation
         public static readonly BuildingType CommandCenter = new BuildingType
         {
             Kind = BuildingKind.CommandCenter, Name = "사령부", FoodCost = 400, WoodCost = 150, StoneCost = 100, BuildSeconds = 90, MaxHp = 2000, Radius = 6,
-            Capacity = 500, SupplyRadius = 40, Sight = 20,
+            Capacity = 500, SupplyRadius = 40, Sight = 20, Solid = true,
         };
 
         public static readonly BuildingType Barracks = new BuildingType
         {
-            Kind = BuildingKind.Barracks, Name = "병영", FoodCost = 150, WoodCost = 80, BuildSeconds = 40, MaxHp = 1000, Radius = 5, Sight = 14,
+            Kind = BuildingKind.Barracks, Name = "병영", FoodCost = 150, WoodCost = 80, BuildSeconds = 40, MaxHp = 1000, Radius = 5, Sight = 14, Solid = true,
         };
 
         public static readonly BuildingType Farm = new BuildingType
@@ -97,7 +103,7 @@ namespace PJ1.Simulation
         public static readonly BuildingType Storehouse = new BuildingType
         {
             Kind = BuildingKind.Storehouse, Name = "저장소", FoodCost = 100, WoodCost = 60, BuildSeconds = 30, MaxHp = 600, Radius = 4,
-            Capacity = 500, SupplyRadius = 30, Sight = 12,
+            Capacity = 500, SupplyRadius = 30, Sight = 12, Solid = true,
         };
 
         /// <summary>
@@ -283,6 +289,22 @@ namespace PJ1.Simulation
         /// 성문은 방어 병력이 있으면 주인 팀만, 없으면 누구나 지나간다.
         /// </summary>
         public static List<int2> PalisadeCells(TerrainMap map, float2 center, float radius) => RingCells(map, center, radius, gate: false);
+
+        /// <summary>건물 바닥 가장자리에서 이만큼(m) 안쪽까지만 막는다: 일꾼·공격하는 유닛이 둘레(반경 + 1m)까지 다가설 수 있게.</summary>
+        public const float FootprintInset = 1f;
+
+        /// <summary>건물 바닥이 막는 칸: 칸 중심이 건물 중심에서 (반경 − <see cref="FootprintInset"/>) 안인 칸.</summary>
+        public static List<int2> FootprintCells(TerrainMap map, float2 center, float radius)
+        {
+            var cells = new List<int2>();
+            float r = math.max(radius - FootprintInset, map.CellSize * 0.5f);
+            var c0 = map.CellOf(center - r);
+            var c1 = map.CellOf(center + r);
+            for (int y = c0.y; y <= c1.y; y++)
+                for (int x = c0.x; x <= c1.x; x++)
+                    if (map.InBounds(x, y) && math.distance(map.CenterOf(x, y), center) <= r) cells.Add(new int2(x, y));
+            return cells;
+        }
 
         /// <summary>성문 칸: 목책 고리 가운데 동서남북 네 성문 자리.</summary>
         public static List<int2> GateCells(TerrainMap map, float2 center, float radius) => RingCells(map, center, radius, gate: true);
