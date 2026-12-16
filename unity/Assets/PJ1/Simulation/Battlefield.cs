@@ -384,10 +384,13 @@ namespace PJ1.Simulation
             return oldCount;
         }
 
-        /// <summary>정해진 틱이 된 흐름장을 붙이고, 그 흐름장을 기다리던 유닛의 직선 확인을 팀 안 순번으로 흩어 다시 하게 한다.</summary>
         /// <summary>흐름장을 붙일 때 아직 안 끝난 흐름장 잡을 기다린 시간 누적 (ms, 성능 확인용).</summary>
         public double FlowWaitMs { get; private set; }
 
+        /// <summary>끝난 흐름장 비용을 흐름장 모음으로 옮겨 담은 시간 누적 (ms, 성능 확인용).</summary>
+        public double FlowCopyMs { get; private set; }
+
+        /// <summary>정해진 틱이 된 흐름장을 붙이고, 그 흐름장을 기다리던 유닛의 직선 확인을 팀 안 순번으로 흩어 다시 하게 한다.</summary>
         void ApplyFlowRequests()
         {
             List<int> applied = null;
@@ -399,7 +402,9 @@ namespace PJ1.Simulation
                 long waitStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 p.Handle.Complete();
                 FlowWaitMs += (System.Diagnostics.Stopwatch.GetTimestamp() - waitStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                long copyStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 NativeArray<float>.Copy(p.Cost, 0, _flowCosts, p.Slot * _cells, _cells);
+                FlowCopyMs += (System.Diagnostics.Stopwatch.GetTimestamp() - copyStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 _flowHeaders[p.Slot] = p.Header[0];
                 p.Cost.Dispose();
                 p.Header.Dispose();
@@ -407,14 +412,28 @@ namespace PJ1.Simulation
             }
             if (applied == null) return;
 
-            var em = EntityManager;
-            using var entities = _orders.ToEntityArray(Allocator.Temp);
-            foreach (var e in entities)
+            // 유닛마다 EntityManager 를 부르면 수천 기에서 수 ms 가 걸리므로, 배열로 한 번에 꺼내 Burst 잡으로 고치고 되돌려 쓴다
+            using var orders = _orders.ToComponentDataArray<UnitOrder>(Allocator.TempJob);
+            using var cores = _orders.ToComponentDataArray<UnitCore>(Allocator.TempJob);
+            using var slots = new NativeArray<int>(applied.ToArray(), Allocator.TempJob);
+            new RestaggerJob { Orders = orders, Cores = cores, Applied = slots }.Schedule(orders.Length, 256).Complete();
+            _orders.CopyFromComponentDataArray(orders);
+        }
+
+        /// <summary>방금 붙인 흐름장을 따르는 유닛의 직선 확인을 팀 안 순번으로 흩는다 (유닛마다 자기 값만 바꾸므로 결과는 순서와 무관).</summary>
+        [Unity.Burst.BurstCompile]
+        struct RestaggerJob : IJobParallelFor
+        {
+            public NativeArray<UnitOrder> Orders;
+            [ReadOnly] public NativeArray<UnitCore> Cores;
+            [ReadOnly] public NativeArray<int> Applied;
+
+            public void Execute(int i)
             {
-                var order = em.GetComponentData<UnitOrder>(e);
-                if (order.Kind == OrderKind.None || !applied.Contains(order.FlowSlot)) continue;
-                order.CheckTimer = UnitMovement.SpreadDelay(em.GetComponentData<UnitCore>(e).TeamIndex);
-                em.SetComponentData(e, order);
+                var order = Orders[i];
+                if (order.Kind == OrderKind.None || !Applied.Contains(order.FlowSlot)) return;
+                order.CheckTimer = UnitMovement.SpreadDelay(Cores[i].TeamIndex);
+                Orders[i] = order;
             }
         }
 
@@ -563,6 +582,7 @@ namespace PJ1.Simulation
                 UpdateConcealment(SimTime.TickSeconds * VisionIntervalTicks);
                 UpdateVisions();
             }
+            UpdateEconomy();   // 건설·식량 생산·훈련·보급 (자원·건물 1차)
             Profile?.Add(Profile.Length - 1, ref t0);
         }
 

@@ -165,13 +165,13 @@ namespace PJ1.EditorTools
                 if (paced) while (pace.Elapsed.TotalMilliseconds < k * 1000.0 / 60) { }
                 bool applyTick = k == Battlefield.FlowApplyDelayTicks;
                 if (applyTick) field.Profile = new TickPhaseProfile(Battlefield.ProfileNames.Length);
-                double waitBefore = field.FlowWaitMs;
+                double waitBefore = field.FlowWaitMs, copyBefore = field.FlowCopyMs;
                 watch.Restart();
                 field.Tick();
                 if (!applyTick) continue;
-                double wait = field.FlowWaitMs - waitBefore;
+                double wait = field.FlowWaitMs - waitBefore, copy = field.FlowCopyMs - copyBefore;
                 var parts = Battlefield.ProfileNames.Select((name, i) => $"{name} {field.Profile.Ms[i]:F2}");
-                Debug.Log($"[Benchmark] 흐름장 붙이는 틱 {total}기 ({(paced ? "틱 사이 16.7ms, 실제 게임처럼" : "쉬지 않고")}): {watch.Elapsed.TotalMilliseconds:F2}ms (그중 흐름장 잡 기다림 {wait:F2}ms) — {string.Join(", ", parts)}");
+                Debug.Log($"[Benchmark] 흐름장 붙이는 틱 {total}기 ({(paced ? "틱 사이 16.7ms, 실제 게임처럼" : "쉬지 않고")}): {watch.Elapsed.TotalMilliseconds:F2}ms (그중 흐름장 잡 기다림 {wait:F2}ms, 비용 옮겨 담기 {copy:F2}ms) — {string.Join(", ", parts)}");
             }
         }
 
