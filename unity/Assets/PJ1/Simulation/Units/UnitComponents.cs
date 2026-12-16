@@ -204,6 +204,9 @@ namespace PJ1.Simulation
 
         /// <summary>숲 은신으로 이 유닛을 못 보는 팀 (비트).</summary>
         public int HiddenFrom;
+
+        /// <summary>건물 (유닛이 없을 때만 노린다, <see cref="TargetFilter.EnemyBuilding"/>).</summary>
+        public bool IsBuilding;
     }
 
     /// <summary>대상 찾기 격자의 칸 규칙 (맵 원점 중심, 맵 밖은 가장자리 칸으로).</summary>

@@ -311,6 +311,87 @@ namespace PJ1.Tests
             Assert.That(ratio, Is.EqualTo(TerrainTable.Of(TerrainType.PavedRoad).InfantrySpeed).Within(0.05f));
         }
 
+        // ── 건물 공격·파괴 ───────────────────────────────────
+
+        [Test]
+        public void 적_유닛이_없으면_근처_적_건물을_부순다()
+        {
+            using var field = Open();
+            var farm = field.SpawnBuilding(BuildingKind.Farm, 1, new float2(0, 0));
+            var hammer = field.Spawn(UnitCatalog.Hammerman, 0, new float2(-12, 0));
+            field.Stop(new[] { hammer });
+
+            Run(field, 2f);
+            Assert.That(field.TargetOf(hammer), Is.EqualTo(farm));
+            Run(field, 40f);
+            Assert.That(field.IsBuilding(farm), Is.False);
+            Assert.That(field.BuildingsOf(1), Is.Empty);
+            Assert.That(field.BuildingsDestroyed, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void 적_유닛이_있으면_건물보다_유닛을_먼저_노린다()
+        {
+            using var field = Open();
+            field.SpawnBuilding(BuildingKind.Farm, 1, new float2(0, 0));
+            var enemy = field.Spawn(UnitCatalog.Swordsman, 1, new float2(5, 0));
+            var attacker = field.Spawn(UnitCatalog.Swordsman, 0, new float2(-7, 0));   // 건물(가장자리 3m)이 시야 안 적 유닛(12m)보다 가깝다
+            field.Stop(new[] { attacker, enemy });
+
+            Run(field, 0.5f);
+            Assert.That(field.TargetOf(attacker), Is.EqualTo(enemy));
+        }
+
+        [Test]
+        public void 건물은_둔기에_약하고_화살에_강하다()
+        {
+            var building = EconomyRules.BuildingTargetStats(5f);
+            var field = TerrainTable.Of(TerrainType.Field);
+            float PerSecond(UnitType t)
+                => CombatRules.ComputeDamage(t.Stats, building, field, field, false) / t.Stats.AttackCooldown;
+            Assert.That(PerSecond(UnitCatalog.Hammerman), Is.GreaterThan(PerSecond(UnitCatalog.Swordsman)));
+            Assert.That(PerSecond(UnitCatalog.Swordsman), Is.GreaterThan(PerSecond(UnitCatalog.Archer)));
+        }
+
+        [Test]
+        public void 저장소가_부서지면_보유량이_줄어_넘치는_식량을_잃고_병영_대기열도_사라진다()
+        {
+            using var field = Open();
+            var economy = field.StartEconomy(1, food: 0f);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 1, new float2(40, 40));
+            var store = field.SpawnBuilding(BuildingKind.Storehouse, 1, new float2(40, 20));
+            var barracks = field.SpawnBuilding(BuildingKind.Barracks, 1, new float2(20, 40));
+            field.StartEconomy(1, food: 900f);
+            economy = field.EconomyOf(1);
+            Assert.That(economy.Capacity, Is.EqualTo(1000f));
+            Assert.That(field.Train(barracks, UnitCatalog.Spearman), Is.EqualTo(TrainResult.Ok));
+            var striker = field.Spawn(UnitCatalog.Swordsman, 0, new float2(-80, -80));   // 피해를 준 쪽 (멀리)
+            field.Stop(new[] { striker });
+
+            field.AddDamage(striker, store, 10000f);
+            field.AddDamage(striker, barracks, 10000f);
+            field.Tick();
+
+            Assert.That(field.IsBuilding(store), Is.False);
+            Assert.That(field.IsBuilding(barracks), Is.False);
+            Assert.That(economy.Capacity, Is.EqualTo(500f));
+            Assert.That(economy.Food, Is.EqualTo(500f));
+            Run(field, 20f);
+            Assert.That(field.CountAlive(1), Is.EqualTo(0));   // 훈련 중이던 창병은 나오지 않는다
+        }
+
+        [Test]
+        public void 공격_명령으로_건물을_칠_수_있다()
+        {
+            using var field = Open();
+            var barracks = field.SpawnBuilding(BuildingKind.Barracks, 1, new float2(40, 0));
+            var archers = Enumerable.Range(0, 4).Select(i => field.Spawn(UnitCatalog.Archer, 0, new float2(-20, -3 + i * 2))).ToList();
+            field.IssueAttack(archers, barracks);
+            Run(field, 15f);
+            Assert.That(field.HealthOf(barracks), Is.LessThan(BuildingCatalog.Barracks.MaxHp));
+            Assert.That(field.TargetOf(archers[0]), Is.EqualTo(barracks));
+        }
+
         // ── AI ───────────────────────────────────────────────
 
         [Test]

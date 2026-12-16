@@ -14,7 +14,9 @@ namespace PJ1.Simulation
     /// · 사령부는 일꾼, 병영은 전투 병종을 식량을 내고 만든다.
     /// · 보급: 사령부·저장소 반경 밖이고 주둔한 요충지도 아닌 유닛은 식량을 쓴다. 팀 식량이 모자라면 그 유닛들은 굶주려
     ///   이동 속도·공격력이 줄어든다.
-    /// 아직 없는 것: 건물 공격·파괴, 건물이 길을 막기, 건물 시야, AI 의 건설.
+    /// · 건물은 공격받는다: 근처에 적 유닛이 없으면 유닛이 적 건물을 노린다 (중장갑, 둔기에 약함). 체력이 0 이 되면 부서진다
+    ///   — 대기열은 돌려받지 못하고, 최대 보유량이 줄어 넘치는 식량은 잃는다.
+    /// 아직 없는 것: 건물이 길을 막기, 건물 시야, AI 의 건설.
     /// </summary>
     public sealed partial class Battlefield
     {
@@ -55,12 +57,13 @@ namespace PJ1.Simulation
             EnsureEconomyQueries();
             var type = BuildingCatalog.Of(kind);
             var em = EntityManager;
-            var entity = em.CreateEntity(typeof(Building), typeof(Position), typeof(Team), typeof(Health));
+            var entity = em.CreateEntity(typeof(Building), typeof(Position), typeof(TickStart), typeof(Team), typeof(Health), typeof(IncomingDamage));
             em.SetComponentData(entity, new Building
             {
                 Kind = kind, Progress = complete ? 1f : 0f, Complete = complete, Radius = type.Radius, Training = -1, Id = _nextBuildingId++,
             });
             em.SetComponentData(entity, new Position { Value = position });
+            em.SetComponentData(entity, new TickStart { Value = position });   // 건물은 움직이지 않으니 한 번만
             em.SetComponentData(entity, new Team { Value = team });
             em.SetComponentData(entity, new Health { Value = type.MaxHp });
             RecomputeCapacity();
@@ -109,6 +112,35 @@ namespace PJ1.Simulation
         }
 
         public bool IsBuilding(Entity entity) => EntityManager.Exists(entity) && EntityManager.HasComponent<Building>(entity);
+
+        /// <summary>지금까지 부서진 건물 수 (확인용).</summary>
+        public int BuildingsDestroyed { get; private set; }
+
+        /// <summary>체력이 0 이하인 건물을 없앤다 (틱마다, 건물이 있을 때만).</summary>
+        void RemoveDestroyedBuildings()
+        {
+            if (_buildingQuery.IsEmpty) return;
+            using var entities = _buildingQuery.ToEntityArray(Allocator.Temp);
+            using var healths = _buildingQuery.ToComponentDataArray<Health>(Allocator.Temp);
+            using var buildings = _buildingQuery.ToComponentDataArray<Building>(Allocator.Temp);
+            using var teams = _buildingQuery.ToComponentDataArray<Team>(Allocator.Temp);
+            bool removed = false;
+            var lostCapacity = new HashSet<byte>();
+            for (int i = 0; i < entities.Length; i++)
+            {
+                if (healths[i].Value > 0f) continue;
+                if (buildings[i].Complete && BuildingCatalog.Of(buildings[i].Kind).Capacity > 0f) lostCapacity.Add(teams[i].Value);
+                _trainQueues.Remove(entities[i]);   // 대기열 비용은 돌려주지 않는다
+                EntityManager.DestroyEntity(entities[i]);
+                BuildingsDestroyed++;
+                removed = true;
+            }
+            if (!removed) return;
+            RecomputeCapacity();
+            foreach (var e in _economies.Values)
+                if (lostCapacity.Contains(e.Team) && e.Food > e.Capacity) e.Food = e.Capacity;   // 사령부·저장소가 부서지면 넘치는 식량을 잃는다
+            Changed();
+        }
 
         public Building BuildingOf(Entity building) => EntityManager.GetComponentData<Building>(building);
 
@@ -176,6 +208,7 @@ namespace PJ1.Simulation
         void UpdateEconomy()
         {
             if (!_economyQueries) return;   // 경제도 건물도 없는 판
+            RemoveDestroyedBuildings();
             if (TickNumber % EconomyRules.UpdateIntervalTicks == 0)
             {
                 UpdateBuildings(SimTime.TickSeconds * EconomyRules.UpdateIntervalTicks);

@@ -43,6 +43,7 @@ namespace PJ1.Simulation
                 Incoming = SystemAPI.GetComponentLookup<IncomingDamage>(true),
                 Stealths = SystemAPI.GetComponentLookup<UnitStealth>(true),
                 Strategies = SystemAPI.GetComponentLookup<UnitStrategy>(true),
+                Buildings = SystemAPI.GetComponentLookup<Building>(true),
                 Damage = damage.AsParallelWriter(),
                 Shots = shots.AsParallelWriter(),
                 ChaseRequests = chase.AsParallelWriter(),
@@ -124,6 +125,7 @@ namespace PJ1.Simulation
             [ReadOnly] public ComponentLookup<IncomingDamage> Incoming;
             [ReadOnly] public ComponentLookup<UnitStealth> Stealths;
             [ReadOnly] public ComponentLookup<UnitStrategy> Strategies;
+            [ReadOnly] public ComponentLookup<Building> Buildings;
             public NativeQueue<DamageEvent>.ParallelWriter Damage;
             public NativeQueue<ShotRequest>.ParallelWriter Shots;
             public NativeQueue<ChaseRequest>.ParallelWriter ChaseRequests;
@@ -185,8 +187,17 @@ namespace PJ1.Simulation
             }
 
             bool IsValidTarget(Entity target, byte myTeam)
-                => target != Entity.Null && Cores.HasComponent(target) && Healths[target].Value > 0f && Teams[target].Value != myTeam
-                   && !Stealths[target].IsHiddenFrom(Teams[target].Value, myTeam);   // 숲에 숨으면 놓친다
+                => target != Entity.Null && (Cores.HasComponent(target) || Buildings.HasComponent(target))
+                   && Healths[target].Value > 0f && Teams[target].Value != myTeam
+                   && !(Stealths.HasComponent(target) && Stealths[target].IsHiddenFrom(Teams[target].Value, myTeam));   // 숲에 숨으면 놓친다
+
+            /// <summary>대상의 능력치 (건물이면 반경·중장갑만 있는 능력치).</summary>
+            UnitStats TargetStats(Entity target)
+                => Cores.TryGetComponent(target, out var c) ? c.Stats : EconomyRules.BuildingTargetStats(Buildings[target].Radius);
+
+            /// <summary>대상이 받는 피해 배율 (협로·협곡 주둔 보너스, 건물은 1).</summary>
+            float TakenMultiplier(Entity target)
+                => Strategies.TryGetComponent(target, out var s) ? s.DamageTakenMultiplier : 1f;
 
             /// <summary>지형 높이와 요충지(고지) 주둔 보너스를 반영한 시야.</summary>
             float Sight(Entity self, in UnitStats stats, float2 start)
@@ -224,8 +235,10 @@ namespace PJ1.Simulation
                     {
                         combat.RetargetTimer = UnitCombatRules.RetargetInterval;
                         var nearest = FindNearestEnemy(combat, core.Stats, myTeam, start, Sight(self, core.Stats, start));
+                        // 더 가까운 적으로 바꾼다. 건물을 치던 중이면 적 유닛이 보이는 대로 그쪽으로
+                        bool unitOverBuilding = Buildings.HasComponent(target) && !Buildings.HasComponent(nearest);
                         if (nearest != Entity.Null && nearest != target
-                            && math.distance(start, Starts[nearest].Value) < math.distance(start, Starts[target].Value) - 1f)
+                            && (unitOverBuilding || math.distance(start, Starts[nearest].Value) < math.distance(start, Starts[target].Value) - 1f))
                         {
                             UnitCombatRules.SetAutoTarget(ref combat, nearest);
                             target = nearest;
@@ -243,7 +256,10 @@ namespace PJ1.Simulation
                     var scout = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, range, TargetFilter.EnemyScout, myTeam, combat.IgnoredTarget, stats);
                     if (scout != Entity.Null) return scout;
                 }
-                return UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, range, TargetFilter.Enemy, myTeam, combat.IgnoredTarget, stats);
+                var unit = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, range, TargetFilter.Enemy, myTeam, combat.IgnoredTarget, stats);
+                if (unit != Entity.Null) return unit;
+                // 적 유닛이 없으면 적 건물
+                return UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, range, TargetFilter.EnemyBuilding, myTeam, combat.IgnoredTarget, stats);
             }
 
             bool TryChaseSlot(long key, out int slot)
@@ -259,7 +275,7 @@ namespace PJ1.Simulation
             {
                 var stats = core.Stats;
                 var targetStart = Starts[target].Value;
-                var targetStats = Cores[target].Stats;
+                var targetStats = TargetStats(target);
                 if (UnitTargeting.InRange(Terrain, start, stats, targetStart, targetStats.Radius))
                 {
                     var dir = targetStart - position;
@@ -385,8 +401,8 @@ namespace PJ1.Simulation
                         }
                     }
                     var targetStart = Starts[target].Value;
-                    float damage = CombatRules.ComputeDamage(stats, Cores[target].Stats, myTerrain, Terrain.InfoAt(targetStart), false)
-                                   * Strategies[target].DamageTakenMultiplier;   // 협로·협곡 주둔 보너스
+                    float damage = CombatRules.ComputeDamage(stats, TargetStats(target), myTerrain, Terrain.InfoAt(targetStart), false)
+                                   * TakenMultiplier(target);   // 협로·협곡 주둔 보너스
                     Shots.Enqueue(new ShotRequest
                     {
                         Owner = self, OwnerTeam = myTeam, OwnerTeamIndex = core.TeamIndex, Target = target,
@@ -396,8 +412,8 @@ namespace PJ1.Simulation
                 else
                 {
                     bool charging = motion.RunDistance >= CombatRules.ChargeDistance;
-                    float damage = CombatRules.ComputeDamage(stats, Cores[target].Stats, myTerrain, Terrain.InfoAt(Starts[target].Value), charging)
-                                   * Strategies[target].DamageTakenMultiplier;
+                    float damage = CombatRules.ComputeDamage(stats, TargetStats(target), myTerrain, Terrain.InfoAt(Starts[target].Value), charging)
+                                   * TakenMultiplier(target);
                     Damage.Enqueue(new DamageEvent
                     {
                         Target = target, Amount = damage, Attacker = self, AttackerTeam = myTeam, AttackerTeamIndex = core.TeamIndex,

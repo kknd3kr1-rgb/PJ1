@@ -15,6 +15,9 @@ namespace PJ1.Simulation
 
         /// <summary>사거리 안에 있고, 날아가는 화살로 아직 죽지 않을 적 (낭비되는 화살 줄이기).</summary>
         Unreserved,
+
+        /// <summary>다른 팀 건물만 (근처에 적 유닛이 없을 때). 다른 방식은 건물을 빼고 찾는다.</summary>
+        EnemyBuilding,
     }
 
     /// <summary>
@@ -25,6 +28,9 @@ namespace PJ1.Simulation
     {
         /// <summary>추격 흐름장 구역 크기 (칸). 같은 구역의 대상을 쫓는 유닛은 흐름장 하나를 같이 쓴다.</summary>
         public const int ChaseBucketCells = 8;
+
+        /// <summary>건물 반경의 최댓값 (고리 탐색을 끝낼 거리 계산용).</summary>
+        public const float MaxBuildingRadius = 8f;
 
         /// <summary>틱 시작 위치 기준으로 사거리 안인지: 중심 거리 − 두 반경 ≤ 지형 반영 사거리.</summary>
         public static bool InRange(in TerrainGrid terrain, float2 a, in UnitStats attacker, float2 b, float targetRadius)
@@ -56,7 +62,7 @@ namespace PJ1.Simulation
             byte bestTeam = 0;
             float bestDist = maxRange;
             int maxRing = math.max(info.Cols, info.Rows);
-            const float maxUnitRadius = 1f;
+            float maxUnitRadius = filter == TargetFilter.EnemyBuilding ? MaxBuildingRadius : 1f;
             var myTerrain = terrain.InfoAt(center);
 
             for (int ring = 0; ring <= maxRing; ring++)
@@ -78,6 +84,7 @@ namespace PJ1.Simulation
                         {
                             if (e.Team == myTeam || e.Entity == ignored) continue;
                             if ((e.HiddenFrom & (1 << (myTeam & 31))) != 0) continue;   // 숲에 숨은 적은 못 본다
+                            if (e.IsBuilding != (filter == TargetFilter.EnemyBuilding)) continue;
                             if (filter == TargetFilter.EnemyScout && !e.IsScout) continue;
                             if (filter == TargetFilter.Unreserved)
                             {

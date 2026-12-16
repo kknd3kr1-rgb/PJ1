@@ -148,6 +148,17 @@ namespace PJ1.Simulation
         public static bool RoadNeeded(TerrainType current, TerrainType road)
             => current != road && !(road == TerrainType.DirtRoad && current == TerrainType.PavedRoad);
 
+        /// <summary>
+        /// 건물이 공격받을 때 쓰는 능력치: 중장갑(화살·베기에 강하고 둔기에 약함), 반경 = 건물 반경.
+        /// 둔기(망치병)가 건물을 가장 잘 부순다.
+        /// </summary>
+        public static UnitStats BuildingTargetStats(float radius)
+        {
+            var s = UnitStats.Base(UnitClass.Infantry, WeaponKind.Hammer, ArmorType.Heavy, 1, 0f, 0f, DamageType.Blunt, 0f, 1f);
+            s.Radius = radius;
+            return s;
+        }
+
         /// <summary>건물을 세울 수 있는 지형 (들판·길·계곡). 산·숲·절벽·협곡 위는 안 된다 (산성은 나중에).</summary>
         public static bool Buildable(TerrainType type)
             => type == TerrainType.Field || type == TerrainType.DirtRoad || type == TerrainType.PavedRoad || type == TerrainType.Valley;

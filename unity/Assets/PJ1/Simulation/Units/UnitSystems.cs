@@ -44,11 +44,12 @@ namespace PJ1.Simulation
     [BurstCompile]
     public partial struct UnitGridSystem : ISystem
     {
-        EntityQuery _units;
+        EntityQuery _units, _buildings;
 
         public void OnCreate(ref SystemState state)
         {
             _units = SystemAPI.QueryBuilder().WithAll<TickStart, UnitCore, Team, Health, IncomingDamage, UnitStealth>().Build();
+            _buildings = SystemAPI.QueryBuilder().WithAll<Building, TickStart, Team, Health, IncomingDamage>().Build();
             state.RequireForUpdate<BattleContext>();
         }
 
@@ -58,9 +59,10 @@ namespace PJ1.Simulation
             var context = SystemAPI.GetSingleton<BattleContext>();
             var grid = context.Grid;
             grid.Clear();
-            int count = _units.CalculateEntityCount();
+            int count = _units.CalculateEntityCount() + _buildings.CalculateEntityCount();
             if (grid.Capacity < count) grid.Capacity = count;
             state.Dependency = new BuildJob { Grid = grid.AsParallelWriter(), Info = context.GridInfo }.ScheduleParallel(_units, state.Dependency);
+            state.Dependency = new BuildingJob { Grid = grid.AsParallelWriter(), Info = context.GridInfo }.ScheduleParallel(_buildings, state.Dependency);
             state.Dependency.Complete();   // 다음 단계들이 격자를 읽는다
         }
 
@@ -79,6 +81,24 @@ namespace PJ1.Simulation
                     Entity = entity, Position = start.Value, Radius = core.Stats.Radius, Team = team.Value,
                     TeamIndex = core.TeamIndex, IsScout = core.Stats.IsScout, Hp = health.Value, Incoming = incoming.Value,
                     HiddenFrom = stealth.HiddenMask(team.Value),
+                });
+            }
+        }
+
+        /// <summary>건물도 같은 격자에 넣는다 (유닛이 없을 때 노릴 대상).</summary>
+        [BurstCompile]
+        partial struct BuildingJob : IJobEntity
+        {
+            public NativeParallelMultiHashMap<int, TargetGridEntry>.ParallelWriter Grid;
+            public UnitGridInfo Info;
+
+            void Execute(Entity entity, in Building building, in TickStart start, in Team team, in Health health, in IncomingDamage incoming)
+            {
+                if (health.Value <= 0f) return;
+                Grid.Add(Info.Key(Info.CellOf(start.Value)), new TargetGridEntry
+                {
+                    Entity = entity, Position = start.Value, Radius = building.Radius, Team = team.Value,
+                    TeamIndex = building.Id, Hp = health.Value, Incoming = incoming.Value, IsBuilding = true,
                 });
             }
         }
@@ -291,6 +311,7 @@ namespace PJ1.Simulation
                             do
                             {
                                 var ally = e.Entity;
+                                if (e.IsBuilding) continue;
                                 if (ally == victim || e.Team != victimTeam || !Alive(ally)) continue;
                                 if (Orders[ally].Kind == OrderKind.Move) continue;
                                 var allyCombat = Combats[ally];

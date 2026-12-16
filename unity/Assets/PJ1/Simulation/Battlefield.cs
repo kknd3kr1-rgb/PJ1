@@ -103,7 +103,8 @@ namespace PJ1.Simulation
             _pending.Clear();
             foreach (var v in _visions.Values) v.Dispose();
             _visions.Clear();
-            World.Dispose();
+            // 게임을 끌 때는 Entities 가 모든 World 를 먼저 정리하므로, 아직 있을 때만 정리한다 (두 번 정리하면 예외)
+            if (World.IsCreated) World.Dispose();
             _grid.Dispose();
             _flowHeaders.Dispose();
             _flowCosts.Dispose();
@@ -205,7 +206,7 @@ namespace PJ1.Simulation
         /// <summary>공격 명령. 대상이 죽으면 근처의 다른 적을 자동으로 공격한다.</summary>
         public void IssueAttack(IEnumerable<Entity> units, Entity target)
         {
-            if (!IsAlive(target)) return;
+            if (!IsAlive(target) && !IsBuilding(target)) return;   // 유닛이나 건물
             Changed();
             var em = EntityManager;
             byte targetTeam = em.GetComponentData<Team>(target).Value;
