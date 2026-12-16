@@ -117,25 +117,42 @@ namespace PJ1.Simulation
             Changed();
         }
 
-        /// <summary>주둔 팀을 정하고, 주둔 팀 유닛 중 반경 안 유닛에 주둔 보너스를 붙인다 (나머지는 지운다).</summary>
+        /// <summary>지난 <see cref="ApplyHolds"/> 때 산성 목책 보너스를 붙인 유닛이 있었는지 (산성이 부서지면 한 번 더 돌아 지운다).</summary>
+        bool _garrisonApplied;
+
+        /// <summary>
+        /// 주둔 팀을 정하고, 주둔 팀 유닛 중 반경 안 유닛에 주둔 보너스를 붙인다 (나머지는 지운다).
+        /// 완성된 산성 목책 안의 같은 팀 유닛은 받는 피해 배율을 한 번 더 곱한다 (산성 수는 적어 유닛 × 산성).
+        /// </summary>
         void ApplyHolds()
         {
-            var holders = Strategic.Holders(Units());
+            var holders = Strategic != null ? Strategic.Holders(Units()) : new int[0];
             StrategicHolders = holders;
+            var garrisons = GarrisonBuildings();
+            bool applied = false;
             using var positions = _viewUnits.ToComponentDataArray<Position>(Allocator.Temp);
             using var teams = _viewUnits.ToComponentDataArray<Team>(Allocator.Temp);
             var strategies = _viewUnits.ToComponentDataArray<UnitStrategy>(Allocator.Temp);
             for (int i = 0; i < strategies.Length; i++)
             {
                 var s = strategies[i];
-                var held = Strategic.HeldBy(positions[i].Value, teams[i].Value, holders);
+                var held = Strategic?.HeldBy(positions[i].Value, teams[i].Value, holders);
                 s.HeldPoint = held?.Index ?? -1;
                 s.SightBonus = held?.SightBonus ?? 0f;
-                s.DamageTakenMultiplier = held?.DamageTakenMultiplier ?? 1f;
+                float taken = held?.DamageTakenMultiplier ?? 1f;
+                foreach (var g in garrisons)
+                    if (g.Team == teams[i].Value && math.distancesq(g.Position, positions[i].Value) <= g.Radius * g.Radius)
+                    {
+                        taken *= g.DamageTaken;
+                        applied = true;
+                        break;   // 겹친 산성은 한 번만
+                    }
+                s.DamageTakenMultiplier = taken;
                 strategies[i] = s;
             }
             _viewUnits.CopyFromComponentDataArray(strategies);
             strategies.Dispose();
+            _garrisonApplied = applied;
             Changed();
         }
 

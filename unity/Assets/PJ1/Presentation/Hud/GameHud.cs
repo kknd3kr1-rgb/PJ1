@@ -14,7 +14,7 @@ namespace PJ1.Presentation
     /// · 왼쪽 아래 미니맵: 지형·안개·건물·유닛 점·카메라 영역. 왼쪽 클릭(끌기) = 카메라 이동, 오른쪽 클릭 = 선택 유닛 이동
     /// · 가운데 아래: 선택 정보 (유닛 수·병종 / 건물 체력·대기열)
     /// · 오른쪽 아래 명령 패널: 버튼과 단축키
-    ///   유닛 선택: A 공격 이동, S 정지, P 순찰 / 일꾼이 있으면 F 밭, B 병영, V 저장소, C 사령부, R 흙길, T 돌길
+    ///   유닛 선택: A 공격 이동, S 정지, P 순찰 / 일꾼이 있으면 F 밭, B 병영, V 저장소, C 사령부, G 산성, R 흙길, T 돌길
     ///   건물 선택(내 건물 클릭): 사령부 W 일꾼 / 병영 1~8 병종
     /// 자리를 고르는 명령(공격 이동·순찰·건설·길)은 땅이나 미니맵을 왼쪽 클릭해 정하고, 오른쪽 클릭·Esc 로 취소한다.
     /// 판단·명령은 모두 Simulation(Battlefield) 공개 API 를 부른다.
@@ -162,6 +162,7 @@ namespace PJ1.Presentation
                     if (kb.bKey.wasPressedThisFrame) BeginBuild(BuildingKind.Barracks);
                     if (kb.vKey.wasPressedThisFrame) BeginBuild(BuildingKind.Storehouse);
                     if (kb.cKey.wasPressedThisFrame) BeginBuild(BuildingKind.CommandCenter);
+                    if (kb.gKey.wasPressedThisFrame) BeginBuild(BuildingKind.Fortress);
                     if (kb.rKey.wasPressedThisFrame) BeginRoad(TerrainType.DirtRoad);
                     if (kb.tKey.wasPressedThisFrame) BeginRoad(TerrainType.PavedRoad);
                 }
@@ -348,6 +349,7 @@ namespace PJ1.Presentation
             PlaceResult.NoEconomy => "경제가 없음",
             PlaceResult.Unexplored => "탐색하지 않은 곳",
             PlaceResult.BadTerrain => "지을 수 없는 지형",
+            PlaceResult.NotHighEnough => $"산 {BuildingCatalog.Fortress.MinMountainLevel}단계 이상 꼭대기에만 (둘레는 {BuildingCatalog.Fortress.MinMountainLevel - 1}단계까지)",
             PlaceResult.Overlap => "다른 건물과 겹침",
             PlaceResult.NotEnoughFood => "식량이 모자람",
             PlaceResult.NothingToBuild => "지을 칸이 없음",
@@ -507,6 +509,8 @@ namespace PJ1.Presentation
                 string queue = Field.QueueLength(_building) > 0
                     ? $"\n훈련: {UnitCatalog.All[math.max(0, b.Training)].Name} {(b.Training >= 0 ? b.TrainElapsed / EconomyRules.UnitCost(UnitCatalog.All[b.Training]).Seconds * 100f : 0f):0}% · 대기 {Field.QueueLength(_building)}/{EconomyRules.MaxQueue}"
                     : "";
+                if (type.GarrisonDamageTaken < 1f)
+                    queue += $"\n완성하면 목책 안 아군 받는 피해 ×{type.GarrisonDamageTaken:0.##} · 망루 시야 {type.Sight:0}m · 보급 {type.SupplyRadius:0}m";
                 GUI.Label(inner, $"<b>{type.Name}</b>   {state}{queue}", _label);
             }
             else GUI.Label(inner, "유닛을 끌어 선택하거나 내 건물을 클릭하세요.", _small);
@@ -546,6 +550,7 @@ namespace PJ1.Presentation
                     Build(BuildingKind.Barracks, "B");
                     Build(BuildingKind.Storehouse, "V");
                     Build(BuildingKind.CommandCenter, "C");
+                    Build(BuildingKind.Fortress, "G");
                     list.Add(($"흙길\n(R) 칸당 {EconomyRules.RoadCellCost(TerrainType.DirtRoad).Food:0}", _pending == Pending.Road && _roadKind == TerrainType.DirtRoad, () => BeginRoad(TerrainType.DirtRoad)));
                     list.Add(($"돌길\n(T) 칸당 {EconomyRules.RoadCellCost(TerrainType.PavedRoad).Food:0}", _pending == Pending.Road && _roadKind == TerrainType.PavedRoad, () => BeginRoad(TerrainType.PavedRoad)));
                 }

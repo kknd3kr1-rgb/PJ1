@@ -82,13 +82,21 @@ namespace PJ1.Simulation
             var c0 = Terrain.CellOf(position - type.Radius);
             var c1 = Terrain.CellOf(position + type.Radius);
             bool unexplored = false;
+            var centerCell = Terrain.CellOf(position);
             for (int y = c0.y; y <= c1.y; y++)
                 for (int x = c0.x; x <= c1.x; x++)
                 {
                     var center = Terrain.CenterOf(x, y);
                     var nearest = math.clamp(position, center - Terrain.CellSize / 2f, center + Terrain.CellSize / 2f);
                     if (math.distance(nearest, position) > type.Radius) continue;   // 원에 닿지 않는 칸
-                    if (!Terrain.InBounds(x, y) || !EconomyRules.Buildable(Terrain[x, y])) return PlaceResult.BadTerrain;
+                    if (!Terrain.InBounds(x, y)) return PlaceResult.BadTerrain;
+                    if (type.MinMountainLevel > 0)
+                    {
+                        bool isCenter = x == centerCell.x && y == centerCell.y;
+                        if (!EconomyRules.MountainBuildable(Terrain.MountainLevelAt(x, y), type.MinMountainLevel, isCenter))
+                            return isCenter || Terrain[x, y] == TerrainType.Mountain ? PlaceResult.NotHighEnough : PlaceResult.BadTerrain;
+                    }
+                    else if (!EconomyRules.Buildable(Terrain[x, y])) return PlaceResult.BadTerrain;
                     if (vision.At(x, y) == Visibility.Unexplored) unexplored = true;
                 }
             if (unexplored) return PlaceResult.Unexplored;
@@ -214,6 +222,30 @@ namespace PJ1.Simulation
                 };
             return sources;
         }
+
+        /// <summary>완성된 산성처럼 반경 안 같은 팀 유닛의 받는 피해를 줄이는 건물 (목책 안).</summary>
+        internal struct GarrisonInfo
+        {
+            public float2 Position;
+            public float Radius;
+            public byte Team;
+            public float DamageTaken;
+        }
+
+        internal List<GarrisonInfo> GarrisonBuildings()
+        {
+            var list = new List<GarrisonInfo>();
+            if (!_economyQueries || _buildingQuery.IsEmpty) return list;
+            foreach (var b in AllBuildings())
+            {
+                var type = BuildingCatalog.Of(b.Building.Kind);
+                if (b.Building.Complete && type.GarrisonDamageTaken < 1f)
+                    list.Add(new GarrisonInfo { Position = b.Position, Radius = b.Building.Radius, Team = b.Team, DamageTaken = type.GarrisonDamageTaken });
+            }
+            return list;
+        }
+
+        bool HasGarrisonBuilding() => GarrisonBuildings().Count > 0;
 
         void RecomputeCapacity()
         {

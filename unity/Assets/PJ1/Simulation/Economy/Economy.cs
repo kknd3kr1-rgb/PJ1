@@ -18,6 +18,12 @@ namespace PJ1.Simulation
 
         /// <summary>저장소: 식량 최대 보유량을 늘리고 보급 출발점도 겸한다.</summary>
         Storehouse,
+
+        /// <summary>
+        /// 산성 (2026-12-16 사용자 구상): 높은 산 꼭대기 둘레를 목책으로 두르고 한가운데 망루를 세운다.
+        /// 목책 안 아군은 받는 피해가 줄고, 망루는 시야가 넓고, 보급 출발점도 겸한다. 반경 = 목책 둘레.
+        /// </summary>
+        Fortress,
     }
 
     /// <summary>건물 종류 하나의 수치 (임시값, 밸런스 때 조정).</summary>
@@ -46,6 +52,15 @@ namespace PJ1.Simulation
 
         /// <summary>완성 뒤 시야 (m). 짓는 중에는 <see cref="EconomyRules.UnfinishedSight"/>.</summary>
         public float Sight;
+
+        /// <summary>
+        /// 0 이면 평지 건물 (<see cref="EconomyRules.Buildable"/>). 1 이상이면 산 위 건물: 한가운데 칸은 이 단계 이상,
+        /// 자리가 덮는 나머지 칸은 한 단계 낮은 산까지 된다 (<see cref="EconomyRules.MountainBuildable"/>).
+        /// </summary>
+        public int MinMountainLevel;
+
+        /// <summary>완성 뒤 반경 안 같은 팀 유닛이 받는 피해 배율 (1 = 보너스 없음, 산성 목책 안).</summary>
+        public float GarrisonDamageTaken = 1f;
 
         /// <summary>이 건물에서 만들 수 있는 병종인지.</summary>
         public bool CanTrain(UnitType type)
@@ -78,8 +93,15 @@ namespace PJ1.Simulation
             Capacity = 500, SupplyRadius = 30, Sight = 12,
         };
 
+        /// <summary>산성: 비싸고 오래 걸리는 대신 목책 안 받는 피해 ×0.7, 망루 시야 32m, 보급 25m (임시값).</summary>
+        public static readonly BuildingType Fortress = new BuildingType
+        {
+            Kind = BuildingKind.Fortress, Name = "산성", FoodCost = 800, BuildSeconds = 150, MaxHp = 3000, Radius = 10,
+            SupplyRadius = 25, Sight = 32, MinMountainLevel = 3, GarrisonDamageTaken = 0.7f,
+        };
+
         /// <summary>종류 순서 = <see cref="BuildingKind"/> 값.</summary>
-        public static readonly IReadOnlyList<BuildingType> All = new[] { CommandCenter, Barracks, Farm, Storehouse };
+        public static readonly IReadOnlyList<BuildingType> All = new[] { CommandCenter, Barracks, Farm, Storehouse, Fortress };
 
         public static BuildingType Of(BuildingKind kind) => All[(int)kind];
     }
@@ -165,7 +187,14 @@ namespace PJ1.Simulation
             return s;
         }
 
-        /// <summary>건물을 세울 수 있는 지형 (들판·길·계곡). 산·숲·절벽·협곡 위는 안 된다 (산성은 나중에).</summary>
+        /// <summary>
+        /// 산 위 건물(산성) 자리의 칸: 산이어야 하고, 한가운데 칸은 <paramref name="minLevel"/> 단계 이상,
+        /// 나머지 칸은 한 단계 낮은 곳까지 된다 (꼭대기 둘레를 두르는 목책).
+        /// </summary>
+        public static bool MountainBuildable(int level, int minLevel, bool centerCell)
+            => level >= (centerCell ? minLevel : math.max(1, minLevel - 1));
+
+        /// <summary>평지 건물을 세울 수 있는 지형 (들판·길·계곡). 산·숲·절벽·협곡 위는 안 된다 (산성은 <see cref="MountainBuildable"/>).</summary>
         public static bool Buildable(TerrainType type)
             => type == TerrainType.Field || type == TerrainType.DirtRoad || type == TerrainType.PavedRoad || type == TerrainType.Valley;
     }
@@ -224,6 +253,9 @@ namespace PJ1.Simulation
 
         /// <summary>자리 일부가 맵 밖이거나 지을 수 없는 지형(산·숲·절벽·협곡)이다.</summary>
         BadTerrain,
+
+        /// <summary>산성: 한가운데가 산 <see cref="BuildingType.MinMountainLevel"/> 단계보다 낮거나 둘레가 산이 아니다.</summary>
+        NotHighEnough,
 
         /// <summary>다른 건물과 겹친다.</summary>
         Overlap,

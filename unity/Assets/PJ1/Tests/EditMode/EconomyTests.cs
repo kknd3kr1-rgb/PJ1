@@ -541,5 +541,68 @@ namespace PJ1.Tests
             Assert.That(ai.UnitsOrdered, Is.EqualTo(TeamAi.RecallArmySize));
             foreach (var w in workers) Assert.That(field.OrderOf(w).Kind, Is.EqualTo(OrderKind.None));
         }
+
+        // ── 산성 ─────────────────────────────────────────────
+
+        /// <summary>x·y -30~30m 가 산: 한가운데(반경 4m 안) 3단계, 나머지 2단계.</summary>
+        static TerrainMap Hill()
+        {
+            var map = new TerrainMap(100, 100, 2f);
+            map.Fill(35, 35, 64, 64, TerrainType.Mountain);
+            for (int y = 35; y <= 64; y++)
+                for (int x = 35; x <= 64; x++)
+                    map.SetMountainLevel(x, y, math.length(map.CenterOf(x, y) - new float2(1, 1)) < 4f ? 3 : 2);
+            return map;
+        }
+
+        [Test]
+        public void 산성은_높은_산_꼭대기에만_짓고_비싸다()
+        {
+            using var field = new Battlefield(Hill());
+            var scout = field.Spawn(UnitCatalog.Scout, 0, new float2(1, 1));
+            field.Stop(new[] { scout });
+            field.StartEconomy(0, food: 2000f);
+            Run(field, 0.2f);
+
+            Assert.That(field.CanPlace(0, BuildingKind.Fortress, new float2(1, 1)), Is.EqualTo(PlaceResult.Ok));
+            Assert.That(field.CanPlace(0, BuildingKind.Fortress, new float2(-13, 1)), Is.EqualTo(PlaceResult.NotHighEnough));   // 한가운데가 2단계
+            Assert.That(field.CanPlace(0, BuildingKind.Fortress, new float2(23, 1)), Is.Not.EqualTo(PlaceResult.Ok));           // 둘레 일부가 산 밖
+            Assert.That(field.CanPlace(0, BuildingKind.Farm, new float2(1, 1)), Is.EqualTo(PlaceResult.BadTerrain));             // 평지 건물은 그대로 산 위 안 됨
+
+            Assert.That(field.PlaceBuilding(0, BuildingKind.Fortress, new float2(1, 1), out var fort), Is.EqualTo(PlaceResult.Ok));
+            Assert.That(field.EconomyOf(0).Food, Is.EqualTo(2000f - BuildingCatalog.Fortress.FoodCost).Within(0.5f));   // 판정 사이 보급 밖 소비
+            Assert.That(field.BuildingOf(fort).Radius, Is.EqualTo(BuildingCatalog.Fortress.Radius));
+            Assert.That(BuildingCatalog.Fortress.FoodCost, Is.GreaterThan(BuildingCatalog.CommandCenter.FoodCost));
+            Assert.That(BuildingCatalog.Fortress.BuildSeconds, Is.GreaterThan(BuildingCatalog.CommandCenter.BuildSeconds));
+
+            field.StartEconomy(1, food: 100f);
+            Assert.That(field.CanPlace(1, BuildingKind.Fortress, new float2(1, 1)), Is.Not.EqualTo(PlaceResult.Ok));
+        }
+
+        [Test]
+        public void 산성_목책_안_아군은_받는_피해가_줄고_망루는_멀리_보며_부서지면_보너스가_사라진다()
+        {
+            using var field = new Battlefield(Hill());
+            field.StartEconomy(0);
+            var fort = field.SpawnBuilding(BuildingKind.Fortress, 0, new float2(1, 1));
+            var inside = field.Spawn(UnitCatalog.Swordsman, 0, new float2(6, 1));
+            var outside = field.Spawn(UnitCatalog.Swordsman, 0, new float2(1, -22));
+            var enemyInside = field.Spawn(UnitCatalog.Swordsman, 1, new float2(-6, 6));
+            field.Stop(new[] { inside, outside, enemyInside });
+            Run(field, 0.6f);
+
+            Assert.That(field.StrategyOf(inside).DamageTakenMultiplier, Is.EqualTo(BuildingCatalog.Fortress.GarrisonDamageTaken).Within(1e-4f));
+            Assert.That(field.StrategyOf(outside).DamageTakenMultiplier, Is.EqualTo(1f));
+            Assert.That(field.StrategyOf(enemyInside).DamageTakenMultiplier, Is.EqualTo(1f));   // 남의 산성은 소용없다
+
+            var vision = field.VisionOf(0);
+            Assert.That(vision.IsVisible(new float2(-29, 1)), Is.True);    // 망루 32m
+            Assert.That(vision.IsVisible(new float2(-40, 1)), Is.False);
+
+            field.AddDamage(enemyInside, fort, 1e6f);
+            Run(field, 0.6f);
+            Assert.That(field.IsBuilding(fort), Is.False);
+            Assert.That(field.StrategyOf(inside).DamageTakenMultiplier, Is.EqualTo(1f));
+        }
     }
 }
