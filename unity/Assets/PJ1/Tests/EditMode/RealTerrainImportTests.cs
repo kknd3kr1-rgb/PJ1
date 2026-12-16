@@ -314,5 +314,21 @@ namespace PJ1.Tests
                 Assert.That(session.Map[session.Map.CellOf(session.StartOf(t)).x, session.Map.CellOf(session.StartOf(t)).y], Is.Not.EqualTo(TerrainType.Forest), $"팀 {t} 시작 지점은 숲이 아님");
             for (int i = 0; i < 30; i++) session.Tick();
         }
+
+        [Test]
+        public void 실제_지형_파일_4팀은_시작_지점끼리_모두_이어진다()
+        {
+            var path = System.IO.Path.Combine(UnityEngine.Application.streamingAssetsPath, "Terrain/yangpyeong_600.hgt");
+            Assume.That(System.IO.File.Exists(path), "실제 지형 파일 없음");
+            using var session = new PlaySession(new PlaySession.Options { Teams = 4, UnitsPerTeam = 100, RealTerrainPath = path });
+            Assert.That(session.Teams, Is.EqualTo(4));
+            var labels = MapGenerator.LabelRegions(session.Map, out _, out int largest);
+            for (int t = 0; t < session.Teams; t++)
+            {
+                var c = session.Map.CellOf(session.StartOf(t));
+                Assert.That(labels[c.x, c.y], Is.EqualTo(largest), $"팀 {t} 시작 지점이 가장 큰 이어진 땅에 있음 (다른 팀에 걸어서 닿음)");
+            }
+            for (int i = 0; i < 30; i++) session.Tick();
+        }
     }
 }
