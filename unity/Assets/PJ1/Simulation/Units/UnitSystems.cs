@@ -402,8 +402,23 @@ namespace PJ1.Simulation
 
         public void OnDestroy(ref SystemState state) => _grid.Dispose();
 
-        /// <summary>칸 번호 → 키 (±32768 칸 안에서 겹치지 않음. 해시 충돌로 같은 유닛을 두 번 세지 않게).</summary>
-        public static int CellKey(int2 c) => c.y * 65536 + (c.x + 32768);
+        /// <summary>
+        /// 칸 번호 → 키 (±32768 칸 안에서 겹치지 않음. 해시 충돌로 같은 유닛을 두 번 세지 않게).
+        /// 해시 맵은 키의 낮은 비트로 버킷을 고르므로 y*65536+x 를 그대로 쓰면 같은 x 열의 칸이 모두 같은 버킷에 몰린다.
+        /// 서로 다른 칸이 같은 키가 되지 않는 섞기(가역 정수 해시)를 거쳐 버킷에 고르게 흩는다.
+        /// </summary>
+        public static int CellKey(int2 c) => (int)Mix((uint)(c.y * 65536 + (c.x + 32768)));
+
+        /// <summary>가역 32비트 정수 섞기 (lowbias32). 서로 다른 입력은 항상 서로 다른 출력.</summary>
+        static uint Mix(uint k)
+        {
+            k ^= k >> 16;
+            k *= 0x7feb352du;
+            k ^= k >> 15;
+            k *= 0x846ca68bu;
+            k ^= k >> 16;
+            return k;
+        }
 
         public static int2 CellOf(float2 p) => (int2)math.floor(p / CellSize);
 

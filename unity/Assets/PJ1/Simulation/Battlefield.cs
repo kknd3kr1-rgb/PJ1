@@ -385,6 +385,9 @@ namespace PJ1.Simulation
         }
 
         /// <summary>정해진 틱이 된 흐름장을 붙이고, 그 흐름장을 기다리던 유닛의 직선 확인을 팀 안 순번으로 흩어 다시 하게 한다.</summary>
+        /// <summary>흐름장을 붙일 때 아직 안 끝난 흐름장 잡을 기다린 시간 누적 (ms, 성능 확인용).</summary>
+        public double FlowWaitMs { get; private set; }
+
         void ApplyFlowRequests()
         {
             List<int> applied = null;
@@ -393,7 +396,9 @@ namespace PJ1.Simulation
                 var p = _pending[i];
                 if (p.ApplyTick > TickNumber) continue;
                 _pending.RemoveAt(i);
+                long waitStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 p.Handle.Complete();
+                FlowWaitMs += (System.Diagnostics.Stopwatch.GetTimestamp() - waitStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 NativeArray<float>.Copy(p.Cost, 0, _flowCosts, p.Slot * _cells, _cells);
                 _flowHeaders[p.Slot] = p.Header[0];
                 p.Cost.Dispose();
@@ -531,13 +536,23 @@ namespace PJ1.Simulation
         /// <summary>한 틱(<see cref="SimTime.TickSeconds"/>) 진행한다.</summary>
         public void Tick()
         {
+            long t0 = Profile != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             TickNumber++;
             Changed();
             ApplyFlowRequests();
             BuildChaseFields();
             UpdateContext();
-            foreach (var system in _systems)
-                system.Update(World.Unmanaged);
+            Profile?.Add(Profile.Length - 2, ref t0);
+            for (int i = 0; i < _systems.Length; i++)
+            {
+                _systems[i].Update(World.Unmanaged);
+                if (Profile != null)
+                {
+                    // 단계별 시간을 재려면 단계마다 잡을 끝까지 기다려야 한다 (재지 않을 때는 마지막에 한 번만 기다린다)
+                    EntityManager.CompleteAllTrackedJobs();
+                    Profile.Add(i, ref t0);
+                }
+            }
             EntityManager.CompleteAllTrackedJobs();
             Changed();
 
@@ -548,7 +563,18 @@ namespace PJ1.Simulation
                 UpdateConcealment(SimTime.TickSeconds * VisionIntervalTicks);
                 UpdateVisions();
             }
+            Profile?.Add(Profile.Length - 1, ref t0);
         }
+
+        /// <summary>단계 이름 (<see cref="Profile"/> 순서). 마지막 둘은 시스템 앞(흐름장 적용·추격 흐름장)과 뒤(주둔·은신·시야).</summary>
+        public static readonly string[] ProfileNames =
+            { "틱 시작", "격자", "유닛 판단·이동", "투사체", "피해", "밀어내기", "정리", "흐름장 적용·추격 흐름장", "주둔·은신·시야" };
+
+        /// <summary>
+        /// 단계별 누적 시간(ms). null 이 아니면 <see cref="Tick"/> 이 단계마다 시간을 더한다 (성능 시험용, 재는 동안 조금 느려짐).
+        /// 길이는 <see cref="ProfileNames"/> 와 같아야 한다.
+        /// </summary>
+        public TickPhaseProfile Profile;
 
         // ── 시야 ──────────────────────────────────────────────
 
@@ -598,6 +624,22 @@ namespace PJ1.Simulation
                 ChaseCache = _chaseCache,
                 ChaseRequests = _chaseRequests,
             });
+        }
+    }
+
+    /// <summary>단계별 누적 시간 (성능 시험용).</summary>
+    public sealed class TickPhaseProfile
+    {
+        public readonly double[] Ms;
+        public TickPhaseProfile(int phases) => Ms = new double[phases];
+        public int Length => Ms.Length;
+
+        /// <summary>since 부터 지금까지 걸린 시간을 phase 에 더하고, since 를 지금으로 옮긴다.</summary>
+        public void Add(int phase, ref long since)
+        {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            Ms[phase] += (now - since) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            since = now;
         }
     }
 }

@@ -46,7 +46,7 @@ namespace PJ1.Simulation
     /// <summary>
     /// 전투 한 틱 (성능 시험용 1차 구현). 모든 쌍을 비교하지 않고 공간 격자로 주변 칸만 본다.
     /// 순서: 격자 만들기 → 대상 찾기(10틱에 한 번씩 나눠서) → 이동·공격 → 피해 적용 → 죽은 유닛 제거.
-    /// 남은 일: 피해 합산 순서를 고정해 완전한 결정성 확보(지금은 NativeQueue 라 같은 틱 여러 피해의 더하기 순서가 실행마다 다를 수 있음), 밀어내기.
+    /// 전체 규칙(흐름장·밀어내기·투사체 등, 피해 합산 순서 고정)은 <see cref="Battlefield"/> 에 있다. 이 시스템은 성능 비교용 최소 전투로만 남긴다.
     /// </summary>
     [BurstCompile(CompileSynchronously = true)]
     public partial struct BattleSystem : ISystem
