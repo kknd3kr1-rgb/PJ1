@@ -3,6 +3,7 @@
     "rootNamespace": "PJ1.Tests",
     "references": [
         "PJ1.Simulation",
+        "PJ1.Presentation",
         "Unity.Entities",
         "Unity.Mathematics",
         "Unity.Collections",

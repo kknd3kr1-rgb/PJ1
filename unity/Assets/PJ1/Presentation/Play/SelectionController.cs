@@ -201,6 +201,7 @@ namespace PJ1.Presentation
             if (mouse == null) return;
             var pos = mouse.position.ReadValue();
             // HUD(미니맵·명령 패널·자리 고르기·건물 클릭)가 가져간 클릭은 선택·명령으로 쓰지 않는다
+            if ((mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame) && GameHud.TakesClick(pos)) return;
 
             if (mouse.leftButton.wasPressedThisFrame)
             {

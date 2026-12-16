@@ -52,6 +52,9 @@ namespace PJ1.Simulation
             }
         }
 
+        /// <summary>칸이 바뀔 때마다 늘어나는 번호 (미니맵 등이 다시 그릴지 판단).</summary>
+        public int Version => _version;
+
         public bool InBounds(int x, int y) => x >= 0 && y >= 0 && x < Width && y < Height;
 
         public int2 CellOf(float2 p)

@@ -1,0 +1,568 @@
+using System.Collections.Generic;
+using System.Linq;
+using PJ1.Simulation;
+using Unity.Entities;
+using Unity.Mathematics;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace PJ1.Presentation
+{
+    /// <summary>
+    /// 게임 화면 인터페이스 (1차, IMGUI):
+    /// · 위: 식량 / 최대 보유량, 일꾼·병력 수, 게임 시간, 알림
+    /// · 왼쪽 아래 미니맵: 지형·안개·건물·유닛 점·카메라 영역. 왼쪽 클릭(끌기) = 카메라 이동, 오른쪽 클릭 = 선택 유닛 이동
+    /// · 가운데 아래: 선택 정보 (유닛 수·병종 / 건물 체력·대기열)
+    /// · 오른쪽 아래 명령 패널: 버튼과 단축키
+    ///   유닛 선택: A 공격 이동, S 정지, P 순찰 / 일꾼이 있으면 F 밭, B 병영, V 저장소, C 사령부, R 흙길, T 돌길
+    ///   건물 선택(내 건물 클릭): 사령부 W 일꾼 / 병영 1~8 병종
+    /// 자리를 고르는 명령(공격 이동·순찰·건설·길)은 땅이나 미니맵을 왼쪽 클릭해 정하고, 오른쪽 클릭·Esc 로 취소한다.
+    /// 판단·명령은 모두 Simulation(Battlefield) 공개 API 를 부른다.
+    /// </summary>
+    public sealed class GameHud : MonoBehaviour
+    {
+        public const int MinimapPixels = 256;
+
+        /// <summary>지금 화면에 떠 있는 HUD (없으면 null).</summary>
+        public static GameHud Instance { get; private set; }
+
+        /// <summary>
+        /// 이 화면 지점(왼쪽 아래 원점)의 이번 프레임 클릭을 HUD 가 가져가는지 (HUD 위, 자리 고르기 중, 내 건물 클릭).
+        /// <see cref="SelectionController"/> 가 선택·명령 처리 전에 묻는다.
+        /// </summary>
+        public static bool TakesClick(Vector2 screen) => Instance != null && Instance.Takes(screen);
+
+        private enum Pending { None, AttackMove, Patrol, Build, Road }
+
+        private PlayGame _game;
+        private RtsCameraController _rts;
+        private Texture2D _minimap;
+        private Color32[] _base, _pixels;
+        private int _baseVersion = -1;
+        private float _minimapTimer;
+        private Texture2D _white;
+
+        private Pending _pending;
+        private BuildingKind _buildKind;
+        private TerrainType _roadKind;
+        private float2? _roadStart;
+        private Entity _building = Entity.Null;
+        private string _notice;
+        private float _noticeTimer;
+        private string _cursorHint;
+        private bool _minimapDrag;
+
+        private static readonly UnitType[] BarracksUnits =
+        {
+            UnitCatalog.Spearman, UnitCatalog.Swordsman, UnitCatalog.Dagger, UnitCatalog.Hammerman,
+            UnitCatalog.Archer, UnitCatalog.Longbowman, UnitCatalog.Crossbowman, UnitCatalog.SwordCavalry,
+        };
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void Boot()
+        {
+            if (Application.isBatchMode) return;
+            new GameObject("PJ1 Hud").AddComponent<GameHud>();
+        }
+
+        private void Awake() => Instance = this;
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+            if (_minimap != null) Destroy(_minimap);
+        }
+
+        private Battlefield Field => _game != null ? _game.Battlefield : null;
+        private SelectionController Selection => _game != null ? _game.Selection : null;
+        private float Scale => Mathf.Clamp(Screen.height / 1080f, 0.75f, 1.6f);
+
+        // ── 배치 (GUI 좌표: 왼쪽 위 원점) ─────────────────────────
+
+        private Rect MinimapRect { get { float s = 240f * Scale, m = 10f * Scale; return new Rect(m, Screen.height - m - s, s, s); } }
+        private Rect PanelRect { get { float w = 3 * 72f * Scale + 16f * Scale, h = 4 * 56f * Scale + 16f * Scale, m = 10f * Scale; return new Rect(Screen.width - m - w, Screen.height - m - h, w, h); } }
+        private Rect InfoRect { get { var mm = MinimapRect; var p = PanelRect; float h = 110f * Scale; return new Rect(mm.xMax + 10f * Scale, Screen.height - 10f * Scale - h, p.xMin - mm.xMax - 20f * Scale, h); } }
+        private Rect TopRect => new Rect(0, 0, Screen.width, 30f * Scale);
+
+        private static Rect Gui(Vector2 screen) => new Rect(screen.x, Screen.height - screen.y, 0, 0);
+
+        private bool OverHud(Vector2 screen)
+        {
+            var g = new Vector2(screen.x, Screen.height - screen.y);
+            return MinimapRect.Contains(g) || PanelRect.Contains(g) || InfoRect.Contains(g) || TopRect.Contains(g);
+        }
+
+        // ── 클릭 가져가기 ──────────────────────────────────────
+
+        private int _takesFrame = -1;
+        private bool _takes;
+
+        private bool Takes(Vector2 screen)
+        {
+            if (_takesFrame == Time.frameCount) return _takes;
+            _takesFrame = Time.frameCount;
+            _takes = Field != null && (OverHud(screen) || _pending != Pending.None || OwnBuildingAt(screen) != Entity.Null);
+            return _takes;
+        }
+
+        /// <summary>왼쪽 클릭 지점의 내 건물 (그 자리에 내 유닛이 있으면 유닛을 먼저 고르게 Null).</summary>
+        private Entity OwnBuildingAt(Vector2 screen)
+        {
+            var mouse = Mouse.current;
+            if (mouse == null || !mouse.leftButton.wasPressedThisFrame || Selection == null) return Entity.Null;
+            if (Selection.Pick(screen, mine: true) != Entity.Null) return Entity.Null;
+            if (Selection.GroundAt(screen) is not { } ground) return Entity.Null;
+            foreach (var b in Field.BuildingsOf(_game.PlayerTeam))
+                if (math.distance(Field.PositionOf(b), ground) <= Field.BuildingOf(b).Radius) return b;
+            return Entity.Null;
+        }
+
+        // ── 매 프레임 ──────────────────────────────────────────
+
+        private void Update()
+        {
+            if (_game == null)
+            {
+                _game = PlayGame.Current;
+                if (_game == null) return;
+                var cam = _game.Selection != null ? _game.Selection.Camera : Camera.main;
+                _rts = cam != null ? cam.GetComponent<RtsCameraController>() : null;
+                new GameObject("PJ1 Buildings").AddComponent<BuildingRenderer>().Init(_game);
+                _white = Texture2D.whiteTexture;
+            }
+            if (Field == null) return;
+            if (_noticeTimer > 0f) _noticeTimer -= Time.unscaledDeltaTime;
+            if (_building != Entity.Null && !Field.IsBuilding(_building)) _building = Entity.Null;
+            if (Selection != null && Selection.Selected.Count > 0) _building = Entity.Null;
+
+            if (Mouse.current != null) Takes(Mouse.current.position.ReadValue());   // 이번 프레임 판정을 먼저 정해 둔다 (선택 쪽과 같은 답)
+            HandleKeys();
+            HandleMouse();
+            UpdateCursorHint();
+
+            _minimapTimer -= Time.unscaledDeltaTime;
+            if (_minimapTimer <= 0f)
+            {
+                _minimapTimer = 0.2f;
+                RedrawMinimap();
+            }
+        }
+
+        private void HandleKeys()
+        {
+            var kb = Keyboard.current;
+            if (kb == null) return;
+            if (kb.escapeKey.wasPressedThisFrame) CancelPending();
+            if (HasUnits)
+            {
+                if (kb.pKey.wasPressedThisFrame) Begin(Pending.Patrol);
+                if (HasWorkers)
+                {
+                    if (kb.fKey.wasPressedThisFrame) BeginBuild(BuildingKind.Farm);
+                    if (kb.bKey.wasPressedThisFrame) BeginBuild(BuildingKind.Barracks);
+                    if (kb.vKey.wasPressedThisFrame) BeginBuild(BuildingKind.Storehouse);
+                    if (kb.cKey.wasPressedThisFrame) BeginBuild(BuildingKind.CommandCenter);
+                    if (kb.rKey.wasPressedThisFrame) BeginRoad(TerrainType.DirtRoad);
+                    if (kb.tKey.wasPressedThisFrame) BeginRoad(TerrainType.PavedRoad);
+                }
+                // A·S 는 SelectionController 가 처리한다
+            }
+            else if (_building != Entity.Null)
+            {
+                var b = Field.BuildingOf(_building);
+                if (b.Kind == BuildingKind.CommandCenter && kb.wKey.wasPressedThisFrame) Train(UnitCatalog.Worker);
+                if (b.Kind == BuildingKind.Barracks)
+                {
+                    var digits = new[] { kb.digit1Key, kb.digit2Key, kb.digit3Key, kb.digit4Key, kb.digit5Key, kb.digit6Key, kb.digit7Key, kb.digit8Key };
+                    for (int i = 0; i < BarracksUnits.Length; i++)
+                        if (digits[i].wasPressedThisFrame) Train(BarracksUnits[i]);
+                }
+            }
+        }
+
+        private void HandleMouse()
+        {
+            var mouse = Mouse.current;
+            if (mouse == null) return;
+            var screen = mouse.position.ReadValue();
+            var g = new Vector2(screen.x, Screen.height - screen.y);
+            bool left = mouse.leftButton.wasPressedThisFrame, right = mouse.rightButton.wasPressedThisFrame;
+
+            // 미니맵
+            var mm = MinimapRect;
+            if (!mouse.leftButton.isPressed) _minimapDrag = false;
+            if (mm.Contains(g) || _minimapDrag)
+            {
+                var uv = new float2((g.x - mm.xMin) / mm.width, 1f - (g.y - mm.yMin) / mm.height);
+                var ground = MinimapImage.GroundOf(_game.Map, uv);
+                if (left && _pending != Pending.None) ApplyPending(ground);
+                else if (left || _minimapDrag)
+                {
+                    _minimapDrag = true;
+                    _rts?.CenterOn(ground);
+                }
+                else if (right && HasUnits)
+                {
+                    if (_pending != Pending.None) CancelPending();
+                    else Field.IssueMove(Selection.Selected, ground);
+                }
+                return;
+            }
+            if (OverHud(screen) || !(left || right)) return;   // 버튼은 OnGUI 가 받는다
+
+            if (_pending != Pending.None)
+            {
+                if (right) CancelPending();
+                else if (Selection.GroundAt(screen) is { } ground) ApplyPending(ground);
+                return;
+            }
+            if (left && OwnBuildingAt(screen) is var b && b != Entity.Null)
+            {
+                Selection.ClearSelection();
+                _building = b;
+            }
+            else if (left) _building = Entity.Null;
+        }
+
+        // ── 명령 ─────────────────────────────────────────────
+
+        private bool HasUnits => Selection != null && Selection.Selected.Count > 0;
+        private bool HasWorkers => HasUnits && Selection.Selected.Any(IsWorker);
+        private bool IsWorker(Entity e) => Field.IsAlive(e) && Field.TypeOf(e)?.Id == UnitCatalog.Worker.Id;
+
+        private void Begin(Pending p)
+        {
+            _pending = p;
+            _roadStart = null;
+        }
+
+        private void BeginBuild(BuildingKind kind)
+        {
+            _buildKind = kind;
+            Begin(Pending.Build);
+        }
+
+        private void BeginRoad(TerrainType road)
+        {
+            _roadKind = road;
+            Begin(Pending.Road);
+        }
+
+        private void CancelPending()
+        {
+            _pending = Pending.None;
+            _roadStart = null;
+        }
+
+        private void ApplyPending(float2 ground)
+        {
+            var units = Selection.Selected.ToList();
+            bool keep = Keyboard.current != null && Keyboard.current.shiftKey.isPressed;   // Shift: 같은 명령을 이어서
+            switch (_pending)
+            {
+                case Pending.AttackMove:
+                    if (units.Count > 0) Field.IssueAttackMove(units, ground);
+                    break;
+                case Pending.Patrol:
+                    if (units.Count > 0) Field.IssuePatrol(units, ground);
+                    break;
+                case Pending.Build:
+                {
+                    var result = Field.PlaceBuilding(_game.PlayerTeam, _buildKind, ground, out _);
+                    if (result != PlaceResult.Ok)
+                    {
+                        Notice(PlaceText(result));
+                        return;   // 다시 고르게 모드를 유지
+                    }
+                    SendWorkers(units, ground, BuildingCatalog.Of(_buildKind).Radius + 1.5f);
+                    break;
+                }
+                case Pending.Road:
+                    if (_roadStart is not { } start)
+                    {
+                        _roadStart = ground;   // 시작점 → 다음 클릭이 끝점
+                        return;
+                    }
+                    var roadResult = Field.PlaceRoad(_game.PlayerTeam, _roadKind, start, ground, out _);
+                    if (roadResult != PlaceResult.Ok)
+                    {
+                        Notice(PlaceText(roadResult));
+                        _roadStart = null;
+                        return;
+                    }
+                    SendWorkers(units, start, 1.5f);
+                    break;
+            }
+            if (keep && _pending != Pending.Road) return;
+            CancelPending();
+        }
+
+        /// <summary>선택한 일꾼을 자리 가장자리로 보낸다 (반경 안에 있으면 저절로 짓는다).</summary>
+        private void SendWorkers(List<Entity> units, float2 site, float edge)
+        {
+            var workers = units.Where(IsWorker).ToList();
+            if (workers.Count == 0) return;
+            var center = workers.Aggregate(float2.zero, (s, w) => s + Field.PositionOf(w)) / workers.Count;
+            var dir = math.normalizesafe(center - site, new float2(0f, -1f));
+            Field.IssueMove(workers, site + dir * edge);
+        }
+
+        private void Train(UnitType type)
+        {
+            if (_building == Entity.Null) return;
+            var result = Field.Train(_building, type);
+            if (result != TrainResult.Ok) Notice(TrainText(result));
+        }
+
+        private void Notice(string text)
+        {
+            _notice = text;
+            _noticeTimer = 2.5f;
+        }
+
+        private void UpdateCursorHint()
+        {
+            _cursorHint = null;
+            if (_pending == Pending.None || Mouse.current == null) return;
+            var screen = Mouse.current.position.ReadValue();
+            switch (_pending)
+            {
+                case Pending.AttackMove: _cursorHint = "공격 이동: 땅을 클릭"; break;
+                case Pending.Patrol: _cursorHint = "순찰: 반대쪽 끝을 클릭"; break;
+                case Pending.Build:
+                {
+                    var type = BuildingCatalog.Of(_buildKind);
+                    var r = OverHud(screen) || Selection.GroundAt(screen) is not { } g ? PlaceResult.Ok : Field.CanPlace(_game.PlayerTeam, _buildKind, g);
+                    _cursorHint = $"{type.Name} (식량 {type.FoodCost:0}): " + (r == PlaceResult.Ok ? "클릭해 짓기" : PlaceText(r));
+                    break;
+                }
+                case Pending.Road:
+                    _cursorHint = (_roadKind == TerrainType.PavedRoad ? "돌길" : "흙길") + (_roadStart == null ? ": 시작점을 클릭" : ": 끝점을 클릭");
+                    break;
+            }
+        }
+
+        public static string PlaceText(PlaceResult r) => r switch
+        {
+            PlaceResult.Ok => "가능",
+            PlaceResult.NoEconomy => "경제가 없음",
+            PlaceResult.Unexplored => "탐색하지 않은 곳",
+            PlaceResult.BadTerrain => "지을 수 없는 지형",
+            PlaceResult.Overlap => "다른 건물과 겹침",
+            PlaceResult.NotEnoughFood => "식량이 모자람",
+            PlaceResult.NothingToBuild => "지을 칸이 없음",
+            PlaceResult.TooLong => "길이 너무 김",
+            _ => r.ToString(),
+        };
+
+        public static string TrainText(TrainResult r) => r switch
+        {
+            TrainResult.NotComplete => "아직 짓는 중",
+            TrainResult.WrongBuilding => "여기서 만들 수 없음",
+            TrainResult.QueueFull => "대기열이 가득 참",
+            TrainResult.NotEnoughFood => "식량이 모자람",
+            _ => r.ToString(),
+        };
+
+        // ── 미니맵 ───────────────────────────────────────────
+
+        private void RedrawMinimap()
+        {
+            var map = _game.Map;
+            const int size = MinimapPixels;
+            if (_minimap == null)
+            {
+                _minimap = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+                _base = new Color32[size * size];
+                _pixels = new Color32[size * size];
+            }
+            if (_baseVersion != map.Version)
+            {
+                MinimapImage.BuildBase(map, size, _base);
+                _baseVersion = map.Version;
+            }
+            byte me = _game.PlayerTeam;
+            var vision = Field.VisionOf(me);
+            MinimapImage.ApplyFog(map, size, _base, vision, _pixels);
+
+            foreach (var e in Field.AllBuildingEntities())
+            {
+                byte team = Field.TeamOf(e);
+                var p = Field.PositionOf(e);
+                if (team != me && !vision.IsVisible(p)) continue;
+                int r = math.max(1, (int)math.round(Field.BuildingOf(e).Radius / (2f * map.HalfWidth) * size));
+                MinimapImage.Square(_pixels, size, MinimapImage.PixelOf(map, size, p), r, TeamColor(team, 0.75f));
+            }
+            var dots = new List<(float2, Color32)>();
+            foreach (var u in Field.Units())
+            {
+                if (u.Team != me && (!vision.IsVisible(u.Position) || u.IsHiddenFrom(me))) continue;
+                dots.Add((u.Position, TeamColor(u.Team, 1f)));
+            }
+            MinimapImage.Dots(_pixels, size, map, dots);
+            _minimap.SetPixels32(_pixels);
+            _minimap.Apply(false);
+        }
+
+        private static Color32 TeamColor(byte team, float brightness)
+        {
+            var c = UnitRenderer.TeamColors[math.min(team, UnitRenderer.TeamColors.Length - 1)] * brightness;
+            c.a = 1f;
+            return c;
+        }
+
+        // ── 그리기 ───────────────────────────────────────────
+
+        private GUIStyle _label, _button, _small;
+
+        private void Styles()
+        {
+            int fs = Mathf.RoundToInt(15 * Scale);
+            if (_label != null && _label.fontSize == fs) return;
+            _label = new GUIStyle(GUI.skin.label) { fontSize = fs, richText = true };
+            _label.normal.textColor = Color.white;
+            _small = new GUIStyle(_label) { fontSize = Mathf.RoundToInt(12 * Scale) };
+            _button = new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(12 * Scale), wordWrap = true, alignment = TextAnchor.MiddleCenter };
+        }
+
+        private void Panel(Rect r)
+        {
+            var old = GUI.color;
+            GUI.color = new Color(0.08f, 0.08f, 0.07f, 0.82f);
+            GUI.DrawTexture(r, _white);
+            GUI.color = old;
+        }
+
+        private void OnGUI()
+        {
+            if (Field == null || _white == null) return;
+            Styles();
+            DrawTop();
+            DrawMinimap();
+            DrawInfo();
+            DrawPanel();
+            if (_cursorHint != null && Mouse.current != null)
+            {
+                var g = Gui(Mouse.current.position.ReadValue());
+                GUI.Label(new Rect(g.x + 18f, g.y + 8f, 420f * Scale, 26f * Scale), _cursorHint, _label);
+            }
+        }
+
+        private void DrawTop()
+        {
+            var r = TopRect;
+            Panel(r);
+            byte me = _game.PlayerTeam;
+            var economy = Field.EconomyOf(me);
+            var units = Field.UnitsOf(me);
+            int workers = units.Count(IsWorker);
+            string food = economy != null ? $"식량 <b>{economy.Food:0}</b> / {economy.Capacity:0}" : "식량 -";
+            string starving = economy != null && economy.StarvingUnits > 0 ? $"   <color=#ff7060>굶주림 {economy.StarvingUnits}기</color>" : "";
+            int t = (int)_game.Session.GameTime;
+            GUI.Label(new Rect(10f * Scale, 4f * Scale, r.width, r.height), $"{food}   일꾼 {workers}   병력 {units.Count - workers}{starving}   {t / 60:00}:{t % 60:00}", _label);
+            if (_noticeTimer > 0f && _notice != null)
+                GUI.Label(new Rect(r.width * 0.5f - 150f * Scale, 4f * Scale, 300f * Scale, r.height), $"<color=#ffd060>{_notice}</color>", _label);
+        }
+
+        private void DrawMinimap()
+        {
+            var r = MinimapRect;
+            Panel(new Rect(r.x - 3, r.y - 3, r.width + 6, r.height + 6));
+            if (_minimap != null) GUI.DrawTexture(r, _minimap);
+            if (_rts == null) return;
+
+            // 카메라가 보는 지면 사각형
+            var v = _rts.VisibleGround(0f);
+            var map = _game.Map;
+            float2 a = MinimapImage.PixelOf(map, MinimapPixels, new float2(v.xMin, v.yMin));
+            float2 b = MinimapImage.PixelOf(map, MinimapPixels, new float2(v.xMax, v.yMax));
+            float sx = r.width / MinimapPixels, sy = r.height / MinimapPixels;
+            var box = Rect.MinMaxRect(r.xMin + a.x * sx, r.yMax - b.y * sy, r.xMin + b.x * sx, r.yMax - a.y * sy);
+            var old = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, 0.85f);
+            GUI.DrawTexture(new Rect(box.xMin, box.yMin, box.width, 1f), _white);
+            GUI.DrawTexture(new Rect(box.xMin, box.yMax - 1f, box.width, 1f), _white);
+            GUI.DrawTexture(new Rect(box.xMin, box.yMin, 1f, box.height), _white);
+            GUI.DrawTexture(new Rect(box.xMax - 1f, box.yMin, 1f, box.height), _white);
+            GUI.color = old;
+        }
+
+        private void DrawInfo()
+        {
+            var r = InfoRect;
+            if (r.width < 60f) return;
+            Panel(r);
+            var inner = new Rect(r.x + 10f * Scale, r.y + 6f * Scale, r.width - 20f * Scale, r.height - 12f * Scale);
+            if (HasUnits)
+            {
+                var groups = Selection.Selected.Where(Field.IsAlive).GroupBy(e => Field.TypeOf(e)?.Name ?? "?")
+                    .OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}");
+                GUI.Label(inner, $"<b>선택 {Selection.Selected.Count}기</b>\n" + string.Join("   ", groups), _label);
+            }
+            else if (_building != Entity.Null)
+            {
+                var b = Field.BuildingOf(_building);
+                var type = BuildingCatalog.Of(b.Kind);
+                string state = b.Complete ? $"체력 {Field.HealthOf(_building):0} / {type.MaxHp:0}" : $"짓는 중 {b.Progress * 100f:0}% (반경 안에 일꾼이 있어야 지어짐)";
+                string queue = Field.QueueLength(_building) > 0
+                    ? $"\n훈련: {UnitCatalog.All[math.max(0, b.Training)].Name} {(b.Training >= 0 ? b.TrainElapsed / EconomyRules.UnitCost(UnitCatalog.All[b.Training]).Seconds * 100f : 0f):0}% · 대기 {Field.QueueLength(_building)}/{EconomyRules.MaxQueue}"
+                    : "";
+                GUI.Label(inner, $"<b>{type.Name}</b>   {state}{queue}", _label);
+            }
+            else GUI.Label(inner, "유닛을 끌어 선택하거나 내 건물을 클릭하세요.", _small);
+        }
+
+        private void DrawPanel()
+        {
+            var r = PanelRect;
+            Panel(r);
+            float bw = 72f * Scale, bh = 56f * Scale, pad = 8f * Scale;
+            var buttons = PanelButtons();
+            for (int i = 0; i < buttons.Count && i < 12; i++)
+            {
+                int col = i % 3, row = i / 3;
+                var cell = new Rect(r.x + pad + col * bw, r.y + pad + row * bh, bw - 4f * Scale, bh - 4f * Scale);
+                var (label, active, action) = buttons[i];
+                var old = GUI.backgroundColor;
+                if (active) GUI.backgroundColor = new Color(0.4f, 1f, 0.4f);
+                if (GUI.Button(cell, label, _button)) action();
+                GUI.backgroundColor = old;
+            }
+        }
+
+        private List<(string Label, bool Active, System.Action Action)> PanelButtons()
+        {
+            var list = new List<(string, bool, System.Action)>();
+            if (HasUnits)
+            {
+                list.Add(("공격 이동\n(A)", _pending == Pending.AttackMove || Selection.PendingAttackMove, () => Begin(Pending.AttackMove)));
+                list.Add(("정지\n(S)", false, () => Selection.StopSelected()));
+                list.Add(("순찰\n(P)", _pending == Pending.Patrol, () => Begin(Pending.Patrol)));
+                if (HasWorkers)
+                {
+                    void Build(BuildingKind k, string key) => list.Add(($"{BuildingCatalog.Of(k).Name}\n({key}) {BuildingCatalog.Of(k).FoodCost:0}",
+                        _pending == Pending.Build && _buildKind == k, () => BeginBuild(k)));
+                    Build(BuildingKind.Farm, "F");
+                    Build(BuildingKind.Barracks, "B");
+                    Build(BuildingKind.Storehouse, "V");
+                    Build(BuildingKind.CommandCenter, "C");
+                    list.Add(($"흙길\n(R) 칸당 {EconomyRules.RoadCellCost(TerrainType.DirtRoad).Food:0}", _pending == Pending.Road && _roadKind == TerrainType.DirtRoad, () => BeginRoad(TerrainType.DirtRoad)));
+                    list.Add(($"돌길\n(T) 칸당 {EconomyRules.RoadCellCost(TerrainType.PavedRoad).Food:0}", _pending == Pending.Road && _roadKind == TerrainType.PavedRoad, () => BeginRoad(TerrainType.PavedRoad)));
+                }
+            }
+            else if (_building != Entity.Null)
+            {
+                var b = Field.BuildingOf(_building);
+                if (b.Kind == BuildingKind.CommandCenter)
+                    list.Add(($"일꾼\n(W) {EconomyRules.UnitCost(UnitCatalog.Worker).Food:0}", false, () => Train(UnitCatalog.Worker)));
+                else if (b.Kind == BuildingKind.Barracks)
+                    for (int i = 0; i < BarracksUnits.Length; i++)
+                    {
+                        var t = BarracksUnits[i];
+                        list.Add(($"{t.Name}\n({i + 1}) {EconomyRules.UnitCost(t).Food:0}", false, () => Train(t)));
+                    }
+            }
+            return list;
+        }
+    }
+}
