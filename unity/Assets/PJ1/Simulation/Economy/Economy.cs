@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Unity.Entities;
+using Unity.Mathematics;
 
 namespace PJ1.Simulation
 {
@@ -129,6 +130,24 @@ namespace PJ1.Simulation
             }
         }
 
+        /// <summary>길 한 칸의 비용(식량)과 일꾼 한 기로 짓는 시간(초). 돌길은 흙길 위에 깔아도 같은 값.</summary>
+        public static (float Food, float Seconds) RoadCellCost(TerrainType road)
+            => road == TerrainType.PavedRoad ? (5f, 6f) : (2f, 3f);
+
+        /// <summary>한 번에 정할 수 있는 길 칸 수.</summary>
+        public const int MaxRoadCells = 200;
+
+        /// <summary>
+        /// 이 칸에 이 길을 깔 수 있는지: 들판·숲(나무를 베고)·계곡, 돌길은 흙길 위에도. 산·절벽·협곡은 안 된다.
+        /// 이미 같은 길이거나 흙길을 돌길 위에 까는 것은 지을 것이 없다 (<see cref="RoadNeeded"/>).
+        /// </summary>
+        public static bool RoadBuildable(TerrainType current, TerrainType road)
+            => current == TerrainType.Field || current == TerrainType.Forest || current == TerrainType.Valley
+            || current == TerrainType.DirtRoad || current == TerrainType.PavedRoad;
+
+        public static bool RoadNeeded(TerrainType current, TerrainType road)
+            => current != road && !(road == TerrainType.DirtRoad && current == TerrainType.PavedRoad);
+
         /// <summary>건물을 세울 수 있는 지형 (들판·길·계곡). 산·숲·절벽·협곡 위는 안 된다 (산성은 나중에).</summary>
         public static bool Buildable(TerrainType type)
             => type == TerrainType.Field || type == TerrainType.DirtRoad || type == TerrainType.PavedRoad || type == TerrainType.Valley;
@@ -192,6 +211,38 @@ namespace PJ1.Simulation
         /// <summary>다른 건물과 겹친다.</summary>
         Overlap,
         NotEnoughFood,
+
+        /// <summary>길: 고른 칸이 모두 이미 그 길이다 (또는 짓는 중이다).</summary>
+        NothingToBuild,
+
+        /// <summary>길: 칸이 <see cref="EconomyRules.MaxRoadCells"/> 보다 많다.</summary>
+        TooLong,
+
+        /// <summary>길 종류가 흙길·돌길이 아니다.</summary>
+        NotARoad,
+    }
+
+    /// <summary>짓는 중인 길 (자리를 정한 칸들). 칸마다 반경 안 일꾼이 있는 동안 저절로 지어지고, 다 지으면 그 칸 지형이 길로 바뀐다.</summary>
+    public sealed class RoadSite
+    {
+        internal RoadSite(byte team, TerrainType road, List<int2> cells)
+        {
+            Team = team;
+            Road = road;
+            Cells = cells;
+            Progress = new float[cells.Count];
+        }
+
+        public byte Team { get; }
+        public TerrainType Road { get; }
+
+        /// <summary>지을 칸 (시작점에서 끝점 순서).</summary>
+        public IReadOnlyList<int2> Cells { get; }
+
+        /// <summary>칸별 진행 0~1.</summary>
+        public float[] Progress { get; }
+        public int BuiltCells { get; internal set; }
+        public bool Complete => BuiltCells == Cells.Count;
     }
 
     public enum TrainResult

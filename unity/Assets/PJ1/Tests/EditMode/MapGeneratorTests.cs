@@ -77,11 +77,11 @@ namespace PJ1.Tests
             }
         }
 
-        /// <summary>게임과 같은 512칸 큰 맵 (팀 4개 시작 평지). 기대값은 core 가 만든 맵의 해시다.</summary>
-        [TestCase(12345, "AC40ADE960D2D2C7")]
-        [TestCase(19435242, "F0472A30505D186C")]
-        [TestCase(7, "4BEAA69109A1E702")]
-        public void 큰_맵은_같은_시드면_core_와_같다(int seed, string expected)
+        /// <summary>게임과 같은 512칸 큰 맵 (팀 4개 시작 평지). 기대값은 2026-12-16 흙길 1~2개로 바꾼 뒤의 해시다.</summary>
+        [TestCase(12345, "7C39AA727401A268")]
+        [TestCase(19435242, "B7D85862FA5CD29A")]
+        [TestCase(7, "7B3D6076328F374F")]
+        public void 큰_맵은_같은_시드면_늘_같다(int seed, string expected)
         {
             var o = new MapGenOptions
             {
@@ -91,12 +91,12 @@ namespace PJ1.Tests
             Assert.That(Hash(MapGenerator.Generate(o)), Is.EqualTo(expected));
         }
 
-        [TestCase(1, "6B3458ED953A4DEC")]
-        [TestCase(2, "74DD0C9F75EF14B2")]
-        [TestCase(3, "89ADC613330C6DBF")]
-        [TestCase(4, "8554612FA2000E2E")]
-        [TestCase(5, "23B2E63AFCB469C9")]
-        public void 작은_맵은_같은_시드면_core_와_같다(int seed, string expected)
+        [TestCase(1, "B638FAA8AF12CC05")]
+        [TestCase(2, "14CF4C306E9DA78B")]
+        [TestCase(3, "DC3E77D2AD7EDBA5")]
+        [TestCase(4, "9F5BD79646138B51")]
+        [TestCase(5, "BC732F56B64AF49D")]
+        public void 작은_맵은_같은_시드면_늘_같다(int seed, string expected)
         {
             var o = new MapGenOptions { Seed = seed, FlatZones = new[] { (new float2(-36, -18), 14f), (new float2(32, 12), 14f) } };
             Assert.That(Hash(MapGenerator.Generate(o)), Is.EqualTo(expected));
@@ -136,9 +136,11 @@ namespace PJ1.Tests
         {
             var present = Present(Small(seed));
             // 절벽은 드물어서 작은 맵에서는 없을 수도 있다 (여러 맵 기준 검사는 아래)
-            foreach (var t in new[] { TerrainType.Field, TerrainType.Forest, TerrainType.Mountain, TerrainType.PavedRoad, TerrainType.DirtRoad })
+            foreach (var t in new[] { TerrainType.Field, TerrainType.Forest, TerrainType.Mountain, TerrainType.DirtRoad })
                 Assert.That(present.Contains(t), $"시드 {seed}: {t} 없음");
             Assert.That(present.Contains(TerrainType.Valley) || present.Contains(TerrainType.Canyon), $"시드 {seed}: 강·협곡 없음");
+            // 돌길(포장도로)은 플레이어가 짓는다 — 맵에는 흙길만
+            Assert.That(present.Contains(TerrainType.PavedRoad), Is.False, $"시드 {seed}: 돌길이 있음");
         }
 
         [Test]
@@ -146,7 +148,7 @@ namespace PJ1.Tests
         {
             var present = new HashSet<TerrainType>();
             foreach (int seed in Seeds) present.UnionWith(Present(Small(seed)));
-            Assert.That(present.Count, Is.EqualTo(Enum.GetValues(typeof(TerrainType)).Length));
+            Assert.That(present.Count, Is.EqualTo(Enum.GetValues(typeof(TerrainType)).Length - 1));   // 돌길만 빼고
         }
 
         static HashSet<TerrainType> Present(TerrainMap map)

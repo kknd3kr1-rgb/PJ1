@@ -241,6 +241,76 @@ namespace PJ1.Tests
             Assert.That(weak, Is.EqualTo(normal * EconomyRules.StarvingEfficiency).Within(0.01f));
         }
 
+        // ── 길 ───────────────────────────────────────────────
+
+        [Test]
+        public void 흙길은_칸당_비용을_내고_일꾼_반경_안_칸부터_지어져_지형이_바뀐다()
+        {
+            using var field = Open();
+            var worker = field.Spawn(UnitCatalog.Worker, 0, new float2(0, 1));
+            var economy = field.StartEconomy(0);
+            Assert.That(field.PlaceRoad(0, TerrainType.DirtRoad, new float2(-6, 0.5f), new float2(6, 0.5f), out var site), Is.EqualTo(PlaceResult.Ok));
+            Assert.That(site.Cells.Count, Is.EqualTo(7));   // 칸 중심 x = -5 … 7
+            Assert.That(economy.Food, Is.EqualTo(EconomyRules.StartFood - 7 * EconomyRules.RoadCellCost(TerrainType.DirtRoad).Food));
+
+            // 일꾼 한 기가 반경(4m + 반 칸) 안 6칸을 한 칸씩: 6 × 3초
+            Run(field, 6 * EconomyRules.RoadCellCost(TerrainType.DirtRoad).Seconds + 2f);
+            Assert.That(site.BuiltCells, Is.EqualTo(6));
+            Assert.That(field.Terrain[field.Terrain.CellOf(new float2(-5, 1)).x, field.Terrain.CellOf(new float2(-5, 1)).y], Is.EqualTo(TerrainType.DirtRoad));
+            var last = field.Terrain.CellOf(new float2(7, 1));
+            Assert.That(field.Terrain[last.x, last.y], Is.EqualTo(TerrainType.Field));   // 7m 떨어진 칸은 아직
+
+            field.IssueMove(new[] { worker }, new float2(7, 3));
+            Run(field, 8f);
+            Assert.That(field.Terrain[last.x, last.y], Is.EqualTo(TerrainType.DirtRoad));
+            Assert.That(site.Complete, Is.True);
+            Assert.That(field.RoadSites, Is.Empty);
+        }
+
+        [Test]
+        public void 길은_산_위나_탐색하지_않은_곳에는_못_깔고_돌길은_흙길_위에_깐다()
+        {
+            var map = new TerrainMap(100, 100, 2f);
+            map.Fill(55, 45, 60, 55, TerrainType.Mountain);   // x 10~22m 산
+            map.Fill(45, 40, 55, 40, TerrainType.DirtRoad);   // y -19m 흙길
+            using var field = new Battlefield(map);
+            field.Spawn(UnitCatalog.Worker, 0, new float2(0, -10));
+            field.StartEconomy(0, food: 1000);
+
+            Assert.That(field.CanPlaceRoad(0, TerrainType.Forest, new float2(-4, 0), new float2(4, 0), out _), Is.EqualTo(PlaceResult.NotARoad));
+            Assert.That(field.CanPlaceRoad(0, TerrainType.DirtRoad, new float2(0, 1), new float2(16, 1), out _), Is.EqualTo(PlaceResult.BadTerrain));
+            Assert.That(field.CanPlaceRoad(0, TerrainType.DirtRoad, new float2(-60, 60), new float2(-40, 60), out _), Is.EqualTo(PlaceResult.Unexplored));
+            Assert.That(field.CanPlaceRoad(0, TerrainType.DirtRoad, new float2(-8, -19), new float2(8, -19), out _), Is.EqualTo(PlaceResult.NothingToBuild));
+            Assert.That(field.CanPlaceRoad(0, TerrainType.PavedRoad, new float2(-8, -19), new float2(8, -19), out var paved), Is.EqualTo(PlaceResult.Ok));
+            Assert.That(paved.Count, Is.EqualTo(9));
+
+            // 짓는 중인 칸은 다시 정하지 않는다
+            Assert.That(field.PlaceRoad(0, TerrainType.DirtRoad, new float2(-4, -6), new float2(4, -6), out _), Is.EqualTo(PlaceResult.Ok));
+            Assert.That(field.CanPlaceRoad(0, TerrainType.DirtRoad, new float2(-4, -6), new float2(4, -6), out _), Is.EqualTo(PlaceResult.NothingToBuild));
+
+            field.StartEconomy(0, food: 1f);
+            Assert.That(field.CanPlaceRoad(0, TerrainType.PavedRoad, new float2(-8, -19), new float2(8, -19), out _), Is.EqualTo(PlaceResult.NotEnoughFood));
+        }
+
+        [Test]
+        public void 다_지은_돌길_위에서는_빨리_움직인다()
+        {
+            using var field = Open();
+            field.StartEconomy(0, food: 1000);
+            for (int i = 0; i < 5; i++) field.Spawn(UnitCatalog.Worker, 0, new float2(-8 + i * 4, 4));
+            field.PlaceRoad(0, TerrainType.PavedRoad, new float2(-10, 0.5f), new float2(10, 0.5f), out var site);
+            Run(field, 40f);
+            Assert.That(site.Complete, Is.True);
+
+            var onRoad = field.Spawn(UnitCatalog.Swordsman, 0, new float2(-9, 1));
+            var onField = field.Spawn(UnitCatalog.Swordsman, 0, new float2(-9, -30));
+            field.IssueMove(new[] { onRoad }, new float2(10, 1));
+            field.IssueMove(new[] { onField }, new float2(10, -30));
+            Run(field, 2f);
+            float ratio = field.MotionOf(onRoad).DistanceTravelled / field.MotionOf(onField).DistanceTravelled;
+            Assert.That(ratio, Is.EqualTo(TerrainTable.Of(TerrainType.PavedRoad).InfantrySpeed).Within(0.05f));
+        }
+
         // ── AI ───────────────────────────────────────────────
 
         [Test]

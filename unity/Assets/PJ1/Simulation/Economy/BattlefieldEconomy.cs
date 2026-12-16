@@ -177,7 +177,10 @@ namespace PJ1.Simulation
         {
             if (!_economyQueries) return;   // 경제도 건물도 없는 판
             if (TickNumber % EconomyRules.UpdateIntervalTicks == 0)
+            {
                 UpdateBuildings(SimTime.TickSeconds * EconomyRules.UpdateIntervalTicks);
+                UpdateRoads(SimTime.TickSeconds * EconomyRules.UpdateIntervalTicks);
+            }
             if (_economies.Count > 0 && TickNumber % EconomyRules.SupplyIntervalTicks == 3)
                 UpdateSupply(SimTime.TickSeconds * EconomyRules.SupplyIntervalTicks);
         }
@@ -189,16 +192,7 @@ namespace PJ1.Simulation
             var em = EntityManager;
 
             // 짓는 중인 건물이 있을 때만 일꾼 위치를 모은다
-            List<(float2 Position, byte Team)> workers = null;
-            if (buildings.Any(b => !b.Building.Complete))
-            {
-                workers = new List<(float2, byte)>();
-                using var positions = _workerQuery.ToComponentDataArray<Position>(Allocator.Temp);
-                using var teams = _workerQuery.ToComponentDataArray<Team>(Allocator.Temp);
-                using var cores = _workerQuery.ToComponentDataArray<UnitCore>(Allocator.Temp);
-                for (int i = 0; i < cores.Length; i++)
-                    if (cores[i].TypeId == UnitCatalog.Worker.Id) workers.Add((positions[i].Value, teams[i].Value));
-            }
+            var workers = buildings.Any(b => !b.Building.Complete) ? Workers() : null;
 
             bool completed = false;
             foreach (var info in buildings)
@@ -236,6 +230,18 @@ namespace PJ1.Simulation
             }
             if (completed) RecomputeCapacity();
             Changed();
+        }
+
+        /// <summary>살아 있는 일꾼의 위치와 팀.</summary>
+        List<(float2 Position, byte Team)> Workers()
+        {
+            var workers = new List<(float2, byte)>();
+            using var positions = _workerQuery.ToComponentDataArray<Position>(Allocator.Temp);
+            using var teams = _workerQuery.ToComponentDataArray<Team>(Allocator.Temp);
+            using var cores = _workerQuery.ToComponentDataArray<UnitCore>(Allocator.Temp);
+            for (int i = 0; i < cores.Length; i++)
+                if (cores[i].TypeId == UnitCatalog.Worker.Id) workers.Add((positions[i].Value, teams[i].Value));
+            return workers;
         }
 
         /// <summary>대기열 맨 앞 병력을 훈련하고, 시간이 차면 건물 앞에 만든다.</summary>

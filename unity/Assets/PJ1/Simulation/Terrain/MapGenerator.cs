@@ -38,7 +38,7 @@ namespace PJ1.Simulation
     /// <summary>
     /// 시드 기반 랜덤 맵 생성 (core/MapGenerator.cs 명세, 같은 시드면 core 와 같은 맵). 게임 시작 때 한 번 돈다.
     /// 단계: ① 산맥 노이즈로 산, 습도 노이즈로 숲 ② 산 높이: 가장자리 1단계에서 안쪽으로 한 단계씩 높아짐
-    ///       ③ 강(계곡 띠)·협곡(산을 꿰뚫는 좁은 통로) 1~3개 ④ 산 경사면을 따라 드문 절벽 줄기 ⑤ 도로
+    ///       ③ 강(계곡 띠)·협곡(산을 꿰뚫는 좁은 통로) 1~3개 ④ 산 경사면을 따라 드문 절벽 줄기 ⑤ 흙길 1~2개
     ///       ⑥ 평지 강제 영역 ⑦ 고립된 지역을 협곡으로 이어 모든 통행 가능 칸이 연결되게 보장.
     /// </summary>
     public static class MapGenerator
@@ -91,16 +91,16 @@ namespace PJ1.Simulation
             int runs = Math.Max(1, (int)MathF.Round(o.Width * o.Height / (float)Math.Max(1, o.CellsPerCliffRun)));
             for (int i = 0; i < runs; i++) AddCliffRun(map, rng, rng.Next(6, 7 + Math.Min(o.Width, o.Height) / 12));
 
-            // ⑤ 도로: 동서를 잇는 포장도로 하나, 남북 가장자리에서 들어오는 흙도로 둘
-            var pavedFrom = map.CenterOf(0, rng.Next(o.Height / 4, o.Height * 3 / 4));
-            var pavedTo = map.CenterOf(o.Width - 1, rng.Next(o.Height / 4, o.Height * 3 / 4));
-            var pavedCells = PaintRoad(map, pavedFrom, pavedTo, TerrainType.PavedRoad, 2);
-
-            for (int i = 0; i < 2; i++)
+            // ⑤ 도로: 흙길만 1~2개 (사용자 결정 2026-12-16 — 그 밖의 흙길·돌길은 플레이어가 짓는다).
+            //    동서를 잇는 흙길 하나(폭 2칸), 반쯤은 남북 가장자리 하나에서 그 길로 들어오는 흙길(폭 1칸)을 더한다.
+            var mainFrom = map.CenterOf(0, rng.Next(o.Height / 4, o.Height * 3 / 4));
+            var mainTo = map.CenterOf(o.Width - 1, rng.Next(o.Height / 4, o.Height * 3 / 4));
+            var mainCells = PaintRoad(map, mainFrom, mainTo, TerrainType.DirtRoad, 2);
+            if (rng.Next(2) == 1)
             {
-                int edgeY = i == 0 ? 0 : o.Height - 1;
+                int edgeY = rng.Next(2) == 0 ? 0 : o.Height - 1;
                 var from = map.CenterOf(rng.Next(o.Width / 5, o.Width * 4 / 5), edgeY);
-                var join = pavedCells.Count > 0 ? pavedCells[rng.Next(pavedCells.Count)] : map.CenterOf(o.Width / 2, o.Height / 2);
+                var join = mainCells.Count > 0 ? mainCells[rng.Next(mainCells.Count)] : map.CenterOf(o.Width / 2, o.Height / 2);
                 PaintRoad(map, from, join, TerrainType.DirtRoad, 1);
             }
 
