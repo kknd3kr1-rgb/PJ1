@@ -79,6 +79,7 @@ namespace PJ1.Presentation
         public int SelectInRect(Rect screenRect, bool additive)
         {
             if (!additive) ClearSelection();
+            Version++;
             int added = 0;
             foreach (var u in Field.Units())
             {
@@ -101,6 +102,7 @@ namespace PJ1.Presentation
         {
             var hit = Pick(screen, mine: true);
             if (!additive) ClearSelection();
+            Version++;
             if (hit == Entity.Null) return hit;
             if (_selectedSet.Add(hit)) _selected.Add(hit);
             else if (additive)
@@ -115,6 +117,20 @@ namespace PJ1.Presentation
         {
             _selected.Clear();
             _selectedSet.Clear();
+            Version++;
+        }
+
+        /// <summary>선택이 바뀔 때마다 오르는 번호 (HUD 가 부대 단위로 넓힐 때를 알기 위해).</summary>
+        public int Version { get; private set; }
+
+        /// <summary>선택을 이 유닛들로 바꾼다 (부대 단위 선택·부대 카드).</summary>
+        public void SetSelection(IEnumerable<Entity> units)
+        {
+            _selected.Clear();
+            _selectedSet.Clear();
+            foreach (var u in units)
+                if (_selectedSet.Add(u)) _selected.Add(u);
+            Version++;
         }
 
         /// <summary>화면 지점에 가장 가까운 유닛 (mine: 내 유닛만 / 아니면 적만). 없으면 Entity.Null.</summary>

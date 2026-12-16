@@ -79,6 +79,11 @@ namespace PJ1.Simulation
             Battlefield = new Battlefield(Map) { Strategic = StrategicPoints.Find(Map) };
 
             for (int t = 0; t < Teams; t++) SpawnArmy((byte)t);
+            for (int t = 0; t < Teams; t++)   // 시작 군대는 부대(F1 부터, 부대당 최대 200기)로 나눠 넣는다 (부대 단위 운용)
+            {
+                var roster = Battlefield.SquadsOf((byte)t);
+                foreach (var u in Battlefield.UnitsOf((byte)t)) roster.EnlistNew(u, _ => true);
+            }
             if (o.Economy)   // 사령부는 군대 대열 뒤쪽 시작 평지 안에 (EconomySetup.cs)
                 for (int t = 0; t < Teams; t++)
                     EconomySetup.StartTeam(Battlefield, (byte)t, EconomySetup.HomeBehind(Map, StartOf(t), -StartOf(t), side / 2f + 8f), -StartOf(t));

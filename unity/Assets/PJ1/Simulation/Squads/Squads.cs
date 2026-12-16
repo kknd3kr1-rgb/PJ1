@@ -69,7 +69,24 @@ namespace PJ1.Simulation
         public static SquadPreset Of(params SquadSlot[] slots) => new SquadPreset(NameFor(slots), slots);
     }
 
-    /// <summary>부대 하나 (카드 한 장). 프리셋에 맞는 병종만 받는다.</summary>
+    /// <summary>부대 운용 규칙 수치 (사용자 결정 2026-12-16 부대 단위 운용, 수치는 임시값).</summary>
+    public static class SquadRules
+    {
+        /// <summary>새 병력은 완성된 사령부에서 이 거리 안에 있는 부대(빈 부대는 늘 해당)로만 편입된다.</summary>
+        public const float HomeRadius = 40f;
+
+        /// <summary>부대원 한 명이 지니는 식량 (보급 밖 소비 5분치).</summary>
+        public const float FoodPerMember = EconomyRules.SupplyFoodPerSecond * 300f;
+
+        /// <summary>산성 목책 밖으로 이 거리까지 주둔하면 산성 창고에서 부대 식량을 채운다.</summary>
+        public const float FortressReach = 10f;
+
+        /// <summary>산성 창고는 팀 식량에서 초당 이만큼 옮겨 채운다. 목책 밖 <see cref="SiegeReach"/> 안에 적이 있으면 (포위) 끊긴다.</summary>
+        public const float FortressRefillPerSecond = 2f;
+        public const float SiegeReach = 20f;
+    }
+
+    /// <summary>부대 하나 (카드 한 장). 프리셋이 있으면 맞는 병종만, 없으면 아무 병종이나 <see cref="SquadRoster.MaxSquadSize"/> 까지 받는다 (자동 편입).</summary>
     public sealed class Squad
     {
         internal readonly List<Entity> Members = new List<Entity>();
@@ -85,6 +102,17 @@ namespace PJ1.Simulation
         public IReadOnlyList<Entity> Units => Members;
 
         public int Count => Members.Count;
+
+        /// <summary>부대가 지닌 식량 (부대원 수 × <see cref="SquadRules.FoodPerMember"/> 까지). 보급 밖에서 줄고, 사령부·저장소·산성 근처에서 채운다.</summary>
+        public float Food { get; internal set; }
+
+        public float FoodCapacity => Count * SquadRules.FoodPerMember;
+
+        /// <summary>부대 식량을 정한다 (판 시작 설정·시험용, 0~최대로 자름).</summary>
+        public void SetFood(float food) => Food = Math.Max(0f, Math.Min(FoodCapacity, food));
+
+        /// <summary>지난 보급 판정 때 식량이 떨어져 굶주렸는지.</summary>
+        public bool Starving { get; internal set; }
     }
 
     /// <summary>
@@ -182,11 +210,37 @@ namespace PJ1.Simulation
             if (freed) EnlistAllUnassigned();
         }
 
+        /// <summary>죽은 부대원만 뺀다 (미지정 채우기 없이, 자동 편입은 <see cref="Battlefield"/> 가 사령부 근처에서 한다).</summary>
+        internal void RemoveDead(Squad squad)
+        {
+            for (int i = squad.Members.Count - 1; i >= 0; i--)
+                if (!_field.IsAlive(squad.Members[i])) Remove(squad, squad.Members[i]);
+        }
+
         /// <summary>미지정 유닛을 모두 빈자리에 넣어 본다.</summary>
         public void EnlistAllUnassigned()
         {
             if (!_squads.Any(s => s.Preset != null && s.Count < s.Preset.Total)) return;   // 빈자리가 없으면 훑지 않는다
             foreach (var unit in Unassigned.ToList()) Enlist(unit);
+        }
+
+        /// <summary>
+        /// 새 병력 자동 편입 (부대 단위 운용): eligible 인 부대 중 preferred(병영이 지정한 부대) → 프리셋 빈자리가 있는 앞 부대 →
+        /// 프리셋 없는 부대(빈 부대 포함, 아무 병종이나 최대 인원까지) 순으로 넣는다. 넣은 부대, 없으면 null.
+        /// </summary>
+        public Squad EnlistNew(Entity unit, Func<Squad, bool> eligible, int? preferred = null)
+        {
+            if (_squadOf.TryGetValue(unit, out int already)) return _squads[already];
+            if (!_field.IsAlive(unit) || _field.EntityManager.GetComponentData<Team>(unit).Value != Team) return null;
+            string key = KeyOf(unit);
+            bool Free(Squad s) => s.Preset == null && s.Count < MaxSquadSize;
+            Squad pick = null;
+            if (preferred is int p && p >= 0 && p < _squads.Length && eligible(_squads[p]) && (HasRoom(_squads[p], key) || Free(_squads[p]))) pick = _squads[p];
+            pick ??= _squads.FirstOrDefault(s => eligible(s) && HasRoom(s, key));
+            pick ??= _squads.FirstOrDefault(s => eligible(s) && Free(s));
+            if (pick == null) return null;
+            Add(pick, unit, key);
+            return pick;
         }
 
         bool HasRoom(Squad squad, string unitKey)
@@ -203,6 +257,7 @@ namespace PJ1.Simulation
             squad.KeyCounts[unitKey] = n + 1;
             _squadOf[unit] = squad.Index;
             _keyOf[unit] = unitKey;
+            squad.Food = Math.Min(squad.FoodCapacity, squad.Food + SquadRules.FoodPerMember);   // 새 부대원은 제 몫을 지니고 온다
         }
 
         void Remove(Squad squad, Entity unit)
@@ -214,6 +269,7 @@ namespace PJ1.Simulation
                 squad.KeyCounts[key]--;
             }
             _squadOf.Remove(unit);
+            squad.Food = Math.Min(squad.Food, squad.FoodCapacity);
         }
     }
 

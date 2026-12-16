@@ -97,13 +97,14 @@ namespace PJ1.Simulation
         };
 
         /// <summary>
-        /// 산성: 비싸고 오래 걸리는 대신 목책 안 받는 피해 ×0.7, 망루 시야 32m, 보급 25m (임시값).
-        /// 반경·식량 보유량·주둔 수는 단계마다 다르다 (<see cref="EconomyRules.FortressLevels"/>, 여기 Radius 는 1단계).
+        /// 산성: 비싸고 오래 걸리는 대신 목책 안 받는 피해 ×0.7, 망루 시야 32m (임시값).
+        /// 반경·창고 크기·주둔 수는 단계마다 다르다 (<see cref="EconomyRules.FortressLevels"/>, 여기 Radius 는 1단계).
+        /// 팀 보급 출발점이 아니라 자기 창고로 주변 부대 식량을 채운다 (<see cref="SquadRules"/>).
         /// </summary>
         public static readonly BuildingType Fortress = new BuildingType
         {
             Kind = BuildingKind.Fortress, Name = "산성", FoodCost = 800, BuildSeconds = 150, MaxHp = 3000, Radius = 10,
-            SupplyRadius = 25, Sight = 32, MinMountainLevel = 3, GarrisonDamageTaken = 0.7f, Palisade = true,
+            Sight = 32, MinMountainLevel = 3, GarrisonDamageTaken = 0.7f, Palisade = true,
         };
 
         /// <summary>종류 순서 = <see cref="BuildingKind"/> 값.</summary>
@@ -226,9 +227,11 @@ namespace PJ1.Simulation
         /// <summary>산성 단계 수치 (1부터).</summary>
         public static FortressLevel Fortress(int level) => FortressLevels[math.clamp(level, 1, MaxFortressLevel) - 1];
 
-        /// <summary>완성된 건물의 식량 보유량 (산성은 단계별).</summary>
-        public static float CapacityOf(in Building b)
-            => b.Kind == BuildingKind.Fortress ? Fortress(b.Level).Capacity : BuildingCatalog.Of(b.Kind).Capacity;
+        /// <summary>완성된 건물이 늘리는 팀 식량 보유량 (산성은 팀 보유량이 아니라 자기 창고 <see cref="StockCapacityOf"/>).</summary>
+        public static float CapacityOf(in Building b) => BuildingCatalog.Of(b.Kind).Capacity;
+
+        /// <summary>산성 창고 크기 (단계별, 다른 건물은 0).</summary>
+        public static float StockCapacityOf(in Building b) => b.Kind == BuildingKind.Fortress ? Fortress(b.Level).Capacity : 0f;
 
         /// <summary>목책 안 보너스를 받을 수 있는 유닛 수 (산성 단계별, 다른 건물은 0).</summary>
         public static int GarrisonOf(in Building b) => b.Kind == BuildingKind.Fortress ? Fortress(b.Level).Garrison : 0;
@@ -287,6 +290,9 @@ namespace PJ1.Simulation
         /// <summary>산성 단계 (1부터, 다른 건물은 1). 증설 중이면 Upgrading 이고 진행은 <see cref="Progress"/> 를 다시 0~1 로 쓴다.</summary>
         public byte Level;
         public bool Upgrading;
+
+        /// <summary>산성 창고의 식량 (팀 식량에서 옮겨 채우고, 주변 부대 식량을 채우는 데 쓴다).</summary>
+        public float Stock;
 
         /// <summary>훈련 중인 병종 번호 (-1 = 없음)와 지난 시간 (초).</summary>
         public int Training;

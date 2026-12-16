@@ -704,8 +704,8 @@ namespace PJ1.Tests
             var scout = field.Spawn(UnitCatalog.Scout, 0, new float2(1, 1));
             field.Stop(new[] { scout });
             Run(field, 0.2f);
-            float capacity1 = field.EconomyOf(0).Capacity;
-            Assert.That(capacity1, Is.EqualTo(EconomyRules.Fortress(1).Capacity));
+            Assert.That(EconomyRules.StockCapacityOf(field.BuildingOf(fort)), Is.EqualTo(EconomyRules.Fortress(1).Capacity));
+            Assert.That(field.EconomyOf(0).Capacity, Is.EqualTo(0f), "산성 창고는 팀 보유량이 아님");
 
             float food = field.EconomyOf(0).Food;
             Assert.That(field.Upgrade(fort), Is.EqualTo(PlaceResult.Ok));
@@ -722,7 +722,7 @@ namespace PJ1.Tests
             Assert.That(b.Level, Is.EqualTo(2));
             Assert.That(b.Upgrading, Is.False);
             Assert.That(b.Radius, Is.EqualTo(EconomyRules.Fortress(2).Radius));
-            Assert.That(field.EconomyOf(0).Capacity, Is.EqualTo(EconomyRules.Fortress(2).Capacity));
+            Assert.That(EconomyRules.StockCapacityOf(b), Is.EqualTo(EconomyRules.Fortress(2).Capacity));
             var dir = math.normalize(new float2(1, 1));   // 성문 사이 북동쪽
             var oldWall = field.Terrain.CellOf(new float2(1, 1) + dir * EconomyRules.Fortress(1).Radius);
             var newWall = field.Terrain.CellOf(new float2(1, 1) + dir * EconomyRules.Fortress(2).Radius);
@@ -804,7 +804,6 @@ namespace PJ1.Tests
             field.StartEconomy(1);
             var fort = field.SpawnBuilding(BuildingKind.Fortress, 0, new float2(1, 1));
             Run(field, 0.2f);
-            Assert.That(field.EconomyOf(0).Capacity, Is.EqualTo(EconomyRules.Fortress(1).Capacity));
 
             var raider = field.Spawn(UnitCatalog.Spearman, 1, new float2(1, 4));
             field.Stop(new[] { raider });
@@ -815,8 +814,7 @@ namespace PJ1.Tests
             Run(field, EconomyRules.CaptureSeconds / 2f + 1f);
             Assert.That(field.TeamOf(fort), Is.EqualTo(1), "점령됨");
             Assert.That(field.FortressesCaptured, Is.EqualTo(1));
-            Assert.That(field.EconomyOf(0).Capacity, Is.EqualTo(0f));
-            Assert.That(field.EconomyOf(1).Capacity, Is.EqualTo(EconomyRules.Fortress(1).Capacity));
+            Assert.That(field.BuildingOf(fort).Stock, Is.GreaterThan(0f), "창고 식량도 새 주인에게");
             Assert.That(field.GateOpen(fort), Is.False, "새 주인 병력이 안에 있어 닫힘");
             var gate = EconomyRules.GateCells(field.Terrain, new float2(1, 1), BuildingCatalog.Fortress.Radius)[0];
             Assert.That(field.Terrain.GateAt(gate.x, gate.y), Is.EqualTo(2), "1팀만 지나감");

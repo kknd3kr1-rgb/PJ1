@@ -68,6 +68,8 @@ namespace PJ1.EditorTools
                 int picked = selection.SelectInRect(rect, additive: false);
                 Check(picked == mine.Count && selection.Selected.Count == mine.Count, $"드래그 선택: {picked}/{mine.Count}기");
                 Check(selection.Selected.All(e => field.EntityManager.GetComponentData<Team>(e).Value == game.PlayerTeam), "드래그 선택은 내 유닛만");
+                var roster = field.SquadsOf(game.PlayerTeam);   // 부대 단위 운용: 시작 군대는 모두 부대에 든다
+                Check(mine.Where(e => field.TypeOf(e)?.Id != UnitCatalog.Worker.Id).All(e => roster.SquadOf(e).HasValue), $"시작 군대(일꾼 제외)가 모두 부대에 듦 (F1 {roster.Squads[0].Count}기, F2 {roster.Squads[1].Count}기)");
 
                 // 3) 빈 땅 클릭은 선택을 비우고, 유닛 클릭은 그 유닛 하나만
                 var one = mine[mine.Count / 2];

@@ -83,13 +83,14 @@ namespace PJ1.Presentation
         private Rect PanelRect { get { float w = 3 * 72f * Scale + 16f * Scale, h = 4 * 56f * Scale + 16f * Scale, m = 10f * Scale; return new Rect(Screen.width - m - w, Screen.height - m - h, w, h); } }
         private Rect InfoRect { get { var mm = MinimapRect; var p = PanelRect; float h = 110f * Scale; return new Rect(mm.xMax + 10f * Scale, Screen.height - 10f * Scale - h, p.xMin - mm.xMax - 20f * Scale, h); } }
         private Rect TopRect => new Rect(0, 0, Screen.width, 30f * Scale);
+        private Rect SquadBarRect { get { var i = InfoRect; float h = 46f * Scale; return new Rect(i.x, i.y - h - 6f * Scale, i.width, h); } }
 
         private static Rect Gui(Vector2 screen) => new Rect(screen.x, Screen.height - screen.y, 0, 0);
 
         private bool OverHud(Vector2 screen)
         {
             var g = new Vector2(screen.x, Screen.height - screen.y);
-            return MinimapRect.Contains(g) || PanelRect.Contains(g) || InfoRect.Contains(g) || TopRect.Contains(g);
+            return MinimapRect.Contains(g) || PanelRect.Contains(g) || InfoRect.Contains(g) || TopRect.Contains(g) || SquadBarRect.Contains(g);
         }
 
         // ── 클릭 가져가기 ──────────────────────────────────────
@@ -141,10 +142,12 @@ namespace PJ1.Presentation
                 if (Field.IsBuilding(_building)) Notice("산성을 빼앗겼다");   // 점령당한 산성
                 _building = Entity.Null;
             }
+            ExpandSelectionToSquads();
             if (Selection != null && Selection.Selected.Count > 0) _building = Entity.Null;
 
             if (Mouse.current != null) Takes(Mouse.current.position.ReadValue());   // 이번 프레임 판정을 먼저 정해 둔다 (선택 쪽과 같은 답)
             HandleKeys();
+            HandleSquadKeys();
             HandleMouse();
             UpdateCursorHint();
 
@@ -457,6 +460,7 @@ namespace PJ1.Presentation
             Styles();
             DrawTop();
             DrawMinimap();
+            DrawSquadBar();
             DrawInfo();
             DrawPanel();
             if (_cursorHint != null && Mouse.current != null)
@@ -515,7 +519,10 @@ namespace PJ1.Presentation
             {
                 var groups = Selection.Selected.Where(Field.IsAlive).GroupBy(e => Field.TypeOf(e)?.Name ?? "?")
                     .OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}");
-                GUI.Label(inner, $"<b>선택 {Selection.Selected.Count}기</b>\n" + string.Join("   ", groups), _label);
+                var roster = Roster;
+                var squadNames = Selection.Selected.Select(u => roster.SquadOf(u)).Where(s => s.HasValue).Select(s => s.Value).Distinct().OrderBy(s => s)
+                    .Select(s => { var q = roster.Squads[s]; return $"F{s + 1} 식량 {(q.FoodCapacity > 0f ? q.Food / q.FoodCapacity * 100f : 0f):0}%{(q.Starving ? " <color=#ff7060>굶주림</color>" : "")}"; });
+                GUI.Label(inner, $"<b>선택 {Selection.Selected.Count}기</b>   {string.Join("  ", squadNames)}\n" + string.Join("   ", groups), _label);
             }
             else if (_building != Entity.Null)
             {
@@ -528,6 +535,8 @@ namespace PJ1.Presentation
                     ? $"\n훈련: {UnitCatalog.All[math.max(0, b.Training)].Name} {(b.Training >= 0 ? b.TrainElapsed / EconomyRules.UnitCost(UnitCatalog.All[b.Training]).Seconds * 100f : 0f):0}% · 대기 {Field.QueueLength(_building)}/{EconomyRules.MaxQueue}"
                     : "";
                 string title = type.Name;
+                if (b.Kind == BuildingKind.Barracks)
+                    queue += $"\n새 병력 → {RallyText(Field.RallySquadOf(_building))} 부대 (사령부 {SquadRules.HomeRadius:0}m 안 부대로만 편입, 없으면 대기)";
                 if (b.Kind == BuildingKind.Fortress)
                 {
                     var level = EconomyRules.Fortress(b.Level);
@@ -537,13 +546,102 @@ namespace PJ1.Presentation
                         : Field.GateOpen(_building) ? " · <color=#ffd060>성문 열림 (방어 병력이 없어 적도 들어옴)</color>"
                         : " · 성문 닫힘 (우리 편만)";
                     queue += b.Complete
-                        ? $"\n주둔 {Field.GarrisonCount(_building)}/{level.Garrison}기 (받는 피해 ×{type.GarrisonDamageTaken:0.##}) · 식량 보유 +{level.Capacity:0} · 목책 반경 {level.Radius:0}m{gate}"
-                        : $"\n완성하면 주둔 {level.Garrison}기 받는 피해 ×{type.GarrisonDamageTaken:0.##} · 식량 보유 +{level.Capacity:0} · 망루 시야 {type.Sight:0}m · 보급 {type.SupplyRadius:0}m";
+                        ? $"\n주둔 {Field.GarrisonCount(_building)}/{level.Garrison}기 (받는 피해 ×{type.GarrisonDamageTaken:0.##}) · 창고 식량 {b.Stock:0}/{level.Capacity:0} · 목책 반경 {level.Radius:0}m{gate}"
+                        : $"\n완성하면 주둔 {level.Garrison}기 받는 피해 ×{type.GarrisonDamageTaken:0.##} · 창고 {level.Capacity:0} (주변 부대 식량 충전) · 망루 시야 {type.Sight:0}m";
                 }
                 GUI.Label(inner, $"<b>{title}</b>   {state}{queue}", _label);
             }
             else GUI.Label(inner, "유닛을 끌어 선택하거나 내 건물을 클릭하세요.", _small);
         }
+
+        // ── 부대 (부대 단위 운용, 사용자 결정 2026-12-16) ───────────
+
+        private static readonly Key[] SquadKeys = { Key.F1, Key.F2, Key.F3, Key.F4, Key.F5, Key.F6, Key.F7, Key.F8, Key.F9 };
+        private int _selectionVersion = -1;
+        private int _lastSquadKey = -1;
+        private float _lastSquadKeyTime;
+
+        private SquadRoster Roster => Field.SquadsOf(_game.PlayerTeam);
+
+        /// <summary>
+        /// 병력은 부대 단위로만 움직인다: 선택이 바뀌면 고른 병력의 부대 전체로 넓힌다. 일꾼은 따로 고를 수 있고,
+        /// 부대에 들지 않은 병력(사령부 근처에서 편입을 기다리는 중)은 고를 수 없다.
+        /// </summary>
+        private void ExpandSelectionToSquads()
+        {
+            if (Selection == null || Selection.Version == _selectionVersion) return;
+            var roster = Roster;
+            var result = new List<Entity>();
+            var squads = new HashSet<int>();
+            foreach (var u in Selection.Selected)
+            {
+                if (!Field.IsAlive(u)) continue;
+                if (IsWorker(u)) result.Add(u);
+                else if (roster.SquadOf(u) is int s && squads.Add(s)) result.AddRange(roster.Squads[s].Units.Where(Field.IsAlive));
+            }
+            if (!result.SequenceEqual(Selection.Selected)) Selection.SetSelection(result);
+            _selectionVersion = Selection.Version;
+        }
+
+        /// <summary>부대를 고른다 (additive 면 더한다). 같은 부대를 곧바로 다시 고르면 그 부대로 화면을 옮긴다.</summary>
+        private void SelectSquad(int index, bool additive)
+        {
+            if (Selection == null) return;
+            var squad = Roster.Squads[index];
+            var members = squad.Units.Where(Field.IsAlive).ToList();
+            if (members.Count == 0) return;
+            var list = additive ? Selection.Selected.Concat(members).Distinct().ToList() : members;
+            Selection.SetSelection(list);
+            _selectionVersion = Selection.Version;
+            if (_lastSquadKey == index && Time.unscaledTime - _lastSquadKeyTime < 0.4f && Field.SquadCenter(squad) is float2 c) _rts?.CenterOn(c);
+            _lastSquadKey = index;
+            _lastSquadKeyTime = Time.unscaledTime;
+        }
+
+        private void HandleSquadKeys()
+        {
+            var kb = Keyboard.current;
+            if (kb == null) return;
+            for (int i = 0; i < SquadKeys.Length; i++)
+                if (kb[SquadKeys[i]].wasPressedThisFrame) SelectSquad(i, kb.shiftKey.isPressed);
+        }
+
+        /// <summary>부대 카드 줄: [대기] [F1] … [F9]. 카드에 인원·식량, 굶주리면 빨갛게. 누르면 그 부대 선택.</summary>
+        private void DrawSquadBar()
+        {
+            var r = SquadBarRect;
+            Panel(r);
+            var roster = Roster;
+            int cells = roster.Squads.Count + 1;
+            float w = (r.width - 8f * Scale) / cells, h = r.height - 8f * Scale;
+            int waiting = roster.Unassigned.Count(u => !IsWorker(u));
+            GUI.Label(new Rect(r.x + 4f * Scale, r.y + 4f * Scale, w - 4f * Scale, h), $"<size={(int)(11 * Scale)}>대기\n{waiting}기</size>", _small);
+            var selected = Selection != null ? new HashSet<Entity>(Selection.Selected) : new HashSet<Entity>();
+            for (int i = 0; i < roster.Squads.Count; i++)
+            {
+                var squad = roster.Squads[i];
+                var cell = new Rect(r.x + 4f * Scale + (i + 1) * w, r.y + 4f * Scale, w - 4f * Scale, h);
+                string label = squad.Count == 0
+                    ? $"F{i + 1}\n<color=#909090>비어 있음</color>"
+                    : $"F{i + 1} {squad.Count}기\n식량 {(squad.FoodCapacity > 0f ? squad.Food / squad.FoodCapacity * 100f : 0f):0}%";
+                var old = GUI.backgroundColor;
+                if (squad.Starving) GUI.backgroundColor = new Color(1f, 0.45f, 0.4f);
+                else if (squad.Count > 0 && squad.Units.All(u => !Field.IsAlive(u) || selected.Contains(u))) GUI.backgroundColor = new Color(0.4f, 1f, 0.4f);
+                if (GUI.Button(cell, label, _button)) SelectSquad(i, Event.current.shift);
+                GUI.backgroundColor = old;
+            }
+        }
+
+        /// <summary>병영의 편입 부대를 차례로 바꾼다: 지정 없음 → F1 … F9 → 지정 없음.</summary>
+        private void CycleRallySquad()
+        {
+            if (_building == Entity.Null) return;
+            int? now = Field.RallySquadOf(_building);
+            int? next = now is int n ? (n + 1 < Roster.Squads.Count ? n + 1 : (int?)null) : 0;
+            Field.SetRallySquad(_building, next);
+        }
+
+        private static string RallyText(int? squad) => squad is int s ? $"F{s + 1}" : "자동";
 
         private void DrawPanel()
         {
@@ -590,11 +688,14 @@ namespace PJ1.Presentation
                 if (b.Kind == BuildingKind.CommandCenter)
                     list.Add(($"일꾼\n(W) {EconomyRules.UnitCost(UnitCatalog.Worker).Food:0}", false, () => Train(UnitCatalog.Worker)));
                 else if (b.Kind == BuildingKind.Barracks)
+                {
                     for (int i = 0; i < BarracksUnits.Length; i++)
                     {
                         var t = BarracksUnits[i];
                         list.Add(($"{t.Name}\n({i + 1}) {EconomyRules.UnitCost(t).Food:0}", false, () => Train(t)));
                     }
+                    list.Add(($"편입 부대\n{RallyText(Field.RallySquadOf(_building))}", false, CycleRallySquad));
+                }
                 else if (b.Kind == BuildingKind.Fortress && b.Level < EconomyRules.MaxFortressLevel)
                     list.Add(($"증설 {b.Level + 1}단계\n(U) {EconomyRules.Fortress(b.Level + 1).UpgradeFood:0}", b.Upgrading, UpgradeFortress));
             }
