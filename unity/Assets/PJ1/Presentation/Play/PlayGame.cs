@@ -1,0 +1,83 @@
+using System;
+using PJ1.Simulation;
+using Unity.Mathematics;
+using UnityEngine;
+
+namespace PJ1.Presentation
+{
+    /// <summary>
+    /// 실제 플레이 화면의 중심: <see cref="PlaySession"/>(맵·Battlefield·군대·적 AI)을 갖고 Update 에서 고정 틱을 돌린다.
+    /// 화면 쪽(지형·숲·유닛 그리기)은 <see cref="Current"/> 를 LateUpdate 에서 읽기만 한다. Current 가 null 이면 화면 쪽은 아무것도 하지 않는다.
+    /// 명령줄: -pj1-seed=N, -pj1-teams=2~4, -pj1-units=팀당 유닛 수.
+    /// </summary>
+    public sealed class PlayGame : MonoBehaviour
+    {
+        /// <summary>지금 진행 중인 플레이 (없으면 null).</summary>
+        public static PlayGame Current { get; private set; }
+
+        public PlaySession Session { get; private set; }
+        public Battlefield Battlefield => Session?.Battlefield;
+        public TerrainMap Map => Session?.Map;
+        public byte PlayerTeam => Session?.PlayerTeam ?? 0;
+        public SelectionController Selection { get; private set; }
+
+        /// <summary>마지막 틱 뒤로 흐른 시간 비율 (0~1). 두 틱 사이를 부드럽게 그릴 때 (TickStart → Position).</summary>
+        public float TickAlpha => Session?.TickAlpha ?? 0f;
+
+        /// <summary>
+        /// 지면 높이 (m). 선택 판정이 유닛·지면을 화면에 투영할 때 쓴다. 지형을 그리는 쪽이 자기 높이 함수로 바꿔 끼운다 (기본 0).
+        /// </summary>
+        public Func<float2, float> HeightAt
+        {
+            get => _heightAt;
+            set => _heightAt = value ?? (_ => 0f);
+        }
+
+        private Func<float2, float> _heightAt = _ => 0f;
+
+        /// <summary>플레이를 시작한다 (이미 있으면 그것을 돌려준다). camera 는 선택·명령의 화면 좌표 기준.</summary>
+        public static PlayGame Create(PlaySession.Options options, Camera camera)
+        {
+            if (Current != null) return Current;
+            var go = new GameObject("PJ1 PlayGame");
+            var game = go.AddComponent<PlayGame>();
+            game.Session = new PlaySession(options);
+            game.Selection = go.AddComponent<SelectionController>();
+            game.Selection.Init(game, camera);
+            Current = game;
+            Debug.Log($"[플레이] 시드 {options.Seed}, 팀 {game.Session.Teams}, 팀당 {game.Session.UnitsPerTeam}기, 플레이어 팀 {game.PlayerTeam}");
+            return game;
+        }
+
+        /// <summary>명령줄 값으로 옵션을 만든다 (없으면 기본값).</summary>
+        public static PlaySession.Options OptionsFromCommandLine()
+        {
+            var o = new PlaySession.Options();
+            foreach (var arg in Environment.GetCommandLineArgs())
+            {
+                if (TryInt(arg, "-pj1-seed=", out int seed)) o.Seed = seed;
+                else if (TryInt(arg, "-pj1-teams=", out int teams)) o.Teams = teams;
+                else if (TryInt(arg, "-pj1-units=", out int units)) o.UnitsPerTeam = units;
+            }
+            return o;
+        }
+
+        private static bool TryInt(string arg, string prefix, out int value)
+        {
+            value = 0;
+            return arg.StartsWith(prefix, StringComparison.Ordinal) && int.TryParse(arg.Substring(prefix.Length), out value);
+        }
+
+        private void Update()
+        {
+            Session?.Advance(Time.deltaTime);
+        }
+
+        private void OnDestroy()
+        {
+            if (Current == this) Current = null;
+            Session?.Dispose();
+            Session = null;
+        }
+    }
+}
