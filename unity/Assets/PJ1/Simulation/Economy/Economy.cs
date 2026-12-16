@@ -32,9 +32,13 @@ namespace PJ1.Simulation
         public BuildingKind Kind;
         public string Name;
 
-        /// <summary>짓는 비용(식량)과 일꾼 한 기로 짓는 시간(초).</summary>
+        /// <summary>짓는 비용(식량·나무·돌)과 일꾼 한 기로 짓는 시간(초).</summary>
         public float FoodCost;
+        public float WoodCost;
+        public float StoneCost;
         public float BuildSeconds;
+
+        public Cost Cost => new Cost(FoodCost, WoodCost, StoneCost);
 
         public float MaxHp;
 
@@ -76,23 +80,23 @@ namespace PJ1.Simulation
     {
         public static readonly BuildingType CommandCenter = new BuildingType
         {
-            Kind = BuildingKind.CommandCenter, Name = "사령부", FoodCost = 400, BuildSeconds = 90, MaxHp = 2000, Radius = 6,
+            Kind = BuildingKind.CommandCenter, Name = "사령부", FoodCost = 400, WoodCost = 150, StoneCost = 100, BuildSeconds = 90, MaxHp = 2000, Radius = 6,
             Capacity = 500, SupplyRadius = 40, Sight = 20,
         };
 
         public static readonly BuildingType Barracks = new BuildingType
         {
-            Kind = BuildingKind.Barracks, Name = "병영", FoodCost = 150, BuildSeconds = 40, MaxHp = 1000, Radius = 5, Sight = 14,
+            Kind = BuildingKind.Barracks, Name = "병영", FoodCost = 150, WoodCost = 80, BuildSeconds = 40, MaxHp = 1000, Radius = 5, Sight = 14,
         };
 
         public static readonly BuildingType Farm = new BuildingType
         {
-            Kind = BuildingKind.Farm, Name = "밭", FoodCost = 60, BuildSeconds = 25, MaxHp = 400, Radius = 4, FoodPerSecond = 1f, Sight = 10,
+            Kind = BuildingKind.Farm, Name = "밭", FoodCost = 60, WoodCost = 30, BuildSeconds = 25, MaxHp = 400, Radius = 4, FoodPerSecond = 1f, Sight = 10,
         };
 
         public static readonly BuildingType Storehouse = new BuildingType
         {
-            Kind = BuildingKind.Storehouse, Name = "저장소", FoodCost = 100, BuildSeconds = 30, MaxHp = 600, Radius = 4,
+            Kind = BuildingKind.Storehouse, Name = "저장소", FoodCost = 100, WoodCost = 60, BuildSeconds = 30, MaxHp = 600, Radius = 4,
             Capacity = 500, SupplyRadius = 30, Sight = 12,
         };
 
@@ -103,7 +107,7 @@ namespace PJ1.Simulation
         /// </summary>
         public static readonly BuildingType Fortress = new BuildingType
         {
-            Kind = BuildingKind.Fortress, Name = "산성", FoodCost = 800, BuildSeconds = 150, MaxHp = 3000, Radius = 10,
+            Kind = BuildingKind.Fortress, Name = "산성", FoodCost = 800, WoodCost = 300, StoneCost = 150, BuildSeconds = 150, MaxHp = 3000, Radius = 10,
             Sight = 32, MinMountainLevel = 3, GarrisonDamageTaken = 0.7f, Palisade = true,
         };
 
@@ -169,6 +173,27 @@ namespace PJ1.Simulation
             }
         }
 
+        /// <summary>병종의 나무 비용 (창·활·쇠뇌처럼 나무를 많이 쓰는 병종만, 2026-12-16 임시값).</summary>
+        public static float UnitWood(UnitType type)
+        {
+            switch (type.Key)
+            {
+                case "spearman": return 10;
+                case "archer": return 15;
+                case "longbow": return 20;
+                case "crossbow": return 20;
+                case "lancer": return 15;
+                case "horse_archer": return 15;
+                default: return 0;
+            }
+        }
+
+        /// <summary>병종의 훈련 비용 (식량·나무).</summary>
+        public static Cost UnitPrice(UnitType type) => new Cost(UnitCost(type).Food, UnitWood(type), 0f);
+
+        /// <summary>길 한 칸의 비용 (흙길 식량 2, 돌길 식량 5·돌 2). 돌길은 흙길 위에 깔아도 같은 값.</summary>
+        public static Cost RoadCellPrice(TerrainType road) => road == TerrainType.PavedRoad ? new Cost(5f, 0f, 2f) : new Cost(2f, 0f, 0f);
+
         /// <summary>길 한 칸의 비용(식량)과 일꾼 한 기로 짓는 시간(초). 돌길은 흙길 위에 깔아도 같은 값.</summary>
         public static (float Food, float Seconds) RoadCellCost(TerrainType road)
             => road == TerrainType.PavedRoad ? (5f, 6f) : (2f, 3f);
@@ -212,7 +237,11 @@ namespace PJ1.Simulation
             public float Capacity;
             public int Garrison;
             public float UpgradeFood;
+            public float UpgradeWood;
+            public float UpgradeStone;
             public float UpgradeSeconds;
+
+            public Cost UpgradeCost => new Cost(UpgradeFood, UpgradeWood, UpgradeStone);
         }
 
         /// <summary>
@@ -222,8 +251,8 @@ namespace PJ1.Simulation
         public static readonly FortressLevel[] FortressLevels =
         {
             new FortressLevel { Radius = 10, Capacity = 300, Garrison = 60 },
-            new FortressLevel { Radius = 14, Capacity = 600, Garrison = 120, UpgradeFood = 500, UpgradeSeconds = 90 },
-            new FortressLevel { Radius = 18, Capacity = 1000, Garrison = 200, UpgradeFood = 700, UpgradeSeconds = 120 },
+            new FortressLevel { Radius = 14, Capacity = 600, Garrison = 120, UpgradeFood = 500, UpgradeWood = 200, UpgradeStone = 100, UpgradeSeconds = 90 },
+            new FortressLevel { Radius = 18, Capacity = 1000, Garrison = 200, UpgradeFood = 700, UpgradeWood = 300, UpgradeStone = 200, UpgradeSeconds = 120 },
         };
 
         public static int MaxFortressLevel => FortressLevels.Length;
@@ -306,6 +335,44 @@ namespace PJ1.Simulation
         public int Id;
     }
 
+    /// <summary>비용 묶음 (식량·나무·돌).</summary>
+    public readonly struct Cost
+    {
+        public readonly float Food, Wood, Stone;
+
+        public Cost(float food, float wood, float stone)
+        {
+            Food = food;
+            Wood = wood;
+            Stone = stone;
+        }
+
+        public static Cost operator *(Cost c, float k) => new Cost(c.Food * k, c.Wood * k, c.Stone * k);
+
+        /// <summary>버튼용 짧은 표기 "60 나30 돌10" (식량은 숫자만).</summary>
+        public string Short()
+        {
+            var parts = new List<string>();
+            if (Food > 0f) parts.Add($"{Food:0}");
+            if (Wood > 0f) parts.Add($"나{Wood:0}");
+            if (Stone > 0f) parts.Add($"돌{Stone:0}");
+            return string.Join(" ", parts);
+        }
+
+        /// <summary>"식량 60 · 나무 30" 처럼 0 이 아닌 것만.</summary>
+        public override string ToString()
+        {
+            var parts = new List<string>();
+            if (Food > 0f) parts.Add($"식량 {Food:0}");
+            if (Wood > 0f) parts.Add($"나무 {Wood:0}");
+            if (Stone > 0f) parts.Add($"돌 {Stone:0}");
+            return parts.Count > 0 ? string.Join(" · ", parts) : "무료";
+        }
+    }
+
+    /// <summary>비용이 모자랄 때 먼저 모자란 자원.</summary>
+    public enum Shortage { None, Food, Wood, Stone }
+
     /// <summary>한 팀의 식량 (사령부·저장소가 최대 보유량, 밭이 생산, 보급 범위 밖 유닛이 소비).</summary>
     public sealed class TeamEconomy
     {
@@ -320,7 +387,20 @@ namespace PJ1.Simulation
         public byte Team { get; }
         public float Food { get; internal set; }
 
-        /// <summary>나무·돌 (아직 캐는 곳·쓰는 곳이 없어 시작값 그대로, 화면 표시용).</summary>
+        /// <summary>이 비용에서 모자란 자원 (식량 → 나무 → 돌 순으로 먼저 걸린 것).</summary>
+        public Shortage Lacks(Cost cost)
+            => Food < cost.Food ? Shortage.Food : Wood < cost.Wood ? Shortage.Wood : Stone < cost.Stone ? Shortage.Stone : Shortage.None;
+
+        public bool CanAfford(Cost cost) => Lacks(cost) == Shortage.None;
+
+        internal void Pay(Cost cost)
+        {
+            Food -= cost.Food;
+            Wood -= cost.Wood;
+            Stone -= cost.Stone;
+        }
+
+        /// <summary>나무·돌: 일꾼이 숲·산에서 캐 오고 (BattlefieldGathering.cs), 건물·증설·돌길·일부 병종 비용으로 쓴다. 보유 한도는 없다.</summary>
         public float Wood { get; internal set; }
         public float Stone { get; internal set; }
 
@@ -355,6 +435,8 @@ namespace PJ1.Simulation
         /// <summary>다른 건물과 겹친다.</summary>
         Overlap,
         NotEnoughFood,
+        NotEnoughWood,
+        NotEnoughStone,
 
         /// <summary>길: 고른 칸이 모두 이미 그 길이다 (또는 짓는 중이다).</summary>
         NothingToBuild,
@@ -399,5 +481,7 @@ namespace PJ1.Simulation
         WrongBuilding,
         QueueFull,
         NotEnoughFood,
+        NotEnoughWood,
+        NotEnoughStone,
     }
 }

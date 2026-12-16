@@ -431,7 +431,7 @@ namespace PJ1.Presentation
                 {
                     var type = BuildingCatalog.Of(_buildKind);
                     var r = OverHud(screen) || Selection.GroundAt(screen) is not { } g ? PlaceResult.Ok : Field.CanPlace(_game.PlayerTeam, _buildKind, g);
-                    _cursorHint = $"{type.Name} (식량 {type.FoodCost:0}): " + (r == PlaceResult.Ok ? "클릭해 짓기" : PlaceText(r));
+                    _cursorHint = $"{type.Name} ({type.Cost}): " + (r == PlaceResult.Ok ? "클릭해 짓기" : PlaceText(r));
                     break;
                 }
                 case Pending.Road:
@@ -449,6 +449,8 @@ namespace PJ1.Presentation
             PlaceResult.NotHighEnough => $"산 {BuildingCatalog.Fortress.MinMountainLevel}단계 이상 꼭대기에만 (둘레는 {BuildingCatalog.Fortress.MinMountainLevel - 1}단계까지)",
             PlaceResult.Overlap => "다른 건물과 겹침",
             PlaceResult.NotEnoughFood => "식량이 모자람",
+            PlaceResult.NotEnoughWood => "나무가 모자람",
+            PlaceResult.NotEnoughStone => "돌이 모자람",
             PlaceResult.NothingToBuild => "지을 것이 없음 (이미 지었거나 최고 단계·증설 중)",
             PlaceResult.TooLong => "길이 너무 김",
             _ => r.ToString(),
@@ -460,6 +462,8 @@ namespace PJ1.Presentation
             TrainResult.WrongBuilding => "여기서 만들 수 없음",
             TrainResult.QueueFull => "대기열이 가득 참",
             TrainResult.NotEnoughFood => "식량이 모자람",
+            TrainResult.NotEnoughWood => "나무가 모자람",
+            TrainResult.NotEnoughStone => "돌이 모자람",
             _ => r.ToString(),
         };
 
@@ -810,33 +814,33 @@ namespace PJ1.Presentation
                 list.Add(("정지\n(S)", false, () => Selection.StopSelected()));
                 if (HasWorkers)
                 {
-                    void Build(BuildingKind k, string key) => list.Add(($"{BuildingCatalog.Of(k).Name}\n({key}) {BuildingCatalog.Of(k).FoodCost:0}",
+                    void Build(BuildingKind k, string key) => list.Add(($"{BuildingCatalog.Of(k).Name}\n({key}) {BuildingCatalog.Of(k).Cost.Short()}",
                         _pending == Pending.Build && _buildKind == k, () => BeginBuild(k)));
                     Build(BuildingKind.Farm, "F");
                     Build(BuildingKind.Barracks, "B");
                     Build(BuildingKind.Storehouse, "V");
                     Build(BuildingKind.CommandCenter, "C");
                     Build(BuildingKind.Fortress, "G");
-                    list.Add(($"흙길\n(R) 칸당 {EconomyRules.RoadCellCost(TerrainType.DirtRoad).Food:0}", _pending == Pending.Road && _roadKind == TerrainType.DirtRoad, () => BeginRoad(TerrainType.DirtRoad)));
-                    list.Add(($"돌길\n(T) 칸당 {EconomyRules.RoadCellCost(TerrainType.PavedRoad).Food:0}", _pending == Pending.Road && _roadKind == TerrainType.PavedRoad, () => BeginRoad(TerrainType.PavedRoad)));
+                    list.Add(($"흙길\n(R) 칸당 {EconomyRules.RoadCellPrice(TerrainType.DirtRoad).Short()}", _pending == Pending.Road && _roadKind == TerrainType.DirtRoad, () => BeginRoad(TerrainType.DirtRoad)));
+                    list.Add(($"돌길\n(T) 칸당 {EconomyRules.RoadCellPrice(TerrainType.PavedRoad).Short()}", _pending == Pending.Road && _roadKind == TerrainType.PavedRoad, () => BeginRoad(TerrainType.PavedRoad)));
                 }
             }
             else if (_building != Entity.Null)
             {
                 var b = Field.BuildingOf(_building);
                 if (b.Kind == BuildingKind.CommandCenter)
-                    list.Add(($"일꾼\n(W) {EconomyRules.UnitCost(UnitCatalog.Worker).Food:0}", false, () => Train(UnitCatalog.Worker)));
+                    list.Add(($"일꾼\n(W) {EconomyRules.UnitPrice(UnitCatalog.Worker).Short()}", false, () => Train(UnitCatalog.Worker)));
                 else if (b.Kind == BuildingKind.Barracks)
                 {
                     for (int i = 0; i < BarracksUnits.Length; i++)
                     {
                         var t = BarracksUnits[i];
-                        list.Add(($"{t.Name}\n({i + 1}) {EconomyRules.UnitCost(t).Food:0}", false, () => Train(t)));
+                        list.Add(($"{t.Name}\n({i + 1}) {EconomyRules.UnitPrice(t).Short()}", false, () => Train(t)));
                     }
                     list.Add(($"편입 부대\n{RallyText(Field.RallySquadOf(_building))}", false, CycleRallySquad));
                 }
                 else if (b.Kind == BuildingKind.Fortress && b.Level < EconomyRules.MaxFortressLevel)
-                    list.Add(($"증설 {b.Level + 1}단계\n(U) {EconomyRules.Fortress(b.Level + 1).UpgradeFood:0}", b.Upgrading, UpgradeFortress));
+                    list.Add(($"증설 {b.Level + 1}단계\n(U) {EconomyRules.Fortress(b.Level + 1).UpgradeCost.Short()}", b.Upgrading, UpgradeFortress));
             }
             return list;
         }

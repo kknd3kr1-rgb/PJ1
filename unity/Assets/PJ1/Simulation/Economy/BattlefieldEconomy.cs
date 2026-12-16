@@ -51,10 +51,11 @@ namespace PJ1.Simulation
         }
 
         /// <summary>팀의 경제를 시작한다 (식량을 주고, 보급 규칙이 적용되기 시작한다).</summary>
-        public TeamEconomy StartEconomy(byte team, float food = EconomyRules.StartFood)
+        public TeamEconomy StartEconomy(byte team, float food = EconomyRules.StartFood,
+                                        float wood = EconomyRules.StartWood, float stone = EconomyRules.StartStone)
         {
             EnsureEconomyQueries();
-            var economy = new TeamEconomy(team, food);
+            var economy = new TeamEconomy(team, food) { Wood = wood, Stone = stone };
             _economies[team] = economy;
             RecomputeCapacity();
             return economy;
@@ -97,9 +98,17 @@ namespace PJ1.Simulation
             var type = BuildingCatalog.Of(kind);
             var site = CheckSite(team, type, position, type.Radius, Entity.Null);
             if (site != PlaceResult.Ok) return site;
-            if (economy.Food < type.FoodCost) return PlaceResult.NotEnoughFood;
-            return PlaceResult.Ok;
+            return Afford(economy, type.Cost);
         }
+
+        /// <summary>비용이 모자라면 모자란 자원의 결과 (식량 → 나무 → 돌), 아니면 Ok.</summary>
+        static PlaceResult Afford(TeamEconomy economy, Cost cost) => economy.Lacks(cost) switch
+        {
+            Shortage.Food => PlaceResult.NotEnoughFood,
+            Shortage.Wood => PlaceResult.NotEnoughWood,
+            Shortage.Stone => PlaceResult.NotEnoughStone,
+            _ => PlaceResult.Ok,
+        };
 
         /// <summary>
         /// 반경 radius 의 자리가 지형·탐색·겹침 조건에 맞는지 (식량은 보지 않음). ignore 는 겹침에서 뺄 건물 (증설하는 자기 자신).
@@ -150,8 +159,7 @@ namespace PJ1.Simulation
             var next = EconomyRules.Fortress(b.Level + 1);
             var site = CheckSite(team, BuildingCatalog.Fortress, PositionOf(building), next.Radius, building);
             if (site != PlaceResult.Ok) return site;
-            if (economy.Food < next.UpgradeFood) return PlaceResult.NotEnoughFood;
-            return PlaceResult.Ok;
+            return Afford(economy, next.UpgradeCost);
         }
 
         /// <summary>산성 증설을 시작한다: 비용을 내고, 반경 안 일꾼이 있는 동안 저절로 진행된다. 그동안은 지금 단계로 지킨다.</summary>
@@ -160,7 +168,7 @@ namespace PJ1.Simulation
             var result = CanUpgrade(building);
             if (result != PlaceResult.Ok) return result;
             var b = BuildingOf(building);
-            EconomyOf(TeamOf(building)).Food -= EconomyRules.Fortress(b.Level + 1).UpgradeFood;
+            EconomyOf(TeamOf(building)).Pay(EconomyRules.Fortress(b.Level + 1).UpgradeCost);
             b.Upgrading = true;
             b.Progress = 0f;
             EntityManager.SetComponentData(building, b);
@@ -282,7 +290,7 @@ namespace PJ1.Simulation
             building = Entity.Null;
             var result = CanPlace(team, kind, position);
             if (result != PlaceResult.Ok) return result;
-            EconomyOf(team).Food -= BuildingCatalog.Of(kind).FoodCost;
+            EconomyOf(team).Pay(BuildingCatalog.Of(kind).Cost);
             building = SpawnBuilding(kind, team, position, complete: false);
             return PlaceResult.Ok;
         }
@@ -350,9 +358,15 @@ namespace PJ1.Simulation
             if (!BuildingCatalog.Of(b.Kind).CanTrain(type)) return TrainResult.WrongBuilding;
             if (QueueLength(building) >= EconomyRules.MaxQueue) return TrainResult.QueueFull;
             var economy = EconomyOf(EntityManager.GetComponentData<Team>(building).Value);
-            float cost = EconomyRules.UnitCost(type).Food;
-            if (economy == null || economy.Food < cost) return TrainResult.NotEnoughFood;
-            economy.Food -= cost;
+            var cost = EconomyRules.UnitPrice(type);
+            if (economy == null) return TrainResult.NotEnoughFood;
+            switch (economy.Lacks(cost))
+            {
+                case Shortage.Food: return TrainResult.NotEnoughFood;
+                case Shortage.Wood: return TrainResult.NotEnoughWood;
+                case Shortage.Stone: return TrainResult.NotEnoughStone;
+            }
+            economy.Pay(cost);
             if (!_trainQueues.TryGetValue(building, out var queue)) _trainQueues[building] = queue = new Queue<int>();
             queue.Enqueue(type.Id);
             return TrainResult.Ok;

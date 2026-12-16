@@ -453,7 +453,7 @@ namespace PJ1.Tests
         public void 경제가_있는_AI_는_일꾼을_채우고_밭과_병영을_지어_병력을_만든다()
         {
             using var field = Open();
-            field.StartEconomy(0, food: 1000);
+            field.StartEconomy(0, food: 1000, wood: 1000f);   // 숲이 없는 들판이라 나무를 넉넉히
             field.SpawnBuilding(BuildingKind.CommandCenter, 0, float2.zero);
             // 둘레 탐색은 사령부 시야(20m)와 새로 지은 건물 시야로
             for (int i = 0; i < 2; i++) field.Spawn(UnitCatalog.Worker, 0, new float2(-1 + i * 2, -9));
@@ -565,7 +565,7 @@ namespace PJ1.Tests
             using var field = new Battlefield(Hill());
             var scout = field.Spawn(UnitCatalog.Scout, 0, new float2(1, 1));
             field.Stop(new[] { scout });
-            field.StartEconomy(0, food: 2000f);
+            field.StartEconomy(0, food: 2000f, wood: 1000f, stone: 1000f);
             Run(field, 0.2f);
 
             Assert.That(field.CanPlace(0, BuildingKind.Fortress, new float2(1, 1)), Is.EqualTo(PlaceResult.Ok));
@@ -692,7 +692,7 @@ namespace PJ1.Tests
             // 작은 산: 2단계로 넓히면 둘레가 산 밖
             using (var small = new Battlefield(Hill(7)))   // -14~14m: 1단계(10m)는 되지만 2단계(14m)는 둘레가 산 밖
             {
-                small.StartEconomy(0, food: 5000f);
+                small.StartEconomy(0, food: 5000f, wood: 5000f, stone: 5000f);
                 var f = small.SpawnBuilding(BuildingKind.Fortress, 0, new float2(1, 1));
                 var s = small.Spawn(UnitCatalog.Scout, 0, new float2(1, 1));
                 small.Stop(new[] { s });
@@ -701,7 +701,7 @@ namespace PJ1.Tests
             }
 
             using var field = new Battlefield(Hill(30));
-            field.StartEconomy(0, food: 5000f);
+            field.StartEconomy(0, food: 5000f, wood: 5000f, stone: 5000f);
             var fort = field.SpawnBuilding(BuildingKind.Fortress, 0, new float2(1, 1));
             var scout = field.Spawn(UnitCatalog.Scout, 0, new float2(1, 1));
             field.Stop(new[] { scout });
@@ -850,7 +850,7 @@ namespace PJ1.Tests
                 for (int x = 60; x <= 79; x++)
                     map.SetMountainLevel(x, y, math.length(map.CenterOf(x, y) - new float2(41, 1)) < 4f ? 3 : 2);
             using var field = new Battlefield(map);
-            field.StartEconomy(0, food: 3000f);
+            field.StartEconomy(0, food: 3000f, wood: 2000f, stone: 2000f);
             field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-40, 0));
             field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(-40, 20));
             var lookout = field.Spawn(UnitCatalog.Scout, 0, new float2(41, 1));   // 산을 탐색해 둔다

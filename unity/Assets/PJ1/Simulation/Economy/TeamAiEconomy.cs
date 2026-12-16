@@ -86,7 +86,7 @@ namespace PJ1.Simulation
             int fortresses = buildings.Count(b => b.Info.Kind == BuildingKind.Fortress);
             if (unfinished.Count == 0 && workers.Count > 0 && fortresses < MaxFortresses
                 && buildings.Any(b => b.Info.Kind == BuildingKind.Barracks && b.Info.Complete)
-                && economy.Food >= BuildingCatalog.Fortress.FoodCost + FortressFoodReserve
+                && economy.Food >= BuildingCatalog.Fortress.FoodCost + FortressFoodReserve && economy.CanAfford(BuildingCatalog.Fortress.Cost)
                 && FindFortressSite(home) is float2 site && _world.PlaceBuilding(Team, BuildingKind.Fortress, site, out var fort) == PlaceResult.Ok)
             {
                 unfinished.Add(fort);
@@ -96,14 +96,15 @@ namespace PJ1.Simulation
             // 산성 증설: 짓는 중인 것이 없고 증설 비용 + 여유가 있으면
             if (unfinished.Count == 0 && workers.Count > 0)
                 foreach (var b in buildings.Where(b => b.Info.Kind == BuildingKind.Fortress && b.Info.Complete && b.Info.Level < EconomyRules.MaxFortressLevel))
-                    if (economy.Food >= EconomyRules.Fortress(b.Info.Level + 1).UpgradeFood + FortressFoodReserve && _world.Upgrade(b.Entity) == PlaceResult.Ok)
+                    if (economy.Food >= EconomyRules.Fortress(b.Info.Level + 1).UpgradeFood + FortressFoodReserve
+                        && economy.CanAfford(EconomyRules.Fortress(b.Info.Level + 1).UpgradeCost) && _world.Upgrade(b.Entity) == PlaceResult.Ok)
                     {
                         unfinished.Add(b.Entity);
                         FortressUpgrades++;
                         break;
                     }
             if (unfinished.Count == 0 && workers.Count > 0 && NextBuilding(buildings, economy) is BuildingKind kind
-                && economy.Food >= BuildingCatalog.Of(kind).FoodCost && FindSpot(kind, home) is float2 spot
+                && economy.CanAfford(BuildingCatalog.Of(kind).Cost) && FindSpot(kind, home) is float2 spot
                 && _world.PlaceBuilding(Team, kind, spot, out var placed) == PlaceResult.Ok)
             {
                 unfinished.Add(placed);
@@ -152,6 +153,11 @@ namespace PJ1.Simulation
                 if (b.Info.Kind != BuildingKind.Barracks || !b.Info.Complete || _world.QueueLength(b.Entity) > 0) continue;
                 var type = TrainOrder[_trainIndex % TrainOrder.Length];
                 if (economy.Food < EconomyRules.UnitCost(type).Food + ArmyFoodReserve) break;
+                if (!economy.CanAfford(EconomyRules.UnitPrice(type)))   // 나무가 모자라면 이번엔 건너뛰고 다음 병종
+                {
+                    _trainIndex++;
+                    continue;
+                }
                 if (_world.Train(b.Entity, type) == TrainResult.Ok)
                 {
                     _trainIndex++;

@@ -45,8 +45,7 @@ namespace PJ1.Simulation
             if (unexplored) return PlaceResult.Unexplored;
             if (cells.Count == 0) return PlaceResult.NothingToBuild;
             if (cells.Count > EconomyRules.MaxRoadCells) return PlaceResult.TooLong;
-            if (economy.Food < cells.Count * EconomyRules.RoadCellCost(road).Food) return PlaceResult.NotEnoughFood;
-            return PlaceResult.Ok;
+            return Afford(economy, EconomyRules.RoadCellPrice(road) * cells.Count);
         }
 
         /// <summary>길 자리를 정한다: 칸당 비용을 내고, 일꾼이 반경 안에 있는 칸부터 지어진다.</summary>
@@ -55,7 +54,7 @@ namespace PJ1.Simulation
             site = null;
             var result = CanPlaceRoad(team, road, from, to, out var cells);
             if (result != PlaceResult.Ok) return result;
-            EconomyOf(team).Food -= cells.Count * EconomyRules.RoadCellCost(road).Food;
+            EconomyOf(team).Pay(EconomyRules.RoadCellPrice(road) * cells.Count);
             site = new RoadSite(team, road, cells);
             _roadSites.Add(site);
             return PlaceResult.Ok;
