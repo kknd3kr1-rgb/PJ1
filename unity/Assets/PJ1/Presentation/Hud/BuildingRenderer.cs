@@ -21,12 +21,14 @@ namespace PJ1.Presentation
             _game = game;
             var material = new Material(Resources.Load<Shader>("PJ1/Instanced")) { name = "PJ1 Buildings" };
             material.SetFloat("_WalkFreq", 0f);
-            int kinds = BuildingCatalog.All.Count;
-            _batches = new InstanceBatch[kinds];
-            _instances = new NativeArray<InstanceData>[kinds];
-            for (int k = 0; k < kinds; k++)
+            // 종류마다 하나 + 산성 2단계 이상은 반경이 달라 단계마다 하나 더
+            int kinds = BuildingCatalog.All.Count, batches = kinds + EconomyRules.MaxFortressLevel - 1;
+            _batches = new InstanceBatch[batches];
+            _instances = new NativeArray<InstanceData>[batches];
+            for (int k = 0; k < batches; k++)
             {
-                _batches[k] = new InstanceBatch(BuildMesh((BuildingKind)k), material);
+                var mesh = k < kinds ? BuildMesh((BuildingKind)k) : FortressMesh(k - kinds + 2);
+                _batches[k] = new InstanceBatch(mesh, material);
                 _instances[k] = new NativeArray<InstanceData>(64, Allocator.Persistent);
             }
         }
@@ -44,7 +46,7 @@ namespace PJ1.Presentation
                 byte team = field.TeamOf(e);
                 var p = field.PositionOf(e);
                 if (team != _game.PlayerTeam && !vision.IsVisible(p)) continue;
-                int k = (int)b.Kind;
+                int k = b.Kind == BuildingKind.Fortress && b.Level >= 2 ? BuildingCatalog.All.Count + b.Level - 2 : (int)b.Kind;
                 if (counts[k] == _instances[k].Length)
                 {
                     var bigger = new NativeArray<InstanceData>(_instances[k].Length * 2, Allocator.Persistent);
@@ -107,8 +109,7 @@ namespace PJ1.Presentation
                     k.Cone(6, 0.8f, 1.6f, 2.6f, Color.white);
                     break;
                 case BuildingKind.Fortress:
-                    Fortress(k, r, wood);
-                    break;
+                    return FortressMesh(1);
                 default:   // 저장소
                     k.Prism(6, r * 0.95f, 0f, 3f, wood);
                     k.TeamTint = true;
@@ -122,27 +123,34 @@ namespace PJ1.Presentation
         /// 산성: 반경 둘레에 뾰족한 나무 기둥(목책)을 촘촘히 세우고 앞쪽(-z)에 성문, 한가운데 높은 망루와 팀 색 지붕.
         /// 산은 계단식이라 둘레가 한가운데보다 한 단계쯤 낮으므로 기둥을 땅속 깊이 내려 뜨지 않게 한다.
         /// </summary>
-        private static void Fortress(MeshKit k, float r, Color wood)
+        private static Mesh FortressMesh(int level)
+        {
+            var k = new MeshKit();
+            Fortress(k, EconomyRules.Fortress(level).Radius, new Color(0.52f, 0.38f, 0.24f), level);
+            return k.ToMesh("Building_Fortress" + level);
+        }
+
+        private static void Fortress(MeshKit k, float r, Color wood, int level)
         {
             var dark = wood * 0.75f;
             dark.a = 1f;
-            int posts = 72;
+            int posts = (int)(r * 7.2f);   // 기둥 간격 약 0.87m
             for (int i = 0; i < posts; i++)
             {
                 float a = i * Mathf.PI * 2f / posts;
                 var d = new Vector3(Mathf.Sin(a), 0f, -Mathf.Cos(a));   // i = 0 이 앞쪽(-z)
-                if (i <= 1 || i >= posts - 1) continue;                  // 성문 자리
                 var p = d * r;
+                if (p.z < 0f && Mathf.Abs(p.x) < 2.4f) continue;        // 성문 자리 (시뮬레이션 성문 2~3칸)
                 k.Bar(p + Vector3.down * 6f, p + Vector3.up * 2.6f, 0.45f, i % 2 == 0 ? wood : dark);
                 k.Bar(p + Vector3.up * 2.6f, p + Vector3.up * 3.1f, 0.2f, dark);   // 뾰족한 끝
             }
             // 성문 기둥과 위 가로대
-            var gl = new Vector3(-0.9f, 0f, -r); var gr = new Vector3(0.9f, 0f, -r);
+            var gl = new Vector3(-2.4f, 0f, -r); var gr = new Vector3(2.4f, 0f, -r);
             k.Bar(gl + Vector3.down * 6f, gl + Vector3.up * 3.4f, 0.6f, dark);
             k.Bar(gr + Vector3.down * 6f, gr + Vector3.up * 3.4f, 0.6f, dark);
             k.Bar(gl + Vector3.up * 3.2f, gr + Vector3.up * 3.2f, 0.5f, wood);
             // 망루: 네 기둥, 엇갈린 버팀대, 발판, 팀 색 지붕
-            float s = 1.3f, top = 7f;
+            float s = 1.3f + 0.2f * (level - 1), top = 7f + 2f * (level - 1);   // 단계가 오를수록 망루가 크고 높다
             var legs = new[] { new Vector3(-s, 0, -s), new Vector3(s, 0, -s), new Vector3(s, 0, s), new Vector3(-s, 0, s) };
             for (int i = 0; i < 4; i++)
             {

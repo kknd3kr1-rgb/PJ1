@@ -113,7 +113,11 @@ namespace PJ1.Presentation
             if (Selection.Pick(screen, mine: true) != Entity.Null) return Entity.Null;
             if (Selection.GroundAt(screen) is not { } ground) return Entity.Null;
             foreach (var b in Field.BuildingsOf(_game.PlayerTeam))
-                if (math.distance(Field.PositionOf(b), ground) <= Field.BuildingOf(b).Radius) return b;
+            {
+                var info = Field.BuildingOf(b);
+                float pick = info.Kind == BuildingKind.Fortress ? 4f : info.Radius;   // 산성은 망루만 (목책 안 땅을 누르면 산성이 골라지지 않게)
+                if (math.distance(Field.PositionOf(b), ground) <= pick) return b;
+            }
             return Entity.Null;
         }
 
@@ -172,6 +176,7 @@ namespace PJ1.Presentation
             {
                 var b = Field.BuildingOf(_building);
                 if (b.Kind == BuildingKind.CommandCenter && kb.wKey.wasPressedThisFrame) Train(UnitCatalog.Worker);
+                if (b.Kind == BuildingKind.Fortress && kb.uKey.wasPressedThisFrame) UpgradeFortress();
                 if (b.Kind == BuildingKind.Barracks)
                 {
                     var digits = new[] { kb.digit1Key, kb.digit2Key, kb.digit3Key, kb.digit4Key, kb.digit5Key, kb.digit6Key, kb.digit7Key, kb.digit8Key };
@@ -315,6 +320,13 @@ namespace PJ1.Presentation
             if (result != TrainResult.Ok) Notice(TrainText(result));
         }
 
+        private void UpgradeFortress()
+        {
+            if (_building == Entity.Null) return;
+            var result = Field.Upgrade(_building);
+            Notice(result == PlaceResult.Ok ? "산성 증설 시작 (반경 안에 일꾼이 있어야 진행)" : "증설할 수 없음: " + PlaceText(result));
+        }
+
         private void Notice(string text)
         {
             _notice = text;
@@ -352,7 +364,7 @@ namespace PJ1.Presentation
             PlaceResult.NotHighEnough => $"산 {BuildingCatalog.Fortress.MinMountainLevel}단계 이상 꼭대기에만 (둘레는 {BuildingCatalog.Fortress.MinMountainLevel - 1}단계까지)",
             PlaceResult.Overlap => "다른 건물과 겹침",
             PlaceResult.NotEnoughFood => "식량이 모자람",
-            PlaceResult.NothingToBuild => "지을 칸이 없음",
+            PlaceResult.NothingToBuild => "지을 것이 없음 (이미 지었거나 최고 단계·증설 중)",
             PlaceResult.TooLong => "길이 너무 김",
             _ => r.ToString(),
         };
@@ -505,13 +517,22 @@ namespace PJ1.Presentation
             {
                 var b = Field.BuildingOf(_building);
                 var type = BuildingCatalog.Of(b.Kind);
-                string state = b.Complete ? $"체력 {Field.HealthOf(_building):0} / {type.MaxHp:0}" : $"짓는 중 {b.Progress * 100f:0}% (반경 안에 일꾼이 있어야 지어짐)";
+                string state = !b.Complete ? $"짓는 중 {b.Progress * 100f:0}% (반경 안에 일꾼이 있어야 지어짐)"
+                    : b.Upgrading ? $"체력 {Field.HealthOf(_building):0} / {type.MaxHp:0} · 증설 중 {b.Progress * 100f:0}%"
+                    : $"체력 {Field.HealthOf(_building):0} / {type.MaxHp:0}";
                 string queue = Field.QueueLength(_building) > 0
                     ? $"\n훈련: {UnitCatalog.All[math.max(0, b.Training)].Name} {(b.Training >= 0 ? b.TrainElapsed / EconomyRules.UnitCost(UnitCatalog.All[b.Training]).Seconds * 100f : 0f):0}% · 대기 {Field.QueueLength(_building)}/{EconomyRules.MaxQueue}"
                     : "";
-                if (type.GarrisonDamageTaken < 1f)
-                    queue += $"\n완성하면 목책 안 아군 받는 피해 ×{type.GarrisonDamageTaken:0.##} · 망루 시야 {type.Sight:0}m · 보급 {type.SupplyRadius:0}m";
-                GUI.Label(inner, $"<b>{type.Name}</b>   {state}{queue}", _label);
+                string title = type.Name;
+                if (b.Kind == BuildingKind.Fortress)
+                {
+                    var level = EconomyRules.Fortress(b.Level);
+                    title += $" {b.Level}단계";
+                    queue += b.Complete
+                        ? $"\n주둔 {Field.GarrisonCount(_building)}/{level.Garrison}기 (받는 피해 ×{type.GarrisonDamageTaken:0.##}) · 식량 보유 +{level.Capacity:0} · 목책 반경 {level.Radius:0}m · 망루 시야 {type.Sight:0}m"
+                        : $"\n완성하면 주둔 {level.Garrison}기 받는 피해 ×{type.GarrisonDamageTaken:0.##} · 식량 보유 +{level.Capacity:0} · 망루 시야 {type.Sight:0}m · 보급 {type.SupplyRadius:0}m";
+                }
+                GUI.Label(inner, $"<b>{title}</b>   {state}{queue}", _label);
             }
             else GUI.Label(inner, "유닛을 끌어 선택하거나 내 건물을 클릭하세요.", _small);
         }
@@ -566,6 +587,8 @@ namespace PJ1.Presentation
                         var t = BarracksUnits[i];
                         list.Add(($"{t.Name}\n({i + 1}) {EconomyRules.UnitCost(t).Food:0}", false, () => Train(t)));
                     }
+                else if (b.Kind == BuildingKind.Fortress && b.Level < EconomyRules.MaxFortressLevel)
+                    list.Add(($"증설 {b.Level + 1}단계\n(U) {EconomyRules.Fortress(b.Level + 1).UpgradeFood:0}", b.Upgrading, UpgradeFortress));
             }
             return list;
         }

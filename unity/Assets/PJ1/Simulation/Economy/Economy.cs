@@ -62,6 +62,9 @@ namespace PJ1.Simulation
         /// <summary>완성 뒤 반경 안 같은 팀 유닛이 받는 피해 배율 (1 = 보너스 없음, 산성 목책 안).</summary>
         public float GarrisonDamageTaken = 1f;
 
+        /// <summary>완성 뒤 반경 둘레 칸을 목책으로 막고 앞쪽(-y) 성문만 연다 (<see cref="EconomyRules.PalisadeCells"/>).</summary>
+        public bool Palisade;
+
         /// <summary>이 건물에서 만들 수 있는 병종인지.</summary>
         public bool CanTrain(UnitType type)
             => Kind == BuildingKind.CommandCenter ? type.Id == UnitCatalog.Worker.Id
@@ -93,11 +96,14 @@ namespace PJ1.Simulation
             Capacity = 500, SupplyRadius = 30, Sight = 12,
         };
 
-        /// <summary>산성: 비싸고 오래 걸리는 대신 목책 안 받는 피해 ×0.7, 망루 시야 32m, 보급 25m (임시값).</summary>
+        /// <summary>
+        /// 산성: 비싸고 오래 걸리는 대신 목책 안 받는 피해 ×0.7, 망루 시야 32m, 보급 25m (임시값).
+        /// 반경·식량 보유량·주둔 수는 단계마다 다르다 (<see cref="EconomyRules.FortressLevels"/>, 여기 Radius 는 1단계).
+        /// </summary>
         public static readonly BuildingType Fortress = new BuildingType
         {
             Kind = BuildingKind.Fortress, Name = "산성", FoodCost = 800, BuildSeconds = 150, MaxHp = 3000, Radius = 10,
-            SupplyRadius = 25, Sight = 32, MinMountainLevel = 3, GarrisonDamageTaken = 0.7f,
+            SupplyRadius = 25, Sight = 32, MinMountainLevel = 3, GarrisonDamageTaken = 0.7f, Palisade = true,
         };
 
         /// <summary>종류 순서 = <see cref="BuildingKind"/> 값.</summary>
@@ -194,6 +200,67 @@ namespace PJ1.Simulation
         public static bool MountainBuildable(int level, int minLevel, bool centerCell)
             => level >= (centerCell ? minLevel : math.max(1, minLevel - 1));
 
+        /// <summary>산성 한 단계의 수치. 증설 비용·시간은 이 단계로 올릴 때 드는 값 (1단계는 처음 짓는 값이 따로 있다).</summary>
+        public struct FortressLevel
+        {
+            public float Radius;
+            public float Capacity;
+            public int Garrison;
+            public float UpgradeFood;
+            public float UpgradeSeconds;
+        }
+
+        /// <summary>
+        /// 산성 단계 (사용자 구상 2026-12-16: 산 크기에 따라 증설해 키우고, 주둔 수·식량 보유량이 늘어남). 임시값.
+        /// 증설하면 목책이 넓어지므로 넓어진 둘레도 산 위여야 한다 = 큰 산일수록 크게 키운다.
+        /// </summary>
+        public static readonly FortressLevel[] FortressLevels =
+        {
+            new FortressLevel { Radius = 10, Capacity = 300, Garrison = 60 },
+            new FortressLevel { Radius = 14, Capacity = 600, Garrison = 120, UpgradeFood = 500, UpgradeSeconds = 90 },
+            new FortressLevel { Radius = 18, Capacity = 1000, Garrison = 200, UpgradeFood = 700, UpgradeSeconds = 120 },
+        };
+
+        public static int MaxFortressLevel => FortressLevels.Length;
+
+        /// <summary>산성 단계 수치 (1부터).</summary>
+        public static FortressLevel Fortress(int level) => FortressLevels[math.clamp(level, 1, MaxFortressLevel) - 1];
+
+        /// <summary>완성된 건물의 식량 보유량 (산성은 단계별).</summary>
+        public static float CapacityOf(in Building b)
+            => b.Kind == BuildingKind.Fortress ? Fortress(b.Level).Capacity : BuildingCatalog.Of(b.Kind).Capacity;
+
+        /// <summary>목책 안 보너스를 받을 수 있는 유닛 수 (산성 단계별, 다른 건물은 0).</summary>
+        public static int GarrisonOf(in Building b) => b.Kind == BuildingKind.Fortress ? Fortress(b.Level).Garrison : 0;
+
+        /// <summary>목책 두께: 둘레에서 안팎으로 칸 크기의 이만큼 (0.75 면 두께 1.5칸, 대각선으로도 새지 않는다).</summary>
+        public const float PalisadeHalfThickness = 0.75f;
+
+        /// <summary>성문 반폭: 한가운데에서 x 로 칸 크기 이만큼 안쪽의 앞쪽(-y) 목책 칸은 열어 둔다 (2~3칸, 4~6m).</summary>
+        public const float GateHalfWidth = 1f;
+
+        /// <summary>
+        /// 목책이 막는 칸: 칸 중심이 둘레(반경)에서 <see cref="PalisadeHalfThickness"/> 칸 안쪽인 칸 가운데, 앞쪽(-y) 성문 자리를 뺀 칸.
+        /// 성문은 피아 구분 없이 열려 있다 (좁은 길목이 된다).
+        /// </summary>
+        public static List<int2> PalisadeCells(TerrainMap map, float2 center, float radius)
+        {
+            var cells = new List<int2>();
+            float band = map.CellSize * PalisadeHalfThickness, gate = map.CellSize * GateHalfWidth;
+            var c0 = map.CellOf(center - (radius + band));
+            var c1 = map.CellOf(center + (radius + band));
+            for (int y = c0.y; y <= c1.y; y++)
+                for (int x = c0.x; x <= c1.x; x++)
+                {
+                    if (!map.InBounds(x, y)) continue;
+                    var d = map.CenterOf(x, y) - center;
+                    if (math.abs(math.length(d) - radius) > band) continue;
+                    if (d.y < 0f && math.abs(d.x) <= gate) continue;   // 성문
+                    cells.Add(new int2(x, y));
+                }
+            return cells;
+        }
+
         /// <summary>평지 건물을 세울 수 있는 지형 (들판·길·계곡). 산·숲·절벽·협곡 위는 안 된다 (산성은 <see cref="MountainBuildable"/>).</summary>
         public static bool Buildable(TerrainType type)
             => type == TerrainType.Field || type == TerrainType.DirtRoad || type == TerrainType.PavedRoad || type == TerrainType.Valley;
@@ -208,6 +275,10 @@ namespace PJ1.Simulation
         public float Progress;
         public bool Complete;
         public float Radius;
+
+        /// <summary>산성 단계 (1부터, 다른 건물은 1). 증설 중이면 Upgrading 이고 진행은 <see cref="Progress"/> 를 다시 0~1 로 쓴다.</summary>
+        public byte Level;
+        public bool Upgrading;
 
         /// <summary>훈련 중인 병종 번호 (-1 = 없음)와 지난 시간 (초).</summary>
         public int Training;

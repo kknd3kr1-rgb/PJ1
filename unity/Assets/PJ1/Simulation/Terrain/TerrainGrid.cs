@@ -14,6 +14,7 @@ namespace PJ1.Simulation
         public float CellSize;
         [ReadOnly] public NativeArray<byte> Types;
         [ReadOnly] public NativeArray<byte> Levels;   // 산 칸만 1~5, 나머지 0
+        [ReadOnly] public NativeArray<byte> Blocked;  // 1 = 건물(산성 목책)이 막은 칸
 
         public static TerrainGrid From(TerrainMap map, Allocator allocator)
         {
@@ -24,6 +25,7 @@ namespace PJ1.Simulation
                 CellSize = map.CellSize,
                 Types = new NativeArray<byte>(map.Width * map.Height, allocator),
                 Levels = new NativeArray<byte>(map.Width * map.Height, allocator),
+                Blocked = new NativeArray<byte>(map.Width * map.Height, allocator),
             };
             for (int y = 0; y < map.Height; y++)
                 for (int x = 0; x < map.Width; x++)
@@ -31,6 +33,7 @@ namespace PJ1.Simulation
                     int i = y * map.Width + x;
                     grid.Types[i] = (byte)map[x, y];
                     grid.Levels[i] = (byte)map.MountainLevelAt(x, y);
+                    grid.Blocked[i] = (byte)(map.IsBlocked(x, y) ? 1 : 0);
                 }
             return grid;
         }
@@ -49,7 +52,9 @@ namespace PJ1.Simulation
         {
             if (!InBounds(c)) return TerrainTable.Of(TerrainType.Cliff);
             int i = c.y * Width + c.x;
-            return TerrainTable.Cell((TerrainType)Types[i], Levels[i]);
+            var info = TerrainTable.Cell((TerrainType)Types[i], Levels[i]);
+            if (Blocked[i] != 0) info.Passable = false;
+            return info;
         }
 
         public TerrainInfo InfoAt(float2 p) => InfoAt(CellOf(p));
@@ -129,6 +134,7 @@ namespace PJ1.Simulation
         {
             if (Types.IsCreated) Types.Dispose();
             if (Levels.IsCreated) Levels.Dispose();
+            if (Blocked.IsCreated) Blocked.Dispose();
         }
     }
 }

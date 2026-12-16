@@ -545,12 +545,13 @@ namespace PJ1.Tests
         // ── 산성 ─────────────────────────────────────────────
 
         /// <summary>x·y -30~30m 가 산: 한가운데(반경 4m 안) 3단계, 나머지 2단계.</summary>
-        static TerrainMap Hill()
+        static TerrainMap Hill(int half = 15)
         {
             var map = new TerrainMap(100, 100, 2f);
-            map.Fill(35, 35, 64, 64, TerrainType.Mountain);
-            for (int y = 35; y <= 64; y++)
-                for (int x = 35; x <= 64; x++)
+            int lo = 50 - half, hi = 49 + half;   // half=15: 칸 35~64 = -30~30m, half=30: -60~60m
+            map.Fill(lo, lo, hi, hi, TerrainType.Mountain);
+            for (int y = lo; y <= hi; y++)
+                for (int x = lo; x <= hi; x++)
                     map.SetMountainLevel(x, y, math.length(map.CenterOf(x, y) - new float2(1, 1)) < 4f ? 3 : 2);
             return map;
         }
@@ -603,6 +604,145 @@ namespace PJ1.Tests
             Run(field, 0.6f);
             Assert.That(field.IsBuilding(fort), Is.False);
             Assert.That(field.StrategyOf(inside).DamageTakenMultiplier, Is.EqualTo(1f));
+        }
+
+        [Test]
+        public void 목책은_닫힌_고리이고_성문으로만_드나든다()
+        {
+            var map = new TerrainMap(100, 100, 2f);
+            var center = new float2(1, 1);
+            foreach (float radius in new[] { 10f, 14f, 18f })
+            {
+                var wall = new System.Collections.Generic.HashSet<int2>(EconomyRules.PalisadeCells(map, center, radius));
+                Assert.That(Escapes(wall), Is.True, $"{radius}m: 성문으로 나갈 수 있어야 함");
+                // 성문 칸도 막으면 (대각선 포함) 밖으로 못 나간다
+                var closed = new System.Collections.Generic.HashSet<int2>(wall);
+                for (int y = 0; y < 100; y++)
+                    for (int x = 0; x < 100; x++)
+                        if (math.abs(math.length(map.CenterOf(x, y) - center) - radius) <= map.CellSize * EconomyRules.PalisadeHalfThickness) closed.Add(new int2(x, y));
+                Assert.That(Escapes(closed), Is.False, $"{radius}m: 성문 말고는 새는 곳이 없어야 함");
+
+                bool Escapes(System.Collections.Generic.HashSet<int2> blocked)
+                {
+                    var start = map.CellOf(center);
+                    var seen = new System.Collections.Generic.HashSet<int2> { start };
+                    var queue = new System.Collections.Generic.Queue<int2>();
+                    queue.Enqueue(start);
+                    while (queue.Count > 0)
+                    {
+                        var c = queue.Dequeue();
+                        if (math.length(map.CenterOf(c.x, c.y) - center) > radius + 3f) return true;
+                        for (int dy = -1; dy <= 1; dy++)
+                            for (int dx = -1; dx <= 1; dx++)
+                            {
+                                var n = c + new int2(dx, dy);
+                                if (!map.InBounds(n.x, n.y) || blocked.Contains(n) || !seen.Add(n)) continue;
+                                queue.Enqueue(n);
+                            }
+                    }
+                    return false;
+                }
+            }
+        }
+
+        [Test]
+        public void 완성된_산성의_목책은_길을_막아_성문으로_돌아_들어가고_부서지면_풀린다()
+        {
+            using var field = new Battlefield(Hill());
+            field.StartEconomy(0);
+            var onWall = field.Spawn(UnitCatalog.Swordsman, 0, new float2(11, 1));   // 동쪽 목책 자리에 서 있음
+            var fort = field.SpawnBuilding(BuildingKind.Fortress, 0, new float2(1, 1));
+            var wallCell = field.Terrain.CellOf(new float2(11, 1));
+            var gateCell = field.Terrain.CellOf(new float2(1, -9));
+            Assert.That(field.Terrain.IsPassable(wallCell.x, wallCell.y), Is.False);
+            Assert.That(field.Terrain.IsPassable(gateCell.x, gateCell.y), Is.True);
+            Assert.That(field.Terrain.IsPassable(field.PositionOf(onWall)), Is.True, "목책 자리에 있던 유닛은 옆으로 밀려남");
+
+            // 동쪽 밖에서 한가운데로: 목책을 뚫지 못하고 남쪽 성문으로 돌아 들어간다
+            var walker = field.Spawn(UnitCatalog.Swordsman, 0, new float2(20, 1));
+            field.IssueMove(new[] { walker }, new float2(1, 3));
+            float minY = float.MaxValue;
+            for (int i = 0; i < 60 * 40; i++)
+            {
+                field.Tick();
+                minY = math.min(minY, field.PositionOf(walker).y);
+                Assert.That(field.Terrain.IsPassable(field.PositionOf(walker)), Is.True, "목책 칸을 지나가면 안 됨");
+            }
+            Assert.That(math.distance(field.PositionOf(walker), new float2(1, 3)), Is.LessThan(3f));
+            Assert.That(minY, Is.LessThan(1f - BuildingCatalog.Fortress.Radius + 1f), "성문(남쪽)으로 돌아 들어감");
+
+            var striker = field.Spawn(UnitCatalog.Swordsman, 1, new float2(-25, -25));
+            field.Stop(new[] { striker });
+            field.AddDamage(striker, fort, 1e6f);
+            Run(field, 0.2f);
+            Assert.That(field.Terrain.IsPassable(wallCell.x, wallCell.y), Is.True);
+        }
+
+        [Test]
+        public void 산성은_산이_크면_증설해_넓어지고_주둔_수와_식량_보유량이_는다()
+        {
+            // 작은 산: 2단계로 넓히면 둘레가 산 밖
+            using (var small = new Battlefield(Hill(7)))   // -14~14m: 1단계(10m)는 되지만 2단계(14m)는 둘레가 산 밖
+            {
+                small.StartEconomy(0, food: 5000f);
+                var f = small.SpawnBuilding(BuildingKind.Fortress, 0, new float2(1, 1));
+                var s = small.Spawn(UnitCatalog.Scout, 0, new float2(1, 1));
+                small.Stop(new[] { s });
+                Run(small, 0.2f);
+                Assert.That(small.CanUpgrade(f), Is.EqualTo(PlaceResult.BadTerrain));
+            }
+
+            using var field = new Battlefield(Hill(30));
+            field.StartEconomy(0, food: 5000f);
+            var fort = field.SpawnBuilding(BuildingKind.Fortress, 0, new float2(1, 1));
+            var scout = field.Spawn(UnitCatalog.Scout, 0, new float2(1, 1));
+            field.Stop(new[] { scout });
+            Run(field, 0.2f);
+            float capacity1 = field.EconomyOf(0).Capacity;
+            Assert.That(capacity1, Is.EqualTo(EconomyRules.Fortress(1).Capacity));
+
+            float food = field.EconomyOf(0).Food;
+            Assert.That(field.Upgrade(fort), Is.EqualTo(PlaceResult.Ok));
+            Assert.That(field.EconomyOf(0).Food, Is.EqualTo(food - EconomyRules.Fortress(2).UpgradeFood).Within(0.5f));
+            Assert.That(field.CanUpgrade(fort), Is.EqualTo(PlaceResult.NothingToBuild), "증설 중에는 또 못 함");
+
+            Run(field, 5f);
+            Assert.That(field.BuildingOf(fort).Progress, Is.EqualTo(0f), "일꾼이 없으면 진행 안 됨");
+            var worker = field.Spawn(UnitCatalog.Worker, 0, new float2(4, 1));
+            field.Stop(new[] { worker });
+            Run(field, EconomyRules.Fortress(2).UpgradeSeconds + 1f);
+
+            var b = field.BuildingOf(fort);
+            Assert.That(b.Level, Is.EqualTo(2));
+            Assert.That(b.Upgrading, Is.False);
+            Assert.That(b.Radius, Is.EqualTo(EconomyRules.Fortress(2).Radius));
+            Assert.That(field.EconomyOf(0).Capacity, Is.EqualTo(EconomyRules.Fortress(2).Capacity));
+            var oldWall = field.Terrain.CellOf(new float2(11, 1));
+            var newWall = field.Terrain.CellOf(new float2(15, 1));
+            Assert.That(field.Terrain.IsPassable(oldWall.x, oldWall.y), Is.True, "옛 목책은 걷힘");
+            Assert.That(field.Terrain.IsPassable(newWall.x, newWall.y), Is.False, "넓어진 목책");
+
+            Assert.That(field.Upgrade(fort), Is.EqualTo(PlaceResult.Ok));
+            Run(field, EconomyRules.Fortress(3).UpgradeSeconds + 1f);
+            Assert.That(field.BuildingOf(fort).Level, Is.EqualTo(EconomyRules.MaxFortressLevel));
+            Assert.That(field.CanUpgrade(fort), Is.EqualTo(PlaceResult.NothingToBuild), "최고 단계");
+        }
+
+        [Test]
+        public void 산성_주둔_수를_넘는_유닛은_목책_보너스를_받지_않는다()
+        {
+            using var field = new Battlefield(Hill());
+            field.StartEconomy(0);
+            var fort = field.SpawnBuilding(BuildingKind.Fortress, 0, new float2(1, 1));
+            int cap = EconomyRules.Fortress(1).Garrison;
+            var units = new System.Collections.Generic.List<Entity>();
+            for (int i = 0; i < cap + 10; i++)
+                units.Add(field.Spawn(UnitCatalog.Spearman, 0, new float2(-5 + (i % 10) * 1.2f, -4 + (i / 10) * 1.2f)));
+            field.Stop(units);
+            Run(field, 0.6f);
+            int bonus = units.Count(u => field.StrategyOf(u).DamageTakenMultiplier < 1f);
+            Assert.That(bonus, Is.EqualTo(cap));
+            Assert.That(field.GarrisonCount(fort), Is.EqualTo(cap));
         }
     }
 }

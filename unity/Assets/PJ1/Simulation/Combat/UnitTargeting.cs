@@ -30,7 +30,7 @@ namespace PJ1.Simulation
         public const int ChaseBucketCells = 8;
 
         /// <summary>건물 반경의 최댓값 (고리 탐색을 끝낼 거리 계산용).</summary>
-        public const float MaxBuildingRadius = 10f;
+        public const float MaxBuildingRadius = 18f;   // 산성 3단계 목책
 
         /// <summary>틱 시작 위치 기준으로 사거리 안인지: 중심 거리 − 두 반경 ≤ 지형 반영 사거리.</summary>
         public static bool InRange(in TerrainGrid terrain, float2 a, in UnitStats attacker, float2 b, float targetRadius)

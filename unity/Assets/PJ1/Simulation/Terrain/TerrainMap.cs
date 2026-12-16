@@ -55,6 +55,24 @@ namespace PJ1.Simulation
         /// <summary>칸이 바뀔 때마다 늘어나는 번호 (미니맵 등이 다시 그릴지 판단).</summary>
         public int Version => _version;
 
+        /// <summary>막힌 칸 수 (산성 목책). 지형 종류는 그대로 두고 통행만 막는다. 겹쳐 막으면 센다. 처음 막을 때 만든다.</summary>
+        private byte[] _blocked;
+
+        /// <summary>건물(산성 목책)이 막은 칸인지.</summary>
+        public bool IsBlocked(int x, int y) => _blocked != null && InBounds(x, y) && _blocked[y * Width + x] > 0;
+
+        /// <summary>칸을 막거나(on) 막은 것을 하나 푼다. 바뀌면 <see cref="Version"/> 이 올라 비용표를 다시 만든다.</summary>
+        public void Block(int x, int y, bool on)
+        {
+            if (!InBounds(x, y)) return;
+            _blocked ??= new byte[_cells.Length];
+            int i = y * Width + x;
+            if (on) _blocked[i] = (byte)Math.Min(255, _blocked[i] + 1);
+            else if (_blocked[i] > 0) _blocked[i]--;
+            else return;
+            _version++;
+        }
+
         public bool InBounds(int x, int y) => x >= 0 && y >= 0 && x < Width && y < Height;
 
         public int2 CellOf(float2 p)
@@ -87,7 +105,9 @@ namespace PJ1.Simulation
         public TerrainInfo InfoAt(int x, int y)
         {
             var type = this[x, y];
-            return type == TerrainType.Mountain ? TerrainTable.Mountain(MountainLevelAt(x, y)) : TerrainTable.Of(type);
+            var info = type == TerrainType.Mountain ? TerrainTable.Mountain(MountainLevelAt(x, y)) : TerrainTable.Of(type);
+            if (IsBlocked(x, y)) info.Passable = false;
+            return info;
         }
 
         public TerrainInfo InfoAt(float2 p)

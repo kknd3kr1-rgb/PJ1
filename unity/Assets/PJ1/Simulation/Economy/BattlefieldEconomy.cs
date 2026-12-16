@@ -26,6 +26,12 @@ namespace PJ1.Simulation
         bool _economyQueries;
         int _nextBuildingId;
 
+        /// <summary>완성된 산성마다 목책으로 막은 칸 (증설·파괴 때 푼다).</summary>
+        readonly Dictionary<Entity, List<int2>> _walls = new Dictionary<Entity, List<int2>>();
+
+        /// <summary>지난 주둔 갱신 때 산성마다 보너스를 받은 유닛 수.</summary>
+        readonly Dictionary<Entity, int> _garrisonCounts = new Dictionary<Entity, int>();
+
         void EnsureEconomyQueries()
         {
             if (_economyQueries) return;
@@ -60,13 +66,18 @@ namespace PJ1.Simulation
             var entity = em.CreateEntity(typeof(Building), typeof(Position), typeof(TickStart), typeof(Team), typeof(Health), typeof(IncomingDamage));
             em.SetComponentData(entity, new Building
             {
-                Kind = kind, Progress = complete ? 1f : 0f, Complete = complete, Radius = type.Radius, Training = -1, Id = _nextBuildingId++,
+                Kind = kind, Progress = complete ? 1f : 0f, Complete = complete, Radius = type.Radius, Level = 1, Training = -1, Id = _nextBuildingId++,
             });
             em.SetComponentData(entity, new Position { Value = position });
             em.SetComponentData(entity, new TickStart { Value = position });   // 건물은 움직이지 않으니 한 번만
             em.SetComponentData(entity, new Team { Value = team });
             em.SetComponentData(entity, new Health { Value = type.MaxHp });
             RecomputeCapacity();
+            if (complete && type.Palisade)
+            {
+                SetWall(entity, position, type.Radius);
+                RefreshTerrain();
+            }
             return entity;
         }
 
@@ -76,11 +87,21 @@ namespace PJ1.Simulation
             var economy = EconomyOf(team);
             if (economy == null) return PlaceResult.NoEconomy;
             var type = BuildingCatalog.Of(kind);
+            var site = CheckSite(team, type, position, type.Radius, Entity.Null);
+            if (site != PlaceResult.Ok) return site;
+            if (economy.Food < type.FoodCost) return PlaceResult.NotEnoughFood;
+            return PlaceResult.Ok;
+        }
 
+        /// <summary>
+        /// 반경 radius 의 자리가 지형·탐색·겹침 조건에 맞는지 (식량은 보지 않음). ignore 는 겹침에서 뺄 건물 (증설하는 자기 자신).
+        /// </summary>
+        PlaceResult CheckSite(byte team, BuildingType type, float2 position, float radius, Entity ignore)
+        {
             // 자리(원)가 덮는 칸이 모두 맵 안·지을 수 있는 지형·탐색한 곳이어야 한다
             var vision = VisionOf(team);
-            var c0 = Terrain.CellOf(position - type.Radius);
-            var c1 = Terrain.CellOf(position + type.Radius);
+            var c0 = Terrain.CellOf(position - radius);
+            var c1 = Terrain.CellOf(position + radius);
             bool unexplored = false;
             var centerCell = Terrain.CellOf(position);
             for (int y = c0.y; y <= c1.y; y++)
@@ -88,7 +109,7 @@ namespace PJ1.Simulation
                 {
                     var center = Terrain.CenterOf(x, y);
                     var nearest = math.clamp(position, center - Terrain.CellSize / 2f, center + Terrain.CellSize / 2f);
-                    if (math.distance(nearest, position) > type.Radius) continue;   // 원에 닿지 않는 칸
+                    if (math.distance(nearest, position) > radius) continue;   // 원에 닿지 않는 칸
                     if (!Terrain.InBounds(x, y)) return PlaceResult.BadTerrain;
                     if (type.MinMountainLevel > 0)
                     {
@@ -102,10 +123,73 @@ namespace PJ1.Simulation
             if (unexplored) return PlaceResult.Unexplored;
 
             foreach (var b in AllBuildings())
-                if (math.distance(b.Position, position) < b.Building.Radius + type.Radius + 1f) return PlaceResult.Overlap;
-
-            if (economy.Food < type.FoodCost) return PlaceResult.NotEnoughFood;
+                if (b.Entity != ignore && math.distance(b.Position, position) < b.Building.Radius + radius + 1f) return PlaceResult.Overlap;
             return PlaceResult.Ok;
+        }
+
+        /// <summary>
+        /// 산성을 한 단계 키울 수 있는지: 완성된 산성, 증설 중이 아님, 최고 단계 아님,
+        /// 넓어진 목책 둘레도 산 위·탐색한 곳·다른 건물과 안 겹침 (산이 작으면 못 키운다), 증설 식량.
+        /// </summary>
+        public PlaceResult CanUpgrade(Entity building)
+        {
+            if (!IsBuilding(building)) return PlaceResult.NothingToBuild;
+            var b = BuildingOf(building);
+            byte team = TeamOf(building);
+            var economy = EconomyOf(team);
+            if (economy == null) return PlaceResult.NoEconomy;
+            if (b.Kind != BuildingKind.Fortress || !b.Complete || b.Upgrading || b.Level >= EconomyRules.MaxFortressLevel) return PlaceResult.NothingToBuild;
+            var next = EconomyRules.Fortress(b.Level + 1);
+            var site = CheckSite(team, BuildingCatalog.Fortress, PositionOf(building), next.Radius, building);
+            if (site != PlaceResult.Ok) return site;
+            if (economy.Food < next.UpgradeFood) return PlaceResult.NotEnoughFood;
+            return PlaceResult.Ok;
+        }
+
+        /// <summary>산성 증설을 시작한다: 비용을 내고, 반경 안 일꾼이 있는 동안 저절로 진행된다. 그동안은 지금 단계로 지킨다.</summary>
+        public PlaceResult Upgrade(Entity building)
+        {
+            var result = CanUpgrade(building);
+            if (result != PlaceResult.Ok) return result;
+            var b = BuildingOf(building);
+            EconomyOf(TeamOf(building)).Food -= EconomyRules.Fortress(b.Level + 1).UpgradeFood;
+            b.Upgrading = true;
+            b.Progress = 0f;
+            EntityManager.SetComponentData(building, b);
+            Changed();
+            return PlaceResult.Ok;
+        }
+
+        /// <summary>지난 주둔 갱신 때 이 산성의 목책 안 보너스를 받은 유닛 수.</summary>
+        public int GarrisonCount(Entity building) => _garrisonCounts.TryGetValue(building, out var n) ? n : 0;
+
+        /// <summary>목책 칸을 막는다 (이미 막은 것은 먼저 푼다). 막힌 칸에 서 있던 유닛은 가장 가까운 지나갈 수 있는 칸으로 옮긴다.</summary>
+        void SetWall(Entity building, float2 position, float radius)
+        {
+            ClearWall(building);
+            var cells = EconomyRules.PalisadeCells(Terrain, position, radius);
+            foreach (var c in cells) Terrain.Block(c.x, c.y, true);
+            _walls[building] = cells;
+
+            var blocked = new HashSet<int2>(cells);
+            var em = EntityManager;
+            using var units = _workerQuery.ToEntityArray(Allocator.Temp);
+            using var positions = _workerQuery.ToComponentDataArray<Position>(Allocator.Temp);
+            for (int i = 0; i < units.Length; i++)
+            {
+                if (!blocked.Contains(Terrain.CellOf(positions[i].Value))) continue;
+                var p = Terrain.NearestPassable(positions[i].Value);
+                em.SetComponentData(units[i], new Position { Value = p });
+                if (em.HasComponent<TickStart>(units[i])) em.SetComponentData(units[i], new TickStart { Value = p });
+            }
+        }
+
+        /// <summary>목책 칸을 푼다. 푼 것이 있으면 true (지형을 다시 읽어야 함).</summary>
+        bool ClearWall(Entity building)
+        {
+            if (!_walls.Remove(building, out var cells)) return false;
+            foreach (var c in cells) Terrain.Block(c.x, c.y, false);
+            return true;
         }
 
         /// <summary>건물 자리를 정한다: 비용을 내고 짓기 시작 전 상태의 건물을 놓는다. 일꾼이 반경 안에 있어야 지어진다.</summary>
@@ -134,16 +218,20 @@ namespace PJ1.Simulation
             using var teams = _buildingQuery.ToComponentDataArray<Team>(Allocator.Temp);
             bool removed = false;
             var lostCapacity = new HashSet<byte>();
+            bool wallsRemoved = false;
             for (int i = 0; i < entities.Length; i++)
             {
                 if (healths[i].Value > 0f) continue;
-                if (buildings[i].Complete && BuildingCatalog.Of(buildings[i].Kind).Capacity > 0f) lostCapacity.Add(teams[i].Value);
+                if (buildings[i].Complete && EconomyRules.CapacityOf(buildings[i]) > 0f) lostCapacity.Add(teams[i].Value);
+                wallsRemoved |= ClearWall(entities[i]);
+                _garrisonCounts.Remove(entities[i]);
                 _trainQueues.Remove(entities[i]);   // 대기열 비용은 돌려주지 않는다
                 EntityManager.DestroyEntity(entities[i]);
                 BuildingsDestroyed++;
                 removed = true;
             }
             if (!removed) return;
+            if (wallsRemoved) RefreshTerrain();
             RecomputeCapacity();
             foreach (var e in _economies.Values)
                 if (lostCapacity.Contains(e.Team) && e.Food > e.Capacity) e.Food = e.Capacity;   // 사령부·저장소가 부서지면 넘치는 식량을 잃는다
@@ -226,6 +314,8 @@ namespace PJ1.Simulation
         /// <summary>완성된 산성처럼 반경 안 같은 팀 유닛의 받는 피해를 줄이는 건물 (목책 안).</summary>
         internal struct GarrisonInfo
         {
+            public Entity Entity;
+            public int Garrison;
             public float2 Position;
             public float Radius;
             public byte Team;
@@ -240,7 +330,11 @@ namespace PJ1.Simulation
             {
                 var type = BuildingCatalog.Of(b.Building.Kind);
                 if (b.Building.Complete && type.GarrisonDamageTaken < 1f)
-                    list.Add(new GarrisonInfo { Position = b.Position, Radius = b.Building.Radius, Team = b.Team, DamageTaken = type.GarrisonDamageTaken });
+                    list.Add(new GarrisonInfo
+                    {
+                        Entity = b.Entity, Garrison = EconomyRules.GarrisonOf(b.Building),
+                        Position = b.Position, Radius = b.Building.Radius, Team = b.Team, DamageTaken = type.GarrisonDamageTaken,
+                    });
             }
             return list;
         }
@@ -252,7 +346,7 @@ namespace PJ1.Simulation
             foreach (var e in _economies.Values) e.Capacity = 0f;
             foreach (var b in AllBuildings())
                 if (b.Building.Complete && _economies.TryGetValue(b.Team, out var e))
-                    e.Capacity += BuildingCatalog.Of(b.Building.Kind).Capacity;
+                    e.Capacity += EconomyRules.CapacityOf(b.Building);
         }
 
         // ── 진행 ──────────────────────────────────────────────
@@ -278,9 +372,18 @@ namespace PJ1.Simulation
             var em = EntityManager;
 
             // 짓는 중인 건물이 있을 때만 일꾼 위치를 모은다
-            var workers = buildings.Any(b => !b.Building.Complete) ? Workers() : null;
+            var workers = buildings.Any(b => !b.Building.Complete || b.Building.Upgrading) ? Workers() : null;
+            int WorkersNear(BuildingInfo info, float reach)
+            {
+                int count = 0;
+                foreach (var w in workers)
+                    if (w.Team == info.Team && math.distance(w.Position, info.Position) <= reach) count++;
+                return count;
+            }
+            float Speed(int n) => 1f + EconomyRules.ExtraWorkerSpeed * (math.min(n, EconomyRules.MaxCountedWorkers) - 1);
 
             bool completed = false;
+            var walled = new List<BuildingInfo>();
             foreach (var info in buildings)
             {
                 var b = info.Building;
@@ -289,20 +392,35 @@ namespace PJ1.Simulation
                 if (!b.Complete)
                 {
                     // 반경 안 같은 팀 일꾼 수만큼 빨라진다 (최대 5기)
-                    float reach = b.Radius + EconomyRules.BuildReach;
-                    int n = 0;
-                    foreach (var w in workers)
-                        if (w.Team == info.Team && math.distance(w.Position, info.Position) <= reach) n++;
+                    int n = WorkersNear(info, b.Radius + EconomyRules.BuildReach);
                     if (n == 0) continue;
-                    float speed = 1f + EconomyRules.ExtraWorkerSpeed * (math.min(n, EconomyRules.MaxCountedWorkers) - 1);
-                    b.Progress = math.min(1f, b.Progress + elapsed / type.BuildSeconds * speed);
+                    b.Progress = math.min(1f, b.Progress + elapsed / type.BuildSeconds * Speed(n));
                     if (b.Progress >= 1f)
                     {
                         b.Complete = true;
                         completed = true;
+                        if (type.Palisade) walled.Add(info);
                     }
                 }
-                else if (economy != null)
+                else if (b.Upgrading)
+                {
+                    // 산성 증설: 짓기와 같이 반경 안 일꾼이 있는 동안 진행, 다 되면 단계·반경이 오르고 목책을 넓게 다시 친다
+                    int n = WorkersNear(info, b.Radius + EconomyRules.BuildReach);
+                    if (n > 0)
+                    {
+                        var next = EconomyRules.Fortress(b.Level + 1);
+                        b.Progress = math.min(1f, b.Progress + elapsed / next.UpgradeSeconds * Speed(n));
+                        if (b.Progress >= 1f)
+                        {
+                            b.Level++;
+                            b.Radius = next.Radius;
+                            b.Upgrading = false;
+                            completed = true;
+                            walled.Add(new BuildingInfo { Entity = info.Entity, Position = info.Position, Team = info.Team, Building = b });
+                        }
+                    }
+                }
+                if (info.Building.Complete && economy != null)   // 이번에 막 완성된 건물은 다음 갱신부터 생산·훈련
                 {
                     if (type.FoodPerSecond > 0f)
                     {
@@ -315,6 +433,11 @@ namespace PJ1.Simulation
                 em.SetComponentData(info.Entity, b);
             }
             if (completed) RecomputeCapacity();
+            if (walled.Count > 0)
+            {
+                foreach (var w in walled) SetWall(w.Entity, w.Position, w.Building.Radius);
+                RefreshTerrain();
+            }
             Changed();
         }
 
