@@ -15,7 +15,7 @@ namespace PJ1.Simulation
     /// · 정찰 차단: <see cref="HuntInterval"/> 마다 자기 군대 근처에 들어온 적 정찰대에 가장 빨리 닿는 유닛 <see cref="HuntersPerScout"/> 기를 붙인다.
     /// · 실제 게임 모드: <see cref="UseFog"/> (자기 시야·마지막 목격으로만 판단), <see cref="SeizeStrategicPoints"/> (아는 요충지 확보).
     /// </summary>
-    public sealed class TeamAi
+    public sealed partial class TeamAi
     {
         public const float DefaultInterval = 5f;
         public const float ClusterSize = 64f;
@@ -77,7 +77,7 @@ namespace PJ1.Simulation
         public int HuntersSent { get; private set; }
         public int ScoutsSent { get; private set; }
 
-        /// <summary>일꾼은 AI 가 싸우러 보내지 않는다 (건설은 플레이어·나중의 AI 건설 몫).</summary>
+        /// <summary>일꾼은 AI 가 싸우러 보내지 않는다 (짓는 중인 건물로 보내는 것은 <see cref="ManageEconomy"/>).</summary>
         public static bool IsWorker(in UnitView u) => u.Core.TypeId == UnitCatalog.Worker.Id;
 
         /// <summary>대기 유닛: 공격 대상도, 이동·공격 이동·순찰 명령도 없음. 자동 탐색 중인 정찰대와 일꾼은 제외.</summary>
@@ -201,6 +201,8 @@ namespace PJ1.Simulation
         public void Think()
         {
             Thinks++;
+            ManageEconomy();   // 경제가 있는 팀만: 건설·훈련 (TeamAiEconomy.cs)
+            UpdateKnownBuildings();
             int cols = Cols;
             int CellOf(float2 p)
             {
@@ -262,6 +264,7 @@ namespace PJ1.Simulation
                 }
             if (enemyCells.Count == 0)
                 foreach (var kv in enemyScoutCells) enemyCells[kv.Key] = kv.Value;
+            if (enemyCells.Count == 0) AddKnownBuildingTargets(enemyCells, CellOf);   // 아는 적 유닛이 없으면 본 적 있는 적 건물
             KnownEnemyGroups = enemyCells.Count;
 
             // 실제 게임 모드: 요충지를 먼저 확보하고, 그 자리 병력은 남겨 둔다
@@ -278,7 +281,7 @@ namespace PJ1.Simulation
                 if (!idleCells.TryGetValue(cell, out var list)) idleCells[cell] = list = new List<UnitView>();
                 list.Add(unit);
             }
-            if (enemyCells.Count == 0) return;
+            if (enemyCells.Count == 0 || HoldsArmy(army)) return;   // 경제가 있으면 본대가 모일 때까지 집에서 기다린다
 
             var ordersByTarget = new Dictionary<int, List<Entity>>();
             // 칸 번호 순으로 처리해 결과가 항상 같게

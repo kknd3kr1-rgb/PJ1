@@ -144,6 +144,12 @@ namespace PJ1.Simulation
 
         public Building BuildingOf(Entity building) => EntityManager.GetComponentData<Building>(building);
 
+        /// <summary>모든 팀의 건물 (만든 순서).</summary>
+        public List<Entity> AllBuildingEntities() => AllBuildings().Select(b => b.Entity).ToList();
+
+        /// <summary>유닛·건물의 팀.</summary>
+        public byte TeamOf(Entity entity) => EntityManager.GetComponentData<Team>(entity).Value;
+
         /// <summary>팀의 건물 (만든 순서).</summary>
         public List<Entity> BuildingsOf(byte team) => AllBuildings().Where(b => b.Team == team).Select(b => b.Entity).ToList();
 

@@ -395,6 +395,89 @@ namespace PJ1.Tests
         // ── AI ───────────────────────────────────────────────
 
         [Test]
+        public void 경제가_있는_AI_는_일꾼을_채우고_밭과_병영을_지어_병력을_만든다()
+        {
+            using var field = Open();
+            field.StartEconomy(0, food: 1000);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, float2.zero);
+            // 건물 시야는 아직 없으므로 일꾼을 사방에 두어 둘레를 탐색해 둔다
+            for (int i = 0; i < 4; i++)
+            {
+                float a = i * math.PI / 2f;
+                field.Spawn(UnitCatalog.Worker, 0, new float2(math.cos(a), math.sin(a)) * 12f);
+            }
+            var ai = new TeamAi(field, 0);
+            for (int s = 0; s < 180; s++)
+            {
+                Run(field, 1f);
+                ai.Think();
+            }
+
+            var kinds = field.BuildingsOf(0).Select(b => field.BuildingOf(b)).ToList();
+            Assert.That(kinds.Count(b => b.Kind == BuildingKind.Farm && b.Complete), Is.GreaterThanOrEqualTo(2));
+            Assert.That(kinds.Count(b => b.Kind == BuildingKind.Barracks && b.Complete), Is.GreaterThanOrEqualTo(1));
+            var units = field.UnitsOf(0);
+            Assert.That(units.Count(u => field.TypeOf(u).Id == UnitCatalog.Worker.Id), Is.EqualTo(TeamAi.TargetWorkers));
+            Assert.That(ai.UnitsTrained, Is.GreaterThan(0));
+            // 훈련을 맡긴 수 − 아직 병영에서 훈련 중인 것 (병영마다 하나)
+            Assert.That(units.Count(u => field.TypeOf(u).Id != UnitCatalog.Worker.Id), Is.InRange(ai.UnitsTrained - TeamAi.MaxBarracks, ai.UnitsTrained));
+        }
+
+        [Test]
+        public void 경제가_있는_AI_는_본대가_모일_때까지_집에서_기다린다()
+        {
+            using var field = Open();
+            field.StartEconomy(0, food: 0);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-60, -60));
+            var army = Enumerable.Range(0, TeamAi.AttackArmySize - 1).Select(i => field.Spawn(UnitCatalog.Swordsman, 0, new float2(-60 + i * 1.5f, -45))).ToList();
+            field.Spawn(UnitCatalog.Swordsman, 1, new float2(60, 60));
+            var ai = new TeamAi(field, 0);
+
+            ai.Think();
+            Assert.That(ai.UnitsOrdered, Is.EqualTo(0));
+
+            field.Spawn(UnitCatalog.Swordsman, 0, new float2(-60, -43));
+            ai.Think();
+            Assert.That(ai.UnitsOrdered, Is.EqualTo(TeamAi.AttackArmySize));
+        }
+
+        [Test]
+        public void AI_는_아는_적_유닛이_없으면_적_건물을_치러_간다()
+        {
+            using var field = Open();
+            var farm = field.SpawnBuilding(BuildingKind.Farm, 1, new float2(60, 60));
+            var army = Enumerable.Range(0, 5).Select(i => field.Spawn(UnitCatalog.Hammerman, 0, new float2(-60 + i * 1.5f, -60))).ToList();
+            var ai = new TeamAi(field, 0);
+
+            ai.Think();
+            Assert.That(ai.KnownEnemyBuildings, Is.EqualTo(1));
+            Assert.That(ai.UnitsOrdered, Is.EqualTo(5));
+            Assert.That(field.OrderOf(army[0]).Kind, Is.EqualTo(OrderKind.AttackMove));
+            Run(field, 120f);
+            Assert.That(field.IsBuilding(farm), Is.False);
+        }
+
+        [Test]
+        public void 안개_모드_AI_는_본_적_있는_건물만_기억한다()
+        {
+            using var field = Open();
+            field.SpawnBuilding(BuildingKind.Farm, 1, new float2(60, 60));
+            Enumerable.Range(0, 5).Select(i => field.Spawn(UnitCatalog.Swordsman, 0, new float2(-60 + i * 1.5f, -60))).ToList();
+            var ai = new TeamAi(field, 0) { UseFog = true };
+
+            ai.Think();
+            Assert.That(ai.KnownEnemyBuildings, Is.EqualTo(0));
+            Assert.That(ai.UnitsOrdered, Is.EqualTo(0));
+
+            var scout = field.Spawn(UnitCatalog.Scout, 0, new float2(60, 40));
+            field.Stop(new[] { scout });
+            Run(field, 0.5f);
+            ai.Think();
+            Assert.That(ai.KnownEnemyBuildings, Is.EqualTo(1));
+            Assert.That(ai.UnitsOrdered, Is.GreaterThanOrEqualTo(5));
+        }
+
+        [Test]
         public void AI_는_일꾼을_싸우러_보내지_않는다()
         {
             using var field = Open();
