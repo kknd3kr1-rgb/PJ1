@@ -175,7 +175,7 @@ namespace PJ1.Presentation
                 float2 center = em.GetComponentData<Position>(e).Value;
                 if (!vision.IsVisible(center)) continue;   // 성문·점령은 지금 보일 때만 (상태가 바뀌므로)
                 byte team = em.GetComponentData<Team>(e).Value;
-                float r = EconomyRules.Fortress(b.Level).Radius;
+                float r = b.Radius;   // 지금 목책 반경 (산성 10/14/18m, 평야 성채 14/18/22m — 증설하면 바뀜)
                 if (!field.GateOpen(e))
                 {
                     var tc = TeamColor(team);
