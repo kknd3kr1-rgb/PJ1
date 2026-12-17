@@ -505,6 +505,7 @@ namespace PJ1.Presentation
                 dots.Add((u.Position, TeamColor(u.Team, 1f)));
             }
             MinimapImage.Dots(_pixels, size, map, dots);
+            StrategicOverlay.Current?.DrawMinimap(_pixels, size, map);   // 요충지 ▲◆·적 목격 고리 (graphics-plan 2단계)
             _minimap.SetPixels32(_pixels);
             _minimap.Apply(false);
         }
@@ -844,7 +845,7 @@ namespace PJ1.Presentation
                 var cell = new Rect(r.x + pad + (i % perRow) * w, r.y + 21f * Scale + (i / perRow) * h, w - pad, h - pad * 0.6f);
                 var old = GUI.backgroundColor;
                 if (_formationNow == kinds[i]) GUI.backgroundColor = new Color(0.4f, 1f, 0.4f);
-                if (GUI.Button(cell, Formation.Name(kinds[i]), _button))
+                if (GUI.Button(cell, new GUIContent(Formation.Name(kinds[i]), FormationIcons.Of(kinds[i])), _button))   // 아이콘 = 실제 진형 계산으로 찍은 점 (FormationIcons)
                 {
                     Field.ApplyFormation(_game.PlayerTeam, Selection.Selected, kinds[i]);
                     _formationFrame = -1;
@@ -880,7 +881,10 @@ namespace PJ1.Presentation
                 var (label, active, action) = buttons[i];
                 var old = GUI.backgroundColor;
                 if (active) GUI.backgroundColor = new Color(0.4f, 1f, 0.4f);
-                if (GUI.Button(cell, label, _button)) action();
+                // 병영 훈련 버튼은 병종 아이콘(내 스킨의 3D 모델, UnitIcons)을 글자 왼쪽에
+                Texture icon = _building != Entity.Null && !HasUnits && Field.BuildingOf(_building).Kind == BuildingKind.Barracks && i < BarracksUnits.Length
+                    ? UnitIcons.For(BarracksUnits[i]) : null;
+                if (GUI.Button(cell, new GUIContent(label, icon), _button)) action();
                 GUI.backgroundColor = old;
             }
         }

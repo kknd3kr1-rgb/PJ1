@@ -62,8 +62,9 @@ namespace PJ1.Simulation
             "둔기: 중장갑에 1.6배, 검병에 강함", "궁병, 경갑(피해 75%)");
 
         /// <summary>보병 정찰병: 보병 중 가장 빠르고(그래도 어떤 기병보다 느림) 시야가 넓다. 숲에서 덜 느려진다.</summary>
+        // 피해 5→3 (사용자 결정 2026-12-17): 같은 비용으로 떼로 뽑으면 모든 병종을 이기던 것을 막음 (docs/balance-log.md)
         public static readonly UnitType Scout = Make(4, "scout", "정찰병",
-            UnitStats.Base(UnitClass.Infantry, WeaponKind.Dagger, ArmorType.Light, 60, 5.5f, 5, DamageType.Slash, 1.0f, 1.0f),
+            UnitStats.Base(UnitClass.Infantry, WeaponKind.Dagger, ArmorType.Light, 60, 5.5f, 3, DamageType.Slash, 1.0f, 1.0f),
             (ref UnitStats s) =>
             {
                 s.SightRange = 28f;
@@ -149,8 +150,9 @@ namespace PJ1.Simulation
             "최고 체력·중장갑, 보병에 1.15배", "망치병, 석궁병, 창병");
 
         /// <summary>기병 정찰대: 모든 병종 중 가장 빠르고 시야가 가장 넓다.</summary>
+        // 피해 6→4 (사용자 결정 2026-12-17, 정찰병과 같은 이유)
         public static readonly UnitType ScoutCavalry = Make(12, "scout_cav", "기병 정찰대",
-            UnitStats.Base(UnitClass.Cavalry, WeaponKind.Sword, ArmorType.Light, 90, 10.0f, 6, DamageType.Slash, 1.5f, 1.0f),
+            UnitStats.Base(UnitClass.Cavalry, WeaponKind.Sword, ArmorType.Light, 90, 10.0f, 4, DamageType.Slash, 1.5f, 1.0f),
             (ref UnitStats s) =>
             {
                 s.Mounted = true;
@@ -163,8 +165,9 @@ namespace PJ1.Simulation
         // ── 일꾼 ──────────────────────────────────────────────
 
         /// <summary>일꾼: 건물·길 자리 반경 안에 있으면 저절로 짓는다 (사용자 결정 2026-12-16). 싸움은 거의 못 한다.</summary>
+        // 피해 3→2 (2026-12-17): 정찰병 피해를 3 으로 낮춰도 일꾼이 가장 약하도록
         public static readonly UnitType Worker = Make(13, "worker", "일꾼",
-            UnitStats.Base(UnitClass.Infantry, WeaponKind.Dagger, ArmorType.Light, 50, 3.7f, 3, DamageType.Slash, 1.0f, 1.2f),
+            UnitStats.Base(UnitClass.Infantry, WeaponKind.Dagger, ArmorType.Light, 50, 3.7f, 2, DamageType.Slash, 1.0f, 1.2f),
             null,
             "건물·길 자리 반경 안에 있으면 저절로 짓는다", "모든 전투 병종");
 

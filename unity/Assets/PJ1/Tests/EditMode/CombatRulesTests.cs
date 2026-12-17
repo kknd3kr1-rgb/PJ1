@@ -132,8 +132,8 @@ namespace PJ1.Tests
             Assert.That(Damage(UnitCatalog.Crossbowman, UnitCatalog.HeavyCavalry, Field, Field), Is.EqualTo(24f * 1.4f * 1.6f).Within(1e-3f));
             // 궁병→검병: 15 × 관통·중갑 0.9 × 방패 0.5
             Assert.That(Damage(UnitCatalog.Archer, UnitCatalog.Swordsman, Field, Field), Is.EqualTo(15f * 0.9f * 0.5f).Within(1e-3f));
-            // 기병 정찰대→정찰병: 6 × 베기·경갑 1.2 × 정찰대끼리 1.5
-            Assert.That(Damage(UnitCatalog.ScoutCavalry, UnitCatalog.Scout, Field, Field), Is.EqualTo(6f * 1.2f * 1.5f).Within(1e-3f));
+            // 기병 정찰대→정찰병: 4 × 베기·경갑 1.2 × 정찰대끼리 1.5
+            Assert.That(Damage(UnitCatalog.ScoutCavalry, UnitCatalog.Scout, Field, Field), Is.EqualTo(4f * 1.2f * 1.5f).Within(1e-3f));
         }
 
         [Test]
