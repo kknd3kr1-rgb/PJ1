@@ -1,0 +1,262 @@
+using System.Collections.Generic;
+using PJ1.Simulation;
+using Unity.Collections;
+using Unity.Entities;
+using Unity.Mathematics;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace PJ1.Presentation
+{
+    /// <summary>명령 표시 종류 (고리 색).</summary>
+    public enum CommandMarkKind : byte { Move, AttackMove, Patrol }
+
+    /// <summary>
+    /// 명령이 보이게 (docs/graphics-plan.md 6단계): 오른쪽 클릭한 땅에 퍼지는 고리(이동 초록·공격 이동 빨강·순찰 노랑, 1초)와
+    /// 명령 직후 1.5초 동안 고른 유닛의 도착 자리(<see cref="UnitOrder"/>.Slot)에 역할 색 점(근접 흰색·궁병 초록·기병 금색 — 진형 아이콘·부대 카드와 같은 색).
+    /// 시뮬레이션은 읽기만 한다. 고리·점 모두 인스턴싱 한 번씩. 명령을 내리는 곳(SelectionController·GameHud)은 <see cref="Notify"/> 한 줄만 부른다.
+    /// </summary>
+    public sealed class CommandMarkers : MonoBehaviour
+    {
+        public const float RingSeconds = 1f, DotSeconds = 1.5f;
+        const int MaxRings = 8;
+        const float DotRadius = 0.22f;
+
+        static readonly Color MoveColor = new(0.35f, 1f, 0.35f), AttackColor = new(1f, 0.3f, 0.22f), PatrolColor = new(1f, 0.85f, 0.2f);
+        // 진형 아이콘(FormationIcons)·부대 카드와 같은 역할 색
+        static readonly Color MeleeColor = new(0.91f, 0.91f, 0.88f), RangedColor = new(0.62f, 0.85f, 0.54f), CavalryColor = new(0.91f, 0.78f, 0.38f), SupportColor = new(0.7f, 0.7f, 0.66f);
+
+        /// <summary>지금 화면의 명령 표시 (게임마다 하나).</summary>
+        public static CommandMarkers Current { get; private set; }
+
+        /// <summary>명령을 내린 곳에서 부른다: target 에 고리, units 의 도착 자리에 점. 화면이 없으면(시험 등) 아무것도 안 한다.</summary>
+        public static void Notify(float2 target, CommandMarkKind kind, IEnumerable<Entity> units)
+        {
+            if (Current != null) Current.Add(target, kind, units);
+        }
+
+        /// <summary>시계 (초). 에디터 미리보기는 시뮬레이션 시간을 넣는다. 없으면 Time.time.</summary>
+        public System.Func<float> Clock { get; set; }
+        float Now => Clock?.Invoke() ?? Time.time;
+
+        /// <summary>마지막 명령 표시 (시험용): 종류·지점, 점 수(도착 자리를 받은 유닛 수).</summary>
+        public CommandMarkKind LastKind => _markCount > 0 ? _marks[_markCount - 1].Kind : default;
+        public float2 LastTarget => _markCount > 0 ? _marks[_markCount - 1].At : default;
+        public int PendingDots => _dotTotal;
+
+        /// <summary>지난 프레임에 그린 고리·점 수, 점 올리기·그리기에 쓴 시간(ms) (측정용).</summary>
+        public int RingCount { get; private set; }
+        public int DotCount { get; private set; }
+        public double LastDotMs { get; private set; }
+
+        PlayGame _game;
+        TerrainRenderer _terrain;
+        InstanceBatch _rings, _dots;
+        Mesh _dotMesh;
+        Material _dotMaterial;
+        MaterialPropertyBlock _measureProps;
+        NativeArray<InstanceData> _ringData, _dotData, _dotShow;
+        readonly (float2 At, CommandMarkKind Kind, float Start)[] _marks = new (float2, CommandMarkKind, float)[MaxRings];
+        int _markCount;
+        int _dotTotal;
+        float _dotStart = float.NegativeInfinity;
+        float2 _dotMin, _dotMax;
+
+        public void Init(PlayGame game, TerrainRenderer terrain)
+        {
+            _game = game;
+            _terrain = terrain;
+            var ringMat = new Material(Resources.Load<Shader>("PJ1/Instanced")) { name = "PJ1 Command Rings" };
+            ringMat.SetFloat("_WalkFreq", 0f);
+            var dotMat = new Material(Resources.Load<Shader>("PJ1/Instanced")) { name = "PJ1 Command Dots" };
+            dotMat.SetFloat("_WalkFreq", 0f);
+            _rings = new InstanceBatch(BuildRingMesh(), ringMat);
+            _dotMesh = BuildDotMesh();
+            _dotMaterial = dotMat;
+            _dots = new InstanceBatch(_dotMesh, dotMat);
+            _ringData = new NativeArray<InstanceData>(MaxRings * 2, Allocator.Persistent);
+            Current = this;
+        }
+
+        /// <summary>표시 하나 더하기: 고리는 최근 8개까지, 점은 마지막 명령 것만 (새 명령이 바꾼다).</summary>
+        public void Add(float2 target, CommandMarkKind kind, IEnumerable<Entity> units)
+        {
+            float now = Now;
+            if (_markCount == MaxRings) { System.Array.Copy(_marks, 1, _marks, 0, MaxRings - 1); _markCount--; }
+            _marks[_markCount++] = (target, kind, now);
+
+            var field = _game != null ? _game.Battlefield : null;
+            if (field == null || units == null) return;
+            var em = field.EntityManager;
+            int n = 0;
+            float2 min = float.MaxValue, max = float.MinValue;
+            foreach (var e in units)
+            {
+                if (!em.Exists(e) || !em.HasComponent<UnitOrder>(e) || !em.HasComponent<UnitCore>(e)) continue;
+                var order = em.GetComponentData<UnitOrder>(e);
+                if (order.Kind == OrderKind.None) continue;   // 명령을 받지 않은 유닛 (일꾼 캐기 등)
+                var core = em.GetComponentData<UnitCore>(e);
+                Color role = Formation.RoleOf(core.Stats, core.TypeId) switch
+                {
+                    FormationRole.Ranged => RangedColor,
+                    FormationRole.Cavalry => CavalryColor,
+                    FormationRole.Support => SupportColor,
+                    _ => MeleeColor,
+                };
+                var color = role.linear;
+                if (!_dotData.IsCreated || _dotData.Length <= n)
+                {
+                    var bigger = new NativeArray<InstanceData>(math.ceilpow2(math.max(n + 1, 256)), Allocator.Persistent);
+                    if (_dotData.IsCreated) { NativeArray<InstanceData>.Copy(_dotData, bigger, n); _dotData.Dispose(); _dotShow.Dispose(); }
+                    _dotData = bigger;
+                    _dotShow = new NativeArray<InstanceData>(bigger.Length, Allocator.Persistent);
+                }
+                var slot = order.Slot;
+                _dotData[n++] = new InstanceData
+                {
+                    PosYaw = new float4(slot.x, HeightAt(slot) + 0.07f, slot.y, 0f),
+                    Color = new float4(color.r, color.g, color.b, DotRadius),
+                    Anim = new float4(0f, 1f, 0f, 0f),
+                };
+                min = math.min(min, slot); max = math.max(max, slot);
+            }
+            _dotTotal = n;
+            _dotStart = now;
+            _dotMin = min; _dotMax = max;
+        }
+
+        float HeightAt(float2 p) => _terrain != null ? _terrain.HeightAt(p) : 0f;
+
+        /// <summary>
+        /// 줌 배율: 줌인(직교 크기 24 이하)은 1, 기본 화면(60)은 2.5 → 멀리서도 고리·점이 보이게 화면 크기를 비슷하게 지킨다.
+        /// 점은 유닛 간격(1.1m)을 넘지 않게 반지름 0.42m 까지만.
+        /// </summary>
+        float ZoomScale()
+        {
+            var cam = _game != null && _game.Selection != null ? _game.Selection.Camera : null;
+            if (cam == null) cam = Camera.main;
+            return cam != null && cam.orthographic ? math.max(1f, cam.orthographicSize / 24f) : 1f;
+        }
+
+        void LateUpdate()
+        {
+            if (_rings == null) return;
+            float now = Now, zoom = ZoomScale();
+            DrawRings(now, zoom);
+            DrawDots(now, zoom);
+        }
+
+        /// <summary>고리: 0.4m 에서 2m 로 퍼지며 1초 뒤 사라진다 (앞 0.25초는 안쪽 고리 하나 더).</summary>
+        void DrawRings(float now, float zoom)
+        {
+            int keep = 0, n = 0;
+            float2 min = float.MaxValue, max = float.MinValue;
+            for (int i = 0; i < _markCount; i++)
+            {
+                var m = _marks[i];
+                float t = (now - m.Start) / RingSeconds;
+                if (t >= 1f || t < 0f) continue;
+                _marks[keep++] = m;
+                var c = (m.Kind switch { CommandMarkKind.AttackMove => AttackColor, CommandMarkKind.Patrol => PatrolColor, _ => MoveColor }).linear;
+                float ease = 1f - (1f - t) * (1f - t);
+                float y = HeightAt(m.At) + 0.08f;
+                _ringData[n++] = Ring(m.At, y, math.lerp(0.4f, 2f, ease) * zoom, c);
+                if (t < 0.25f) _ringData[n++] = Ring(m.At, y, math.lerp(0.25f, 0.9f, t / 0.25f) * zoom, c);
+                min = math.min(min, m.At); max = math.max(max, m.At);
+            }
+            _markCount = keep;
+            RingCount = n;
+            if (n == 0) return;
+            _rings.Upload(_ringData, n);
+            var center = (min + max) * 0.5f;
+            _rings.Draw(new Bounds(new Vector3(center.x, 0, center.y), new Vector3(max.x - min.x + 6f * zoom, 400f, max.y - min.y + 6f * zoom)));
+        }
+
+        static InstanceData Ring(float2 at, float y, float radius, Color c) => new()
+        {
+            PosYaw = new float4(at.x, y, at.y, 0f),
+            Color = new float4(c.r, c.g, c.b, radius),
+            Anim = new float4(0f, 1f, 0f, 0f),
+        };
+
+        /// <summary>점: 1.5초 동안, 마지막 0.3초에 작아지며 사라진다.</summary>
+        void DrawDots(float now, float zoom)
+        {
+            float t = now - _dotStart;
+            if (_dotTotal == 0 || t < 0f || t >= DotSeconds) { DotCount = 0; return; }
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            float scale = math.saturate((DotSeconds - t) / 0.3f) * math.min(DotRadius * zoom, 0.42f);
+            for (int i = 0; i < _dotTotal; i++)
+            {
+                var d = _dotData[i];
+                d.Color.w = scale;
+                _dotShow[i] = d;
+            }
+            _dots.Upload(_dotShow, _dotTotal);
+            var center = (_dotMin + _dotMax) * 0.5f;
+            _dots.Draw(new Bounds(new Vector3(center.x, 0, center.y), new Vector3(_dotMax.x - _dotMin.x + 4f, 400f, _dotMax.y - _dotMin.y + 4f)));
+            DotCount = _dotTotal;
+            LastDotMs = sw.Elapsed.TotalMilliseconds;
+        }
+
+        /// <summary>측정용: 지금 점(마지막으로 그린 크기)을 cb 에 그린다. buffer 는 부르는 쪽이 만들고 지운다 (점 수 이상).</summary>
+        public void DrawDotsTo(CommandBuffer cb, GraphicsBuffer buffer)
+        {
+            if (DotCount == 0) return;
+            buffer.SetData(_dotShow, 0, 0, DotCount);
+            _measureProps ??= new MaterialPropertyBlock();
+            _measureProps.SetBuffer("_Instances", buffer);
+            cb.DrawMeshInstancedProcedural(_dotMesh, 0, _dotMaterial, 0, DotCount, _measureProps);
+        }
+
+        void OnDestroy()
+        {
+            if (Current == this) Current = null;
+            _rings?.Dispose();
+            _dots?.Dispose();
+            if (_ringData.IsCreated) _ringData.Dispose();
+            if (_dotData.IsCreated) { _dotData.Dispose(); _dotShow.Dispose(); }
+        }
+
+        /// <summary>반지름 1m 의 고리 (바닥에 눕힘, 양면, 개체 색으로 물들임). 개체 배율 = 반지름.</summary>
+        static Mesh BuildRingMesh()
+        {
+            var k = new MeshKit { TeamTint = true };
+            const int segs = 32;
+            const float r0 = 0.88f, r1 = 1f;
+            for (int i = 0; i < segs; i++)
+            {
+                float a0 = i * math.PI * 2f / segs, a1 = (i + 1) * math.PI * 2f / segs;
+                var i0 = new Vector3(math.cos(a0) * r0, 0, math.sin(a0) * r0);
+                var o0 = new Vector3(math.cos(a0) * r1, 0, math.sin(a0) * r1);
+                var i1 = new Vector3(math.cos(a1) * r0, 0, math.sin(a1) * r0);
+                var o1 = new Vector3(math.cos(a1) * r1, 0, math.sin(a1) * r1);
+                k.Quad(i0, o0, o1, i1, Color.white);
+                k.Quad(i0, i1, o1, o0, Color.white);
+            }
+            return k.ToMesh("CommandRing");
+        }
+
+        /// <summary>반지름 1m 의 납작한 원판 (양면). 가장자리는 어둡게 → 풀밭·흙 위에서도 테두리가 보인다. 개체 배율 = 반지름.</summary>
+        static Mesh BuildDotMesh()
+        {
+            var k = new MeshKit { TeamTint = true };   // 꼭짓점 색 × 개체 색(역할 색)
+            var inner = new Color(0.78f, 0.78f, 0.78f);
+            var rim = new Color(0.28f, 0.28f, 0.28f);
+            const int segs = 10;
+            for (int i = 0; i < segs; i++)
+            {
+                float a0 = i * math.PI * 2f / segs, a1 = (i + 1) * math.PI * 2f / segs;
+                var p0 = new Vector3(math.cos(a0) * 0.72f, 0, math.sin(a0) * 0.72f);
+                var p1 = new Vector3(math.cos(a1) * 0.72f, 0, math.sin(a1) * 0.72f);
+                var o0 = new Vector3(math.cos(a0), 0, math.sin(a0));
+                var o1 = new Vector3(math.cos(a1), 0, math.sin(a1));
+                k.Tri(Vector3.zero, p0, p1, inner);
+                k.Tri(Vector3.zero, p1, p0, inner);
+                k.Quad(p0, o0, o1, p1, rim);
+                k.Quad(p0, p1, o1, o0, rim);
+            }
+            return k.ToMesh("CommandDot");
+        }
+    }
+}

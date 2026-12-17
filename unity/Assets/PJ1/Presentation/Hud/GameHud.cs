@@ -235,7 +235,7 @@ namespace PJ1.Presentation
                 else if (right && HasUnits)
                 {
                     if (_pending != Pending.None) CancelPending();
-                    else Field.IssueMoveKeepingFormation(_game.PlayerTeam, Selection.Selected, ground);
+                    else { Field.IssueMoveKeepingFormation(_game.PlayerTeam, Selection.Selected, ground); CommandMarkers.Notify(ground, CommandMarkKind.Move, Selection.Selected); }
                 }
                 return;
             }
@@ -346,10 +346,11 @@ namespace PJ1.Presentation
             switch (_pending)
             {
                 case Pending.AttackMove:
-                    if (units.Count > 0) Field.IssueMoveKeepingFormation(_game.PlayerTeam, units, ground, attackMove: true);
+                    if (units.Count > 0) { Field.IssueMoveKeepingFormation(_game.PlayerTeam, units, ground, attackMove: true); CommandMarkers.Notify(ground, CommandMarkKind.AttackMove, units); }
                     break;
                 case Pending.Skill:
                     if (Field.UseSkill(units, _skill.Kind, ground) == 0) Notice($"{_skill.Name}: 쓸 수 있는 유닛이 없음");
+                    else if (_skill.Kind == SkillKind.Patrol) CommandMarkers.Notify(ground, CommandMarkKind.Patrol, units);
                     break;
                 case Pending.Build:
                 {

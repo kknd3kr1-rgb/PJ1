@@ -48,6 +48,7 @@ namespace PJ1.Presentation
             var selection = new GameObject("Selection").AddComponent<SelectionRenderer>();
             selection.Init(game, terrain);
             new GameObject("Strategic Overlay").AddComponent<StrategicOverlay>().Init(game, terrain);   // 요충지·적 목격·성문·은신·굶주림 (graphics-plan 2단계)
+            new GameObject("Command Markers").AddComponent<CommandMarkers>().Init(game, terrain);   // 명령 고리·도착 자리 점 (graphics-plan 6단계)
             CaptureMode.StartIfRequested(cam.GetComponent<RtsCameraController>());
             Debug.Log($"[시작] 실행 후 {sinceStart:F2}초에 차리기 시작: 게임 만들기 {tGame}ms, 화면 차리기 {sw.ElapsedMilliseconds - tGame}ms");
             return game;

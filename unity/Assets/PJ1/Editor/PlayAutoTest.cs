@@ -52,6 +52,9 @@ namespace PJ1.EditorTools
                 var start = session.StartOf(game.PlayerTeam);
                 rts.Init(new float2(map.HalfWidth, map.HalfHeight), game.HeightAt, start);
                 var selection = game.Selection;
+                var markers = new GameObject("Command Markers").AddComponent<CommandMarkers>();   // 명령 표시 (graphics-plan 6단계), 게임과 함께 지운다
+                markers.transform.SetParent(game.transform);
+                markers.Init(game, null);
                 Log($"[시작] 맵 {map.Width}칸, 팀 {session.Teams}, 팀당 {UnitsPerTeam}기, 화면 {cam.pixelWidth}×{cam.pixelHeight}, 카메라 크기 {cam.orthographicSize}");
 
                 // 1) 화면 ↔ 지면 왕복
@@ -85,6 +88,9 @@ namespace PJ1.EditorTools
                 Check(selection.Pick(targetScreen, mine: false) == Entity.Null, "이동 지점에 적이 없음");
                 Check(selection.CommandAt(targetScreen), "우클릭 이동 명령");
                 var ground = selection.GroundAt(targetScreen).Value;
+                int ordered = selection.Selected.Count(e => field.EntityManager.GetComponentData<UnitOrder>(e).Kind != OrderKind.None);
+                Check(markers.LastKind == CommandMarkKind.Move && math.distance(markers.LastTarget, ground) < 0.01f && markers.PendingDots == ordered && ordered > 0,
+                    $"이동 명령 표시: 초록 고리가 클릭 지점, 도착 자리 점 {markers.PendingDots}/{ordered}개");
 
                 // 5) 도착: 모두 멈추고, 무리 중심이 목표 가까이, 가장 먼 유닛도 대열 크기 안
                 float side = math.ceil(math.sqrt(UnitsPerTeam)) * PlaySession.FormationSpacing;
@@ -110,6 +116,7 @@ namespace PJ1.EditorTools
 
                 // 6) 정지·공격 이동 명령 경로
                 selection.AttackMoveAt(selection.ScreenOf(start).Value);
+                Check(markers.LastKind == CommandMarkKind.AttackMove && markers.PendingDots > 0, $"공격 이동 표시: 빨강 고리, 점 {markers.PendingDots}개");
                 Check(finalViews.Count > 0 && field.Units().Any(u => u.Team == game.PlayerTeam && u.HasMoveOrder), "공격 이동 명령");
                 selection.StopSelected();
                 Check(!field.Units().Any(u => u.Team == game.PlayerTeam && u.HasMoveOrder), "정지 명령");
@@ -196,6 +203,7 @@ namespace PJ1.EditorTools
             hud.ApplyPendingAt(start + math.normalize(-start) * 20f);
             var scouts = selection.Selected.Where(e => field.TypeOf(e).Stats.IsScout).ToList();
             var others = selection.Selected.Where(e => !field.TypeOf(e).Stats.IsScout).ToList();
+            Check(CommandMarkers.Current != null && CommandMarkers.Current.LastKind == CommandMarkKind.Patrol, "순찰 표시: 노랑 고리");
             Check(scouts.Count > 0 && scouts.All(field.IsPatrolling) && !others.Any(field.IsPatrolling),
                 $"순찰은 정찰병만 ({scouts.Count(field.IsPatrolling)}/{scouts.Count}기 순찰, 다른 병종 {others.Count(field.IsPatrolling)}기)");
             Check(hud.PendingSkill == SkillKind.None, "자리를 찍으면 자리 고르기가 끝남");
