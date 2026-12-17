@@ -125,6 +125,7 @@ namespace PJ1.Simulation
         /// </summary>
         PlaceResult CheckSite(byte team, BuildingType type, float2 position, float radius, Entity ignore)
         {
+            if (type.AllowsInside) return CheckFortSite(team, type, position, radius, ignore);
             // 자리(원)가 덮는 칸이 모두 맵 안·지을 수 있는 지형·탐색한 곳이어야 한다
             var vision = VisionOf(team);
             var c0 = Terrain.CellOf(position - radius);
@@ -149,10 +150,58 @@ namespace PJ1.Simulation
                 }
             if (unexplored) return PlaceResult.Unexplored;
 
+            return CheckOverlap(type, position, radius, ignore);
+        }
+
+        /// <summary>
+        /// 평야 성채 자리: 한가운데 칸과 목책 둘레 칸이 모두 맵 안·들판·길·계곡·탐색한 곳 (안쪽 땅은 보지 않는다 — 밭이 있어도 됨),
+        /// 다른 건물은 목책 둘레와 겹치지 않고 통째로 안이나 밖.
+        /// </summary>
+        PlaceResult CheckFortSite(byte team, BuildingType type, float2 position, float radius, Entity ignore)
+        {
+            float reach = radius + Terrain.CellSize * EconomyRules.PalisadeHalfThickness;
+            var lo = Terrain.CellOf(position - reach);
+            var hi = Terrain.CellOf(position + reach);
+            if (!Terrain.InBounds(lo.x, lo.y) || !Terrain.InBounds(hi.x, hi.y)) return PlaceResult.BadTerrain;
+            var vision = VisionOf(team);
+            var cells = EconomyRules.RingBandCells(Terrain, position, radius);
+            cells.Add(Terrain.CellOf(position));
+            bool unexplored = false;
+            foreach (var c in cells)
+            {
+                if (!EconomyRules.Buildable(Terrain[c.x, c.y])) return PlaceResult.BadTerrain;
+                if (vision.At(c.x, c.y) == Visibility.Unexplored) unexplored = true;
+            }
+            if (unexplored) return PlaceResult.Unexplored;
+            return CheckOverlap(type, position, radius, ignore);
+        }
+
+        /// <summary>
+        /// 다른 건물과 겹치는지. 보통은 두 원이 1m 안으로 붙으면 겹침. 한쪽이 안에 건물을 둘 수 있는 성(평야 성채)이고
+        /// 다른 쪽이 성이 아니면, 목책 둘레에 닿을 때만 겹침 (<see cref="EconomyRules.OverlapsFort"/>).
+        /// </summary>
+        PlaceResult CheckOverlap(BuildingType type, float2 position, float radius, Entity ignore)
+        {
+            bool newIsFort = EconomyRules.IsFort(type.Kind);
             foreach (var b in AllBuildings())
-                if (b.Entity != ignore && math.distance(b.Position, position) < b.Building.Radius + radius + 1f) return PlaceResult.Overlap;
+            {
+                if (b.Entity == ignore) continue;
+                var other = BuildingCatalog.Of(b.Building.Kind);
+                bool otherIsFort = EconomyRules.IsFort(other.Kind);
+                bool overlap;
+                if (other.AllowsInside && !newIsFort)
+                    overlap = EconomyRules.OverlapsFort(b.Position, math.max(b.Building.Radius, UpgradingRadius(b.Building)), position, radius, Terrain.CellSize);
+                else if (type.AllowsInside && !otherIsFort)
+                    overlap = EconomyRules.OverlapsFort(position, radius, b.Position, b.Building.Radius, Terrain.CellSize);
+                else
+                    overlap = math.distance(b.Position, position) < b.Building.Radius + radius + 1f;
+                if (overlap) return PlaceResult.Overlap;
+            }
             return PlaceResult.Ok;
         }
+
+        /// <summary>증설 중인 성은 다 지으면 넓어질 반경 (아니면 0). 그 둘레에도 새 건물이 걸리지 않게.</summary>
+        static float UpgradingRadius(in Building b) => b.Upgrading ? EconomyRules.Fortress(b.Level + 1).Radius : 0f;
 
         /// <summary>
         /// 산성을 한 단계 키울 수 있는지: 완성된 산성, 증설 중이 아님, 최고 단계 아님,
@@ -165,9 +214,9 @@ namespace PJ1.Simulation
             byte team = TeamOf(building);
             var economy = EconomyOf(team);
             if (economy == null) return PlaceResult.NoEconomy;
-            if (b.Kind != BuildingKind.Fortress || !b.Complete || b.Upgrading || b.Level >= EconomyRules.MaxFortressLevel) return PlaceResult.NothingToBuild;
+            if (!EconomyRules.IsFort(b.Kind) || !b.Complete || b.Upgrading || b.Level >= EconomyRules.MaxFortressLevel) return PlaceResult.NothingToBuild;
             var next = EconomyRules.Fortress(b.Level + 1);
-            var site = CheckSite(team, BuildingCatalog.Fortress, PositionOf(building), next.Radius, building);
+            var site = CheckSite(team, BuildingCatalog.Of(b.Kind), PositionOf(building), next.Radius, building);
             if (site != PlaceResult.Ok) return site;
             return Afford(economy, next.UpgradeCost);
         }
@@ -510,6 +559,8 @@ namespace PJ1.Simulation
 
             bool completed = false;
             var walled = new List<BuildingInfo>();
+            // 완성된 평야 성채 (목책 안 밭 생산 +50%)
+            var plainForts = buildings.Where(f => f.Building.Kind == BuildingKind.PlainFort && f.Building.Complete).ToList();
             foreach (var info in buildings)
             {
                 var b = info.Building;
@@ -535,7 +586,7 @@ namespace PJ1.Simulation
                     if (n > 0)
                     {
                         var next = EconomyRules.Fortress(b.Level + 1);
-                        b.Progress = math.min(1f, b.Progress + elapsed / next.UpgradeSeconds * Speed(n));
+                        b.Progress = math.min(1f, b.Progress + elapsed / EconomyRules.UpgradeSecondsOf(b.Kind, b.Level + 1) * Speed(n));
                         if (b.Progress >= 1f)
                         {
                             b.Level++;
@@ -550,7 +601,8 @@ namespace PJ1.Simulation
                 {
                     if (type.FoodPerSecond > 0f)
                     {
-                        float add = math.min(type.FoodPerSecond * elapsed, math.max(0f, economy.Capacity - economy.Food));
+                        float rate = type.FoodPerSecond * (InPlainFort(info, plainForts) ? EconomyRules.PlainFortFarmBonus : 1f);
+                        float add = math.min(rate * elapsed, math.max(0f, economy.Capacity - economy.Food));
                         economy.Food += add;
                         economy.Produced += add;
                     }
@@ -565,6 +617,21 @@ namespace PJ1.Simulation
                 RefreshTerrain();
             }
             Changed();
+        }
+
+        static bool InPlainFort(in BuildingInfo farm, List<BuildingInfo> forts)
+        {
+            foreach (var f in forts)
+                if (f.Team == farm.Team && math.distance(f.Position, farm.Position) <= f.Building.Radius) return true;
+            return false;
+        }
+
+        /// <summary>완성된 우리 평야 성채 목책 안에 있는 밭인지 (생산 +50%).</summary>
+        public bool FarmInPlainFort(Entity farm)
+        {
+            if (!IsBuilding(farm) || BuildingOf(farm).Kind != BuildingKind.Farm) return false;
+            var info = new BuildingInfo { Entity = farm, Position = PositionOf(farm), Team = TeamOf(farm), Building = BuildingOf(farm) };
+            return InPlainFort(info, AllBuildings().Where(f => f.Building.Kind == BuildingKind.PlainFort && f.Building.Complete).ToList());
         }
 
         /// <summary>살아 있는 일꾼의 위치와 팀.</summary>
@@ -611,7 +678,7 @@ namespace PJ1.Simulation
             foreach (var b in AllBuildings())
             {
                 if (!b.Building.Complete) continue;
-                if (b.Building.Kind == BuildingKind.Fortress) forts.Add(b);
+                if (EconomyRules.IsFort(b.Building.Kind)) forts.Add(b);
                 float radius = BuildingCatalog.Of(b.Building.Kind).SupplyRadius;
                 if (radius <= 0f) continue;
                 if (!sources.TryGetValue(b.Team, out var list)) sources[b.Team] = list = new List<(float2, float)>();

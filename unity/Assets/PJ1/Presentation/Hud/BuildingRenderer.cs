@@ -46,7 +46,7 @@ namespace PJ1.Presentation
                 byte team = field.TeamOf(e);
                 var p = field.PositionOf(e);
                 if (team != _game.PlayerTeam && !vision.IsVisible(p)) continue;
-                int k = b.Kind == BuildingKind.Fortress && b.Level >= 2 ? BuildingCatalog.All.Count + b.Level - 2 : (int)b.Kind;
+                int k = EconomyRules.IsFort(b.Kind) && b.Level >= 2 ? BuildingCatalog.All.Count + b.Level - 2 : (int)b.Kind;
                 if (counts[k] == _instances[k].Length)
                 {
                     var bigger = new NativeArray<InstanceData>(_instances[k].Length * 2, Allocator.Persistent);
@@ -108,7 +108,8 @@ namespace PJ1.Presentation
                 case BuildingKind.CommandCenter: CommandCenter(k, r); break;
                 case BuildingKind.Barracks: Barracks(k, r); break;
                 case BuildingKind.Farm: Farm(k, r); break;
-                case BuildingKind.Fortress: return FortressMesh(1);
+                case BuildingKind.Fortress:
+                case BuildingKind.PlainFort: return FortressMesh(1);   // 평야 성채 모양은 그래픽 세션이 따로 (지금은 산성과 같음)
                 default: Storehouse(k, r); break;
             }
             return k.ToMesh("Building_" + kind);

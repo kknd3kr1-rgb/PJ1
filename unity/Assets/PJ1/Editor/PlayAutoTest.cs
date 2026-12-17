@@ -227,7 +227,27 @@ namespace PJ1.EditorTools
                 Check(workers.All(e => field.GatheringOf(e) == null), "정지하면 캐기를 그만둠");
             }
             else Log("  (일꾼이나 가까운 숲이 없어 캐기 확인은 건너뜀)");
+
+            // 평야 성채: 본진 근처 탐색한 들판에 자리가 있다 (자원이 모자라도 자리 판정은 통과)
+            var home = field.BuildingsOf(game.PlayerTeam).FirstOrDefault(e => field.BuildingOf(e).Kind == BuildingKind.CommandCenter);
+            if (home != Entity.Null)
+            {
+                var hp = field.PositionOf(home);
+                PlaceResult best = PlaceResult.BadTerrain;
+                float2 site = hp;
+                for (int r = 20; r <= 40 && !SiteOk(best); r += 4)
+                    for (int a = 0; a < 16 && !SiteOk(best); a++)
+                    {
+                        site = hp + r * new float2(math.cos(a * math.PI / 8f), math.sin(a * math.PI / 8f));
+                        best = field.CanPlace(game.PlayerTeam, BuildingKind.PlainFort, site);
+                    }
+                Check(SiteOk(best), $"본진 근처 평야 성채 자리 {site} ({best})");
+            }
+            else Log("  (사령부가 없어 평야 성채 자리 확인은 건너뜀)");
         }
+
+        static bool SiteOk(PlaceResult r)
+            => r == PlaceResult.Ok || r == PlaceResult.NotEnoughFood || r == PlaceResult.NotEnoughWood || r == PlaceResult.NotEnoughStone;
 
         static void Check(bool ok, string what)
         {

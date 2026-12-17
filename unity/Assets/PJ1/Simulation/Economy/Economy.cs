@@ -24,6 +24,12 @@ namespace PJ1.Simulation
         /// 목책 안 아군은 받는 피해가 줄고, 망루는 시야가 넓고, 보급 출발점도 겸한다. 반경 = 목책 둘레.
         /// </summary>
         Fortress,
+
+        /// <summary>
+        /// 평야 성채 (2026-12-17 사용자 결정, docs/game-design.md 6장): 넓은 들판의 밭 둘레에 목책을 두른 식량 기지.
+        /// 목책·성문·점령·증설·창고는 산성과 같고, 고지 보정이 없다. 목책 안 밭은 생산 +50%.
+        /// </summary>
+        PlainFort,
     }
 
     /// <summary>건물 종류 하나의 수치 (임시값, 밸런스 때 조정).</summary>
@@ -68,6 +74,15 @@ namespace PJ1.Simulation
 
         /// <summary>완성 뒤 반경 둘레 칸을 목책으로 막고 앞쪽(-y) 성문만 연다 (<see cref="EconomyRules.PalisadeCells"/>).</summary>
         public bool Palisade;
+
+        /// <summary>
+        /// 목책 안에 다른 건물(밭 등)이 있어도 된다 (평야 성채). 자리 조건은 한가운데·목책 둘레 칸만 보고,
+        /// 다른 건물은 목책 둘레와 겹치지만 않으면 된다 (<see cref="EconomyRules.OverlapsFort"/>).
+        /// </summary>
+        public bool AllowsInside;
+
+        /// <summary>증설 시간 배율 (산성 단계표 <see cref="EconomyRules.FortressLevels"/> 의 시간에 곱한다).</summary>
+        public float UpgradeTimeScale = 1f;
 
         /// <summary>
         /// 자리를 정한 때부터 건물 바닥(<see cref="EconomyRules.FootprintCells"/>)이 길을 막는다. 사령부·병영·저장소.
@@ -117,8 +132,18 @@ namespace PJ1.Simulation
             Sight = 32, MinMountainLevel = 3, GarrisonDamageTaken = 0.7f, Palisade = true,
         };
 
+        /// <summary>
+        /// 평야 성채: 비용·단계·주둔·창고는 산성과 같고 짓는 시간만 1.5배 (임시값, 2026-12-17 사용자 결정).
+        /// 들판·길·계곡의 밭 둘레에 목책을 둘러 목책 안 밭 생산 +50% (<see cref="EconomyRules.PlainFortFarmBonus"/>). 고지 보정은 없다.
+        /// </summary>
+        public static readonly BuildingType PlainFort = new BuildingType
+        {
+            Kind = BuildingKind.PlainFort, Name = "평야 성채", FoodCost = 800, WoodCost = 300, StoneCost = 150, BuildSeconds = 225, MaxHp = 3000, Radius = 10,
+            Sight = 32, GarrisonDamageTaken = 0.7f, Palisade = true, AllowsInside = true, UpgradeTimeScale = 1.5f,
+        };
+
         /// <summary>종류 순서 = <see cref="BuildingKind"/> 값.</summary>
-        public static readonly IReadOnlyList<BuildingType> All = new[] { CommandCenter, Barracks, Farm, Storehouse, Fortress };
+        public static readonly IReadOnlyList<BuildingType> All = new[] { CommandCenter, Barracks, Farm, Storehouse, Fortress, PlainFort };
 
         public static BuildingType Of(BuildingKind kind) => All[(int)kind];
     }
@@ -159,6 +184,7 @@ namespace PJ1.Simulation
         /// <summary>
         /// 병종의 전투 가치 (검병 = 1). 100 대 100 자체 시뮬레이션 결과 (2026-12-17, docs/tables/sim100.md):
         /// 같은 수로 붙었을 때 많이 살아남는 병종일수록 크다. 병종 수치를 바꾸면 PJ1_SIM100=1 로 시뮬레이션을 다시 돌려 고친다.
+        /// 예외: 정찰병·기병 정찰대는 2026-12-17 피해를 낮춘 뒤에도 비용을 그대로 두기로 해(사용자 결정) 그 전 값을 쓴다 (시야 값).
         /// </summary>
         public static float UnitValue(UnitType type)
         {
@@ -301,11 +327,39 @@ namespace PJ1.Simulation
         /// <summary>완성된 건물이 늘리는 팀 식량 보유량 (산성은 팀 보유량이 아니라 자기 창고 <see cref="StockCapacityOf"/>).</summary>
         public static float CapacityOf(in Building b) => BuildingCatalog.Of(b.Kind).Capacity;
 
-        /// <summary>산성 창고 크기 (단계별, 다른 건물은 0).</summary>
-        public static float StockCapacityOf(in Building b) => b.Kind == BuildingKind.Fortress ? Fortress(b.Level).Capacity : 0f;
+        /// <summary>목책을 두르고 단계·창고·주둔이 있는 성 (산성·평야 성채).</summary>
+        public static bool IsFort(BuildingKind kind) => kind == BuildingKind.Fortress || kind == BuildingKind.PlainFort;
 
-        /// <summary>목책 안 보너스를 받을 수 있는 유닛 수 (산성 단계별, 다른 건물은 0).</summary>
-        public static int GarrisonOf(in Building b) => b.Kind == BuildingKind.Fortress ? Fortress(b.Level).Garrison : 0;
+        /// <summary>성 창고 크기 (단계별, 다른 건물은 0).</summary>
+        public static float StockCapacityOf(in Building b) => IsFort(b.Kind) ? Fortress(b.Level).Capacity : 0f;
+
+        /// <summary>목책 안 보너스를 받을 수 있는 유닛 수 (성 단계별, 다른 건물은 0).</summary>
+        public static int GarrisonOf(in Building b) => IsFort(b.Kind) ? Fortress(b.Level).Garrison : 0;
+
+        /// <summary>이 성을 이 단계로 올리는 시간(초) (평야 성채는 1.5배).</summary>
+        public static float UpgradeSecondsOf(BuildingKind kind, int level) => Fortress(level).UpgradeSeconds * BuildingCatalog.Of(kind).UpgradeTimeScale;
+
+        /// <summary>완성된 우리 평야 성채 목책 안(밭 중심이 반경 안) 밭의 생산 배율.</summary>
+        public const float PlainFortFarmBonus = 1.5f;
+
+        /// <summary>
+        /// 목책 안에 건물을 둘 수 있는 성(중심 fort, 반경 fortRadius)과 건물(중심 p, 반경 r)이 겹치는지:
+        /// 건물이 목책 둘레(두께 포함)에 1m 안으로 닿으면 겹침. 통째로 안이나 밖이면 괜찮다
+        /// (1단계 반경 10m 에는 한가운데 밭 하나, 증설하면 더 들어간다).
+        /// </summary>
+        public static bool OverlapsFort(float2 fort, float fortRadius, float2 p, float r, float cellSize)
+        {
+            float band = cellSize * PalisadeHalfThickness;
+            return math.abs(math.distance(fort, p) - fortRadius) < r + band + 1f;
+        }
+
+        /// <summary>목책 둘레 칸 전부 (막는 칸 + 성문 칸).</summary>
+        public static List<int2> RingBandCells(TerrainMap map, float2 center, float radius)
+        {
+            var cells = PalisadeCells(map, center, radius);
+            cells.AddRange(GateCells(map, center, radius));
+            return cells;
+        }
 
         /// <summary>방어 병력(주인 팀 유닛)이 목책 안에 하나도 없고 적만 있으면, 이 시간(초)이 지나 적이 산성을 차지한다.</summary>
         public const float CaptureSeconds = 10f;

@@ -1,0 +1,127 @@
+using NUnit.Framework;
+using PJ1.Simulation;
+using Unity.Mathematics;
+
+namespace PJ1.Tests
+{
+    /// <summary>평야 성채 (2026-12-17 사용자 결정, docs/game-design.md 6장): 들판 자리, 목책 안 밭, 밭 생산 +50%, 산성 규칙 재사용, 짓는 시간 1.5배.</summary>
+    public class PlainFortTests
+    {
+        static void Run(Battlefield field, float seconds) => ScoutHelpers.Run(field, seconds);
+
+        /// <summary>200m 들판, 가운데 정찰병으로 탐색, 자원 넉넉히.</summary>
+        static Battlefield Open(TerrainMap map = null, float food = 5000f)
+        {
+            var field = new Battlefield(map ?? new TerrainMap(100, 100, 2f));
+            var scout = field.Spawn(UnitCatalog.Scout, 0, float2.zero);
+            field.Stop(new[] { scout });
+            field.StartEconomy(0, food: food, wood: 5000f, stone: 5000f);
+            Run(field, 0.2f);
+            return field;
+        }
+
+        [Test]
+        public void 수치는_산성과_같고_짓는_시간만_1_5배다()
+        {
+            var plain = BuildingCatalog.PlainFort;
+            var mountain = BuildingCatalog.Fortress;
+            Assert.That(plain.Cost.Food, Is.EqualTo(mountain.Cost.Food));
+            Assert.That(plain.Cost.Wood, Is.EqualTo(mountain.Cost.Wood));
+            Assert.That(plain.Cost.Stone, Is.EqualTo(mountain.Cost.Stone));
+            Assert.That(plain.Radius, Is.EqualTo(mountain.Radius));
+            Assert.That(plain.GarrisonDamageTaken, Is.EqualTo(mountain.GarrisonDamageTaken));
+            Assert.That(plain.BuildSeconds, Is.EqualTo(mountain.BuildSeconds * 1.5f).Within(1e-3f));
+            Assert.That(EconomyRules.UpgradeSecondsOf(BuildingKind.PlainFort, 2), Is.EqualTo(EconomyRules.Fortress(2).UpgradeSeconds * 1.5f).Within(1e-3f));
+            Assert.That(plain.MinMountainLevel, Is.EqualTo(0), "고지 조건 없음");
+            Assert.That(EconomyRules.IsFort(BuildingKind.PlainFort) && EconomyRules.IsFort(BuildingKind.Fortress), Is.True);
+        }
+
+        [Test]
+        public void 들판에_짓고_목책_둘레가_숲이나_산에_걸리면_못_짓는다()
+        {
+            var map = new TerrainMap(100, 100, 2f);
+            map.Fill(60, 45, 70, 55, TerrainType.Forest);   // x 20~40m 숲
+            map.Fill(45, 70, 55, 80, TerrainType.Mountain); // y 40~60m 산
+            using var field = Open(map);
+
+            Assert.That(field.CanPlace(0, BuildingKind.PlainFort, float2.zero), Is.EqualTo(PlaceResult.Ok));
+            Assert.That(field.CanPlace(0, BuildingKind.PlainFort, new float2(12, 0)), Is.EqualTo(PlaceResult.BadTerrain), "목책 둘레가 숲");
+            Assert.That(field.CanPlace(0, BuildingKind.PlainFort, new float2(0, 32)), Is.EqualTo(PlaceResult.BadTerrain), "목책 둘레가 산");
+            Assert.That(field.CanPlace(0, BuildingKind.PlainFort, new float2(-80, -80)), Is.EqualTo(PlaceResult.Unexplored));
+            Assert.That(field.CanPlace(0, BuildingKind.PlainFort, new float2(-95, 0)), Is.EqualTo(PlaceResult.BadTerrain), "맵 밖");
+        }
+
+        [Test]
+        public void 밭은_통째로_목책_안이나_밖이면_되고_목책에_걸리면_안_된다()
+        {
+            using var field = Open();
+            Assert.That(field.PlaceBuilding(0, BuildingKind.Farm, float2.zero, out _), Is.EqualTo(PlaceResult.Ok));   // 먼저 밭
+            Assert.That(field.PlaceBuilding(0, BuildingKind.PlainFort, float2.zero, out var fort), Is.EqualTo(PlaceResult.Ok), "밭이 한가운데면 둘레에 목책");
+
+            // 목책 둘레(반경 10m)에 걸치는 밭은 안 됨, 완전히 밖은 됨
+            Assert.That(field.CanPlace(0, BuildingKind.Farm, new float2(10, 0)), Is.EqualTo(PlaceResult.Overlap));
+            Assert.That(field.CanPlace(0, BuildingKind.Farm, new float2(17, 0)), Is.EqualTo(PlaceResult.Ok));
+
+            // 이미 있는 밭에 목책이 걸리면 성채를 못 짓는다
+            using var other = Open();
+            other.PlaceBuilding(0, BuildingKind.Farm, new float2(9, 0), out _);
+            Assert.That(other.CanPlace(0, BuildingKind.PlainFort, float2.zero), Is.EqualTo(PlaceResult.Overlap));
+
+            // 산성은 예전처럼 원끼리 겹침 (성 안 건물 허용은 평야 성채만)
+            Assert.That(field.CanPlace(0, BuildingKind.PlainFort, new float2(5, 0)), Is.EqualTo(PlaceResult.Overlap), "성채끼리는 원 겹침");
+            Assert.That(field.BuildingOf(fort).Kind, Is.EqualTo(BuildingKind.PlainFort));
+        }
+
+        [Test]
+        public void 완성된_성채_목책_안_밭은_생산이_50퍼센트_늘고_목책_안_아군은_피해가_준다()
+        {
+            using var field = Open(food: 0f);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-60, 60));   // 식량 보유량 500 (생산이 막히지 않게)
+            var inner = field.SpawnBuilding(BuildingKind.Farm, 0, float2.zero);
+            var outer = field.SpawnBuilding(BuildingKind.Farm, 0, new float2(30, 0));
+            var fort = field.SpawnBuilding(BuildingKind.PlainFort, 0, float2.zero, complete: false);
+            Assert.That(field.FarmInPlainFort(inner), Is.False, "짓는 중에는 보너스 없음");
+
+            field.SpawnBuilding(BuildingKind.PlainFort, 0, new float2(-60, -60));   // 다른 곳 성채 (밭과 무관)
+            var b = field.BuildingOf(fort);
+            b.Progress = 1f;
+            b.Complete = true;
+            field.EntityManager.SetComponentData(fort, b);
+            Run(field, 0.6f);
+            Assert.That(field.FarmInPlainFort(inner), Is.True);
+            Assert.That(field.FarmInPlainFort(outer), Is.False);
+
+            // 생산량: 밭 2개 → 1 + 1.5 = 초당 2.5 (보유량 넉넉)
+            var economy = field.EconomyOf(0);
+            float before = economy.Produced;
+            Run(field, 10f);
+            Assert.That(economy.Produced - before, Is.EqualTo(10f * BuildingCatalog.Farm.FoodPerSecond * (1f + EconomyRules.PlainFortFarmBonus)).Within(0.6f));
+
+            // 목책 안 아군 받는 피해 ×0.7 (산성 규칙 재사용), 고지 보정은 들판이라 없음
+            var inside = field.Spawn(UnitCatalog.Swordsman, 0, new float2(6, 1));
+            field.Stop(new[] { inside });
+            Run(field, 0.6f);
+            Assert.That(field.StrategyOf(inside).DamageTakenMultiplier, Is.EqualTo(BuildingCatalog.PlainFort.GarrisonDamageTaken).Within(1e-4f));
+        }
+
+        [Test]
+        public void 목책이_길을_막고_증설은_산성보다_1_5배_오래_걸린다()
+        {
+            using var field = Open();
+            var fort = field.SpawnBuilding(BuildingKind.PlainFort, 0, float2.zero);
+            var wall = field.Terrain.CellOf(math.normalize(new float2(1, 1)) * BuildingCatalog.PlainFort.Radius);   // 성문 사이
+            Assert.That(field.Terrain.IsPassable(wall.x, wall.y), Is.False, "목책");
+            Assert.That(EconomyRules.StockCapacityOf(field.BuildingOf(fort)), Is.EqualTo(EconomyRules.Fortress(1).Capacity));
+            Assert.That(EconomyRules.GarrisonOf(field.BuildingOf(fort)), Is.EqualTo(EconomyRules.Fortress(1).Garrison));
+
+            Assert.That(field.Upgrade(fort), Is.EqualTo(PlaceResult.Ok));
+            var worker = field.Spawn(UnitCatalog.Worker, 0, new float2(3, 0));
+            field.Stop(new[] { worker });
+            Run(field, EconomyRules.Fortress(2).UpgradeSeconds + 1f);
+            Assert.That(field.BuildingOf(fort).Level, Is.EqualTo(1), "산성 증설 시간으로는 아직");
+            Run(field, EconomyRules.Fortress(2).UpgradeSeconds * 0.5f + 1f);
+            Assert.That(field.BuildingOf(fort).Level, Is.EqualTo(2));
+            Assert.That(field.BuildingOf(fort).Radius, Is.EqualTo(EconomyRules.Fortress(2).Radius));
+        }
+    }
+}

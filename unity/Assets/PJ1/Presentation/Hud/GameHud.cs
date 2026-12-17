@@ -124,7 +124,7 @@ namespace PJ1.Presentation
             foreach (var b in Field.BuildingsOf(_game.PlayerTeam))
             {
                 var info = Field.BuildingOf(b);
-                float pick = info.Kind == BuildingKind.Fortress ? 4f : info.Radius;   // 산성은 망루만 (목책 안 땅을 누르면 산성이 골라지지 않게)
+                float pick = EconomyRules.IsFort(info.Kind) ? 4f : info.Radius;   // 산성·평야 성채는 망루만 (목책 안 땅을 누르면 산성이 골라지지 않게)
                 if (math.distance(Field.PositionOf(b), ground) <= pick) return b;
             }
             return Entity.Null;
@@ -191,6 +191,7 @@ namespace PJ1.Presentation
                     if (kb.vKey.wasPressedThisFrame) BeginBuild(BuildingKind.Storehouse);
                     if (kb.cKey.wasPressedThisFrame) BeginBuild(BuildingKind.CommandCenter);
                     if (kb.gKey.wasPressedThisFrame) BeginBuild(BuildingKind.Fortress);
+                    if (kb.hKey.wasPressedThisFrame) BeginBuild(BuildingKind.PlainFort);
                     if (kb.rKey.wasPressedThisFrame && skills[3].Kind == SkillKind.None) BeginRoad(TerrainType.DirtRoad);   // R 칸에 스킬이 있으면 스킬 먼저
                     if (kb.tKey.wasPressedThisFrame) BeginRoad(TerrainType.PavedRoad);
                 }
@@ -200,7 +201,7 @@ namespace PJ1.Presentation
             {
                 var b = Field.BuildingOf(_building);
                 if (b.Kind == BuildingKind.CommandCenter && kb.wKey.wasPressedThisFrame) Train(UnitCatalog.Worker);
-                if (b.Kind == BuildingKind.Fortress && kb.uKey.wasPressedThisFrame) UpgradeFortress();
+                if (EconomyRules.IsFort(b.Kind) && kb.uKey.wasPressedThisFrame) UpgradeFortress();
                 if (b.Kind == BuildingKind.Barracks)
                 {
                     var digits = new[] { kb.digit1Key, kb.digit2Key, kb.digit3Key, kb.digit4Key, kb.digit5Key, kb.digit6Key, kb.digit7Key, kb.digit8Key };
@@ -649,7 +650,7 @@ namespace PJ1.Presentation
                 string title = type.Name;
                 if (b.Kind == BuildingKind.Barracks)
                     queue += $"\n새 병력 → {RallyText(Field.RallySquadOf(_building))} 부대 (사령부 {SquadRules.HomeRadius:0}m 안 부대로만 편입, 없으면 대기)";
-                if (b.Kind == BuildingKind.Fortress)
+                if (EconomyRules.IsFort(b.Kind))
                 {
                     var level = EconomyRules.Fortress(b.Level);
                     title += $" {b.Level}단계";
@@ -660,7 +661,10 @@ namespace PJ1.Presentation
                     queue += b.Complete
                         ? $"\n주둔 {Field.GarrisonCount(_building)}/{level.Garrison}기 (받는 피해 ×{type.GarrisonDamageTaken:0.##}) · 창고 식량 {b.Stock:0}/{level.Capacity:0} · 목책 반경 {level.Radius:0}m{gate}"
                         : $"\n완성하면 주둔 {level.Garrison}기 받는 피해 ×{type.GarrisonDamageTaken:0.##} · 창고 {level.Capacity:0} (주변 부대 식량 충전) · 망루 시야 {type.Sight:0}m";
+                    if (b.Kind == BuildingKind.PlainFort) queue += $" · 목책 안 밭 생산 ×{EconomyRules.PlainFortFarmBonus:0.#}";
                 }
+                if (b.Kind == BuildingKind.Farm && Field.FarmInPlainFort(_building))
+                    queue += $"\n성채 목책 안: 생산 ×{EconomyRules.PlainFortFarmBonus:0.#}";
                 GUI.Label(inner, $"<b>{title}</b>   {state}{queue}", _label);
             }
             else GUI.Label(inner, "유닛을 끌어 선택하거나 내 건물을 클릭하세요.", _small);
@@ -935,6 +939,7 @@ namespace PJ1.Presentation
                     Build(BuildingKind.Storehouse, "V");
                     Build(BuildingKind.CommandCenter, "C");
                     Build(BuildingKind.Fortress, "G");
+                    Build(BuildingKind.PlainFort, "H");
                     list.Add(($"흙길\n(R) 칸당 {EconomyRules.RoadCellPrice(TerrainType.DirtRoad).Short()}", _pending == Pending.Road && _roadKind == TerrainType.DirtRoad, () => BeginRoad(TerrainType.DirtRoad)));
                     list.Add(($"돌길\n(T) 칸당 {EconomyRules.RoadCellPrice(TerrainType.PavedRoad).Short()}", _pending == Pending.Road && _roadKind == TerrainType.PavedRoad, () => BeginRoad(TerrainType.PavedRoad)));
                 }
@@ -953,7 +958,7 @@ namespace PJ1.Presentation
                     }
                     list.Add(($"편입 부대\n{RallyText(Field.RallySquadOf(_building))}", false, CycleRallySquad));
                 }
-                else if (b.Kind == BuildingKind.Fortress && b.Level < EconomyRules.MaxFortressLevel)
+                else if (EconomyRules.IsFort(b.Kind) && b.Level < EconomyRules.MaxFortressLevel)
                     list.Add(($"증설 {b.Level + 1}단계\n(U) {EconomyRules.Fortress(b.Level + 1).UpgradeCost.Short()}", b.Upgrading, UpgradeFortress));
             }
             return list;
