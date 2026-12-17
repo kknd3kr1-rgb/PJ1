@@ -1,0 +1,276 @@
+using System.Collections.Generic;
+using PJ1.Simulation;
+using Unity.Entities;
+using UnityEngine;
+
+namespace PJ1.Presentation
+{
+    /// <summary>부대 카드 한 장에 그릴 내용.</summary>
+    public struct SquadCard
+    {
+        public string Title;          // "F1", "대기"
+        public string Name;           // 프리셋 이름 (없으면 null)
+        public UnitType Lead;         // 대표 병종 (가장 많은 병종), 비었으면 null
+        public int Count, Capacity;   // 남은 수 / 정원 (정원 0 이면 남은 수만)
+        public float Health;          // 부대 체력 0~1 (살아 있는 병사 체력 합 ÷ 최대 체력 합), 음수면 막대 없음
+        public float Food;            // 식량 0~1, 음수면 막대 없음
+        public FormationKind? Formation;
+        public bool Selected, Starving, InCombat;
+    }
+
+    /// <summary>
+    /// 부대 카드 (graphics-plan 7단계 17번): 카드 한 장 = 부대 하나. 위에 대표 병종 초상(내 스킨 3D, <see cref="UnitIcons"/>),
+    /// 오른쪽 위 F 번호, 왼쪽 위 진형 아이콘, 아래 "남은 수/정원"과 체력·식량 막대 두 줄.
+    /// 테두리: 고름 금색, 굶주림 빨강. 교전 중이면 칼 표시. 병종별 인원은 마우스를 올린 설명 상자로.
+    /// 부대 체력·교전은 <see cref="SquadCardCache"/> 가 몇 프레임마다 모아 둔다 (9부대 × 200기를 매 프레임 돌지 않게).
+    /// </summary>
+    public static class SquadCardView
+    {
+        static readonly Color Back = new(0.14f, 0.13f, 0.11f, 0.95f), EmptyBack = new(0.12f, 0.12f, 0.11f, 0.75f);
+        static readonly Color Edge = new(0.32f, 0.3f, 0.26f), Gold = new(0.98f, 0.78f, 0.3f), Red = new(0.92f, 0.28f, 0.22f);
+        static GUIStyle _title, _count, _name, _empty;
+        static float _styleScale = -1f;
+        static Texture2D _swords;
+
+        public static void Draw(Rect r, in SquadCard c, float scale)
+        {
+            Styles(scale);
+            bool empty = c.Count == 0;
+            // 테두리 색으로 칠하고 안쪽을 바탕색으로 (그리기 두 번)
+            var edge = c.Starving ? Red : c.Selected ? Gold : Edge;
+            float t = (c.Selected || c.Starving ? 2.5f : 1.2f) * scale;
+            Fill(r, edge);
+            Fill(new Rect(r.x + t, r.y + t, r.width - 2 * t, r.height - 2 * t), empty ? EmptyBack : Back);
+
+            float pad = 4f * scale;
+            var inner = new Rect(r.x + pad, r.y + pad, r.width - 2 * pad, r.height - 2 * pad);
+            // 오른쪽 위 F 번호, 왼쪽 위 진형 아이콘
+            GUI.Label(new Rect(inner.x, inner.y - 1f * scale, inner.width, 16f * scale), c.Title, _title);
+            if (empty)
+            {
+                GUI.Label(new Rect(inner.x, inner.y + 14f * scale, inner.width, inner.height - 14f * scale), "비어 있음", _empty);
+                return;
+            }
+            float fi = 16f * scale;
+            if (c.Formation is FormationKind f) GUI.DrawTexture(new Rect(inner.x, inner.y, fi, fi), FormationIcons.Of(f), ScaleMode.ScaleToFit);
+
+            // 아래: 막대 두 줄, 그 위 "남은/정원"
+            float barH = 4f * scale, gap = 2f * scale;
+            float y = inner.yMax;
+            bool food = c.Food >= 0f, health = c.Health >= 0f;
+            int bars = (food ? 1 : 0) + (health ? 1 : 0);
+            if (bars > 0)   // 막대 바탕은 한 번에 (그리기 횟수 줄이기)
+            {
+                float total = bars * barH + (bars - 1) * gap;
+                Fill(new Rect(inner.x, y - total, inner.width, total), new Color(0f, 0f, 0f, 0.65f));
+            }
+            if (food) { y -= barH; Fill(new Rect(inner.x, y, inner.width * Mathf.Clamp01(c.Food), barH), new Color(0.95f, 0.78f, 0.25f)); y -= gap; }
+            if (health) { y -= barH; Fill(new Rect(inner.x, y, inner.width * Mathf.Clamp01(c.Health), barH), HealthColor(c.Health)); y -= gap; }
+            float countH = 15f * scale;
+            y -= countH;
+            GUI.Label(new Rect(inner.x, y, inner.width, countH), CountText(c.Count, c.Capacity), _count);
+
+            // 가운데: 대표 병종 초상 (남은 높이를 다 쓴다)
+            float top = inner.y + 2f * scale, size = Mathf.Max(8f, Mathf.Min(y - top, inner.width - 2f * fi));
+            if (c.Lead != null)
+            {
+                // 아이콘(96px)은 둘레가 비어 있으므로 가운데만 잘라 크게 (말 탄 병종은 조금 덜 자른다)
+                float k = c.Lead.Stats.Mounted ? 0.5f : 0.58f;
+                var uv = new Rect(0.5f - k / 2f, 0.5f - k / 2f + (c.Lead.Stats.Mounted ? 0.06f : 0.04f), k, k);
+                GUI.DrawTextureWithTexCoords(new Rect(inner.center.x - size / 2f, top, size, size), UnitIcons.For(c.Lead), uv);
+            }
+            if (c.InCombat)
+            {
+                float s = 20f * scale;
+                GUI.DrawTexture(new Rect(inner.xMax - s, inner.y + 15f * scale, s, s), Swords);
+            }
+        }
+
+        // "142/200" 글자를 매 프레임 새로 만들지 않게 (카드 줄 그리기 1ms 이하)
+        static readonly Dictionary<(int, int), string> _countTexts = new();
+        static string CountText(int count, int capacity)
+        {
+            if (_countTexts.TryGetValue((count, capacity), out var t)) return t;
+            if (_countTexts.Count > 4096) _countTexts.Clear();
+            return _countTexts[(count, capacity)] = capacity > 0 ? $"{count}/{capacity}" : $"{count}기";
+        }
+
+        /// <summary>마우스를 올린 카드의 설명: 이름·병종별 인원·체력·식량·진형.</summary>
+        public static HudTip Tip(in SquadCard c, Squad squad)
+        {
+            var tip = new HudTip(string.IsNullOrEmpty(c.Name) ? c.Title : $"{c.Title} {c.Name}");
+            if (c.Count == 0) return tip.Line("비어 있음 — 병영에서 훈련하면 여기로 들어옴");
+            if (squad != null)
+            {
+                var parts = new List<string>();
+                foreach (var t in UnitCatalog.All)
+                    if (squad.CountsByType.TryGetValue(t.Key, out int n) && n > 0)
+                    {
+                        string color = t.Stats.Mounted ? "#e8c860" : t.Stats.IsRanged ? "#9ed88a" : "#e8e8e0";
+                        parts.Add($"<color={color}>{t.Name} {n}</color>");
+                    }
+                tip.Line(string.Join(" · ", parts));
+            }
+            tip.Line(c.Capacity > 0 ? $"인원 {c.Count}/{c.Capacity}" : $"인원 {c.Count}");
+            if (c.Health >= 0f) tip.Line($"체력 {c.Health * 100f:0}%");
+            if (c.Food >= 0f) tip.Line(c.Starving ? $"<color=#ff7060>굶주림</color> (식량 {c.Food * 100f:0}%)" : $"식량 {c.Food * 100f:0}%");
+            if (c.Formation is FormationKind f) tip.Line($"진형 {Formation.Name(f)}");
+            if (c.InCombat) tip.Line("<color=#ff9070>교전 중</color>");
+            return tip;
+        }
+
+        /// <summary>남은 체력 비율: 막대 색 (초록 → 노랑 → 빨강).</summary>
+        public static Color HealthColor(float f) => SelectionRenderer.HealthColor(f);
+
+        static void Fill(Rect r, Color c)
+        {
+            var old = GUI.color;
+            GUI.color = c;
+            GUI.DrawTexture(r, Texture2D.whiteTexture);
+            GUI.color = old;
+        }
+
+        /// <summary>교전 표시: 엇갈린 칼 두 자루 (32px, 코드로 그림).</summary>
+        static Texture2D Swords
+        {
+            get
+            {
+                if (_swords != null) return _swords;
+                const int n = 32;
+                var px = new Color32[n * n];
+                var blade = new Color32(235, 235, 240, 255);
+                var hilt = new Color32(200, 70, 50, 255);
+                void Dot(int x, int y, Color32 c) { if (x >= 0 && y >= 0 && x < n && y < n) px[y * n + x] = c; }
+                for (int i = 4; i < 28; i++)
+                    for (int w = -1; w <= 1; w++)
+                    {
+                        var c = i < 9 ? hilt : blade;
+                        Dot(i + w, i, c);           // ↗ 칼
+                        Dot(n - 1 - i + w, i, c);   // ↖ 칼
+                    }
+                for (int w = -3; w <= 3; w++) { Dot(8 + w, 8 - w, hilt); Dot(n - 9 + w, 8 + w, hilt); }   // 가로막이
+                _swords = new Texture2D(n, n, TextureFormat.RGBA32, false) { name = "PJ1 Card Swords", filterMode = FilterMode.Bilinear };
+                _swords.SetPixels32(px);
+                _swords.Apply();
+                return _swords;
+            }
+        }
+
+        static void Styles(float scale)
+        {
+            if (_title != null && Mathf.Approximately(_styleScale, scale)) return;
+            _styleScale = scale;
+            var baseStyle = GUI.skin.label;
+            _title = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(12f * scale), alignment = TextAnchor.UpperRight, richText = false, fontStyle = FontStyle.Bold, clipping = TextClipping.Overflow };
+            _title.normal.textColor = new Color(1f, 0.92f, 0.7f);
+            _count = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(12f * scale), alignment = TextAnchor.MiddleCenter, richText = false, fontStyle = FontStyle.Bold, clipping = TextClipping.Overflow };
+            _count.normal.textColor = new Color(0.95f, 0.95f, 0.9f);
+            _name = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(10f * scale), alignment = TextAnchor.LowerLeft, richText = false, clipping = TextClipping.Clip };
+            _name.normal.textColor = new Color(0.78f, 0.75f, 0.66f);
+            _empty = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(11f * scale), alignment = TextAnchor.MiddleCenter, richText = false };
+            _empty.normal.textColor = new Color(0.5f, 0.5f, 0.47f);
+        }
+    }
+
+    /// <summary>
+    /// 부대 체력·교전 상태를 몇 프레임마다 모아 둔다 (카드 줄 그리기 1ms 이하 목표).
+    /// </summary>
+    public sealed class SquadCardCache
+    {
+        readonly Dictionary<int, (float Health, bool InCombat)> _values = new();
+        readonly Dictionary<int, bool> _selected = new();
+        int _selectionVersion = -1, _next = -1, _cursor, _calls;
+        bool _selectionDirty = true;
+
+        /// <summary>카드 줄을 한 번 그릴 때마다 먼저 부른다. 고른 유닛이 바뀌었으면 true (고름 표시를 다시 센다).</summary>
+        public bool Begin(int selectionVersion, int squadCount)
+        {
+            _selectionDirty = selectionVersion != _selectionVersion;
+            _selectionVersion = selectionVersion;
+            // 이번 그리기에서 체력·교전을 다시 셀 부대: 3번 그릴 때마다 한 부대씩 돌아가며 (9부대면 약 0.5초에 한 바퀴)
+            if (squadCount > 0 && ++_calls % 3 == 0) { _cursor = (_cursor + 1) % squadCount; _next = _cursor; }
+            else _next = -1;
+            return _selectionDirty;
+        }
+
+        /// <summary>key(부대 번호)의 체력·교전·전원 고름. 체력·교전은 차례가 온 부대(또는 처음 보는 부대)만 다시 센다.</summary>
+        public (float Health, bool InCombat, bool Selected) Get(EntityManager em, int key, IReadOnlyList<Entity> units, HashSet<Entity> selected)
+        {
+            if (key == _next || !_values.TryGetValue(key, out var v))
+                _values[key] = v = SquadCardMath.Measure(em, units);
+            if (_selectionDirty || !_selected.TryGetValue(key, out bool all))
+            {
+                all = units.Count > 0;
+                for (int i = 0; i < units.Count && all; i++)
+                    if (!selected.Contains(units[i]) && em.Exists(units[i])) all = false;
+                _selected[key] = all;
+            }
+            return (v.Health, v.InCombat, all);
+        }
+    }
+
+    /// <summary>카드 숫자 계산 (시험 가능하게 따로).</summary>
+    public static class SquadCardMath
+    {
+        /// <summary>부대 체력: 살아 있는 병사 체력 합 ÷ 그 병사들의 최대 체력 합. 아무도 없으면 0.</summary>
+        public static float HealthFraction(EntityManager em, IReadOnlyList<Entity> units)
+        {
+            double hp = 0, max = 0;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var e = units[i];
+                if (!em.Exists(e) || !em.HasComponent<Health>(e) || !em.HasComponent<UnitCore>(e)) continue;
+                float h = em.GetComponentData<Health>(e).Value;
+                if (h <= 0f) continue;
+                hp += h;
+                max += em.GetComponentData<UnitCore>(e).Stats.MaxHp;
+            }
+            return max > 0 ? (float)(hp / max) : 0f;
+        }
+
+        /// <summary>체력 비율과 교전을 한 번에 (병사마다 컴포넌트 세 번 읽기 — 카드 줄용).</summary>
+        public static (float Health, bool InCombat) Measure(EntityManager em, IReadOnlyList<Entity> units)
+        {
+            double hp = 0, max = 0;
+            bool combat = false;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var e = units[i];
+                if (!em.Exists(e)) continue;
+                float h = em.GetComponentData<Health>(e).Value;
+                if (h <= 0f) continue;
+                hp += h;
+                max += em.GetComponentData<UnitCore>(e).Stats.MaxHp;
+                if (!combat)
+                {
+                    var c = em.GetComponentData<UnitCombat>(e);
+                    combat = c.Target != Entity.Null && c.TimeSinceAttack < 2f;
+                }
+            }
+            return (max > 0 ? (float)(hp / max) : 0f, combat);
+        }
+
+        /// <summary>교전 중: 병사 하나라도 적을 노리고 최근 2초 안에 공격했으면.</summary>
+        public static bool InCombat(EntityManager em, IReadOnlyList<Entity> units)
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var e = units[i];
+                if (!em.Exists(e) || !em.HasComponent<UnitCombat>(e)) continue;
+                var c = em.GetComponentData<UnitCombat>(e);
+                if (c.Target != Entity.Null && c.TimeSinceAttack < 2f) return true;
+            }
+            return false;
+        }
+
+        /// <summary>가장 많은 병종 (같으면 병종 순서 앞쪽).</summary>
+        public static UnitType Lead(IReadOnlyDictionary<string, int> counts)
+        {
+            UnitType best = null;
+            int bestN = 0;
+            foreach (var t in UnitCatalog.All)
+                if (counts.TryGetValue(t.Key, out int n) && n > bestN) { best = t; bestN = n; }
+            return best;
+        }
+    }
+}

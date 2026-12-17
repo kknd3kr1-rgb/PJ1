@@ -70,6 +70,11 @@ namespace PJ1.Presentation
             new GameObject("PJ1 Hud").AddComponent<GameHud>();
         }
 
+        /// <summary>미리보기·시험용 화면 크기 (batchmode 에서는 Screen 크기를 바꿀 수 없다). null 이면 실제 화면.</summary>
+        public static Vector2Int? ScreenOverride;
+        public static int ScreenWidth => ScreenOverride?.x ?? Screen.width;
+        public static int ScreenHeight => ScreenOverride?.y ?? Screen.height;
+
         private void Awake() => Instance = this;
 
         private void OnDestroy()
@@ -80,23 +85,23 @@ namespace PJ1.Presentation
 
         private Battlefield Field => _game != null ? _game.Battlefield : null;
         private SelectionController Selection => _game != null ? _game.Selection : null;
-        private float Scale => Mathf.Clamp(Screen.height / 1080f, 0.75f, 1.6f);
+        private float Scale => Mathf.Clamp(ScreenHeight / 1080f, 0.75f, 1.6f);
 
         // ── 배치 (GUI 좌표: 왼쪽 위 원점) ─────────────────────────
 
-        private Rect MinimapRect { get { float s = 240f * Scale, m = 10f * Scale; return new Rect(m, Screen.height - m - s, s, s); } }
-        private Rect PanelRect { get { float w = 3 * 72f * Scale + 16f * Scale, h = 4 * 56f * Scale + 16f * Scale, m = 10f * Scale; return new Rect(Screen.width - m - w, Screen.height - m - h, w, h); } }
-        private Rect InfoRect { get { var mm = MinimapRect; var p = PanelRect; float h = 110f * Scale; return new Rect(mm.xMax + 10f * Scale, Screen.height - 10f * Scale - h, p.xMin - mm.xMax - 20f * Scale, h); } }
-        private Rect TopRect => new Rect(0, 0, Screen.width, 30f * Scale);
-        private Rect SquadBarRect { get { var i = InfoRect; float h = 92f * Scale; return new Rect(i.x, i.y - h - 6f * Scale, i.width, h); } }
+        private Rect MinimapRect { get { float s = 240f * Scale, m = 10f * Scale; return new Rect(m, ScreenHeight - m - s, s, s); } }
+        private Rect PanelRect { get { float w = 3 * 72f * Scale + 16f * Scale, h = 4 * 56f * Scale + 16f * Scale, m = 10f * Scale; return new Rect(ScreenWidth - m - w, ScreenHeight - m - h, w, h); } }
+        private Rect InfoRect { get { var mm = MinimapRect; var p = PanelRect; float h = 110f * Scale; return new Rect(mm.xMax + 10f * Scale, ScreenHeight - 10f * Scale - h, p.xMin - mm.xMax - 20f * Scale, h); } }
+        private Rect TopRect => new Rect(0, 0, ScreenWidth, 30f * Scale);
+        private Rect SquadBarRect { get { var i = InfoRect; float h = 104f * Scale; return new Rect(i.x, i.y - h - 6f * Scale, i.width, h); } }
         private Rect SkillBarRect { get { var p = PanelRect; float h = 52f * Scale; return new Rect(p.x, p.y - h - 6f * Scale, p.width, h); } }
-        private Rect FormationBarRect { get { var k = SkillBarRect; float h = 82f * Scale; return new Rect(k.x, k.y - h - 6f * Scale, k.width, h); } }
+        private Rect FormationBarRect { get { var k = SkillBarRect; float h = 106f * Scale; return new Rect(k.x, k.y - h - 6f * Scale, k.width, h); } }   // 진형 7가지를 3칸씩 3줄 (4칸씩이면 이름이 잘림)
 
-        private static Rect Gui(Vector2 screen) => new Rect(screen.x, Screen.height - screen.y, 0, 0);
+        private static Rect Gui(Vector2 screen) => new Rect(screen.x, ScreenHeight - screen.y, 0, 0);
 
         private bool OverHud(Vector2 screen)
         {
-            var g = new Vector2(screen.x, Screen.height - screen.y);
+            var g = new Vector2(screen.x, ScreenHeight - screen.y);
             return MinimapRect.Contains(g) || PanelRect.Contains(g) || InfoRect.Contains(g) || TopRect.Contains(g) || SquadBarRect.Contains(g)
                 || (HasUnits && (SkillBarRect.Contains(g) || FormationBarRect.Contains(g)));
         }
@@ -216,7 +221,7 @@ namespace PJ1.Presentation
             var mouse = Mouse.current;
             if (mouse == null) return;
             var screen = mouse.position.ReadValue();
-            var g = new Vector2(screen.x, Screen.height - screen.y);
+            var g = new Vector2(screen.x, ScreenHeight - screen.y);
             bool left = mouse.leftButton.wasPressedThisFrame, right = mouse.rightButton.wasPressedThisFrame;
 
             // 미니맵
@@ -520,7 +525,7 @@ namespace PJ1.Presentation
 
         // ── 그리기 ───────────────────────────────────────────
 
-        private GUIStyle _label, _button, _small, _smallRight, _tiny, _tinyWrap, _labelRight;
+        private GUIStyle _label, _button, _buttonCaption, _small, _smallRight, _tiny, _tinyWrap, _labelRight;
 
         private void Styles()
         {
@@ -533,7 +538,16 @@ namespace PJ1.Presentation
             _labelRight = new GUIStyle(_label) { alignment = TextAnchor.LowerRight };
             _tiny = new GUIStyle(_label) { fontSize = Mathf.RoundToInt(11 * Scale) };
             _tinyWrap = new GUIStyle(_tiny) { wordWrap = true };
+            _buttonCaption = new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter, fontSize = Mathf.RoundToInt(11 * Scale), clipping = TextClipping.Clip };
             _button = new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(12 * Scale), wordWrap = true, alignment = TextAnchor.MiddleCenter, richText = true };
+        }
+
+        /// <summary>이번 OnGUI 에서 마우스를 올린 버튼의 설명 (버튼이 있는 패널 위에 띄운다).</summary>
+        private (HudTip Tip, Rect Anchor)? _tip;
+
+        private void Hover(Rect cell, Rect panel, HudTip tip)
+        {
+            if (tip != null && cell.Contains(Event.current.mousePosition)) _tip = (tip, panel);
         }
 
         private void Panel(Rect r)
@@ -548,6 +562,7 @@ namespace PJ1.Presentation
         {
             if (Field == null || _white == null) return;
             Styles();
+            _tip = null;
             DrawTop();
             DrawMinimap();
             DrawSquadBar();
@@ -555,6 +570,7 @@ namespace PJ1.Presentation
             DrawPanel();
             DrawSkillBar();
             DrawFormationBar();
+            if (_tip != null) HudTip.Draw(_tip.Value.Tip, _tip.Value.Anchor, Event.current.mousePosition, Scale, Field.EconomyOf(_game.PlayerTeam));   // 마우스를 올린 버튼의 이름·비용·설명
             if (_cursorHint != null && Mouse.current != null)
             {
                 var g = Gui(Mouse.current.position.ReadValue());
@@ -680,7 +696,6 @@ namespace PJ1.Presentation
         private float _lastSquadKeyTime;
 
         private SquadRoster Roster => Field.SquadsOf(_game.PlayerTeam);
-
         /// <summary>
         /// 병력은 부대 단위로만 움직인다: 선택이 바뀌면 고른 병력의 부대 전체로 넓힌다. 일꾼은 따로 고를 수 있고,
         /// 부대에 들지 않은 병력(사령부 근처에서 편입을 기다리는 중)은 고를 수 없다.
@@ -735,43 +750,55 @@ namespace PJ1.Presentation
             var roster = Roster;
             int cells = roster.Squads.Count + 1;
             float pad = 4f * Scale, w = (r.width - pad) / cells, h = r.height - 2f * pad;
-            var selected = Selection != null ? new HashSet<Entity>(Selection.Selected) : new HashSet<Entity>();
+            // 고른 유닛 집합·대기 칸은 10프레임마다(고른 유닛이 바뀌면 바로), 부대 체력·교전은 한 프레임에 한 부대씩 돌아가며 다시 센다 — 카드 줄 그리기 1ms 이하
+            bool refresh = _cardCache.Begin(Selection != null ? Selection.Version : 0, roster.Squads.Count);
+            if (refresh || _cardSelected == null || ++_waitFrame % 10 == 0)
+            {
+                _cardSelected = Selection != null ? new HashSet<Entity>(Selection.Selected) : new HashSet<Entity>();
+                var waitingUnits = roster.Unassigned.Where(u => !IsWorker(u)).ToList();
+                var waitCounts = new Dictionary<string, int>();
+                foreach (var u in waitingUnits) if (Field.TypeOf(u) is UnitType t) waitCounts[t.Key] = waitCounts.TryGetValue(t.Key, out int k) ? k + 1 : 1;
+                _waitCard = new SquadCard
+                {
+                    Title = "대기", Lead = SquadCardMath.Lead(waitCounts), Count = waitingUnits.Count, Health = -1f, Food = -1f,
+                    Selected = waitingUnits.Count > 0 && waitingUnits.All(_cardSelected.Contains),
+                };
+            }
+            var selected = _cardSelected;
 
-            int waiting = roster.Unassigned.Count(u => !IsWorker(u));
+            // 대기 칸: 부대에 들지 않은 병사 (일꾼 제외), 같은 카드 모양 (graphics-plan 7단계 17번)
             var wait = new Rect(r.x + pad, r.y + pad, w - pad, h);
-            Card(wait, new Color(0.35f, 0.35f, 0.33f));
-            GUI.Label(new Rect(wait.x + 5f * Scale, wait.y + 3f * Scale, wait.width, 20f * Scale), "<b>대기</b>", _small);
-            GUI.Label(new Rect(wait.x + 5f * Scale, wait.y + 24f * Scale, wait.width, 24f * Scale), $"{waiting}기", _label);
+            SquadCardView.Draw(wait, _waitCard, Scale);
+            Hover(wait, r, new HudTip("대기").Line("어느 부대에도 들지 않은 병사").Line($"{_waitCard.Count}기"));
 
+            var em = Field.EntityManager;
             for (int i = 0; i < roster.Squads.Count; i++)
             {
                 var squad = roster.Squads[i];
                 var cell = new Rect(r.x + pad + (i + 1) * w, r.y + pad, w - pad, h);
-                bool all = squad.Count > 0 && squad.Units.All(u => !Field.IsAlive(u) || selected.Contains(u));
-                Color border = squad.Starving ? new Color(0.9f, 0.3f, 0.25f) : all ? new Color(0.95f, 0.75f, 0.3f) : new Color(0.3f, 0.3f, 0.28f);
-                Card(cell, border);
-                float x = cell.x + 5f * Scale, y = cell.y + 2f * Scale, cw = cell.width - 10f * Scale;
-                if (squad.Count == 0)
+                var (health, combat, all) = squad.Count > 0 ? _cardCache.Get(em, i, squad.Units, selected) : (0f, false, false);
+                var card = new SquadCard
                 {
-                    GUI.Label(new Rect(x, y, cw, 20f * Scale), $"<b>F{i + 1}</b>", _small);
-                    GUI.Label(new Rect(x, y + 22f * Scale, cw, 20f * Scale), "<color=#808080>비어 있음</color>", _small);
-                }
-                else
-                {
-                    string name = squad.Preset != null && squad.Preset.Name.Length <= 4 ? $" {squad.Preset.Name}" : "";
-                    GUI.Label(new Rect(x, y, cw, 20f * Scale), $"<b>F{i + 1}</b><color=#c8c0a8>{name}</color>", _small);
-                    GUI.Label(new Rect(x, y, cw, 20f * Scale), $"<b>{squad.Count}</b>", _smallRight);
-                    GUI.Label(new Rect(x, y + 17f * Scale, cw, 18f * Scale), $"<color=#9fb4d0>{Formation.Name(squad.Formation)}</color>", _tiny);
-                    GUI.Label(new Rect(x, y + 33f * Scale, cw, cell.height - 45f * Scale), TypeCounts(squad), _tinyWrap);
-                    // 식량 막대
-                    float food = squad.FoodCapacity > 0f ? Mathf.Clamp01(squad.Food / squad.FoodCapacity) : 0f;
-                    var bar = new Rect(x, cell.yMax - 8f * Scale, cw, 4f * Scale);
-                    Fill(bar, new Color(0, 0, 0, 0.6f));
-                    Fill(new Rect(bar.x, bar.y, bar.width * food, bar.height), Color.Lerp(new Color(0.9f, 0.3f, 0.2f), new Color(0.4f, 0.85f, 0.35f), food));
-                }
+                    Title = $"F{i + 1}",
+                    Name = squad.Preset?.Name,
+                    Lead = SquadCardMath.Lead(squad.CountsByType),
+                    Count = squad.Count,
+                    Capacity = squad.Preset != null ? squad.Preset.Total : SquadRoster.MaxSquadSize,
+                    Health = health,
+                    Food = squad.FoodCapacity > 0f ? Mathf.Clamp01(squad.Food / squad.FoodCapacity) : 0f,
+                    Formation = squad.Formation,
+                    Selected = all, Starving = squad.Starving, InCombat = combat,
+                };
+                SquadCardView.Draw(cell, card, Scale);
+                if (cell.Contains(Event.current.mousePosition)) Hover(cell, r, SquadCardView.Tip(card, squad));   // 설명 글은 마우스를 올린 카드만 만든다
                 if (GUI.Button(cell, new GUIContent(""), GUIStyle.none)) SelectSquad(i, Event.current.shift);
             }
         }
+
+        private HashSet<Entity> _cardSelected;
+        private SquadCard _waitCard;
+        private int _waitFrame;
+        private readonly SquadCardCache _cardCache = new();
 
         /// <summary>병종별 인원 "창60 검50 궁40" (병종 순서, 보병 흰색·궁병 초록·기병 금색).</summary>
         private static string TypeCounts(Squad squad)
@@ -838,24 +865,27 @@ namespace PJ1.Presentation
             float pad = 5f * Scale;
             GUI.Label(new Rect(r.x + pad, r.y + 1f * Scale, r.width, 20f * Scale), $"<b>{_formationTitle}</b>", _small);
             var kinds = Formation.All;
-            int perRow = 4;
-            float w = (r.width - pad) / perRow, h = (r.height - 22f * Scale - pad) / 2f;
-            string hover = null;
+            int perRow = 3, rows = (kinds.Length + perRow - 1) / perRow;
+            float w = (r.width - pad) / perRow, h = (r.height - 22f * Scale - pad) / rows;
             for (int i = 0; i < kinds.Length; i++)
             {
                 var cell = new Rect(r.x + pad + (i % perRow) * w, r.y + 21f * Scale + (i / perRow) * h, w - pad, h - pad * 0.6f);
                 var old = GUI.backgroundColor;
                 if (_formationNow == kinds[i]) GUI.backgroundColor = new Color(0.4f, 1f, 0.4f);
-                if (GUI.Button(cell, new GUIContent(Formation.Name(kinds[i]), FormationIcons.Of(kinds[i])), _button))   // 아이콘 = 실제 진형 계산으로 찍은 점 (FormationIcons)
+                // 아이콘(실제 진형 계산으로 찍은 점, FormationIcons) 왼쪽 + 이름 한 줄 (칸이 좁으면 글자를 줄여 잘리지 않게)
+                bool pressed = GUI.Button(cell, GUIContent.none, _button);
+                float icon = cell.height - 6f * Scale;
+                GUI.DrawTexture(new Rect(cell.x + 3f * Scale, cell.y + 3f * Scale, icon, icon), FormationIcons.Of(kinds[i]), ScaleMode.ScaleToFit);
+                HudTip.FitLabel(new Rect(cell.x + icon + 5f * Scale, cell.y, cell.width - icon - 7f * Scale, cell.height), Formation.Name(kinds[i]), _buttonCaption);
+                if (pressed)
                 {
                     Field.ApplyFormation(_game.PlayerTeam, Selection.Selected, kinds[i]);
                     _formationFrame = -1;
                     Notice($"{Formation.Name(kinds[i])}: {Formation.Description(kinds[i])}");
                 }
                 GUI.backgroundColor = old;
-                if (cell.Contains(Event.current.mousePosition)) hover = $"{Formation.Name(kinds[i])} — {Formation.Description(kinds[i])}";
+                Hover(cell, r, new HudTip(Formation.Name(kinds[i])).Line(Formation.Description(kinds[i])).Line(_formationNow == kinds[i] ? "<color=#9be08a>지금 진형</color>" : null));
             }
-            if (hover != null) GUI.Label(new Rect(r.x - 220f * Scale, r.y - 24f * Scale, r.width + 220f * Scale, 22f * Scale), hover, _labelRight);
         }
 
         /// <summary>병영의 편입 부대를 차례로 바꾼다: 지정 없음 → F1 … F9 → 지정 없음.</summary>
@@ -879,14 +909,32 @@ namespace PJ1.Presentation
             {
                 int col = i % 3, row = i / 3;
                 var cell = new Rect(r.x + pad + col * bw, r.y + pad + row * bh, bw - 4f * Scale, bh - 4f * Scale);
-                var (label, active, action) = buttons[i];
+                var (label, active, action, tip) = buttons[i];
                 var old = GUI.backgroundColor;
                 if (active) GUI.backgroundColor = new Color(0.4f, 1f, 0.4f);
                 // 병영 훈련 버튼은 병종 아이콘(내 스킨의 3D 모델, UnitIcons)을 글자 왼쪽에
                 Texture icon = _building != Entity.Null && !HasUnits && Field.BuildingOf(_building).Kind == BuildingKind.Barracks && i < BarracksUnits.Length
                     ? UnitIcons.For(BarracksUnits[i]) : null;
-                if (GUI.Button(cell, new GUIContent(label, icon), _button)) action();
+                // 버튼은 아이콘 + 이름 + 단축키만 (비용·설명은 마우스를 올리면 설명 상자로)
+                string[] parts = label.Split('\n');
+                string name = parts[0];
+                string key = parts.Length > 1 && parts[1].StartsWith("(") ? parts[1].Trim('(', ')', ' ') : null;   // "(A)" 꼴만 단축키
+                if (icon == null)
+                {
+                    if (GUI.Button(cell, GUIContent.none, _button)) action();
+                    HudTip.FitLabel(new Rect(cell.x + 2f * Scale, cell.y, cell.width - 4f * Scale, cell.height), name, _buttonCaption);
+                }
+                else
+                {
+                    if (GUI.Button(cell, GUIContent.none, _button)) action();
+                    float size = cell.height - 20f * Scale;
+                    GUI.DrawTexture(new Rect(cell.center.x - size / 2f, cell.y + 3f * Scale, size, size), icon, ScaleMode.ScaleToFit);
+                    HudTip.FitLabel(new Rect(cell.x + 2f * Scale, cell.yMax - 17f * Scale, cell.width - 4f * Scale, 16f * Scale), name, _buttonCaption);
+                }
+                if (!string.IsNullOrEmpty(key) && key.Length <= 2)
+                    GUI.Label(new Rect(cell.x + 3f * Scale, cell.y + 1f * Scale, 20f * Scale, 18f * Scale), $"<b>{key}</b>", _small);
                 GUI.backgroundColor = old;
+                Hover(cell, r, tip);
             }
         }
 
@@ -917,54 +965,68 @@ namespace PJ1.Presentation
                 var old = GUI.backgroundColor;
                 if (_pending == Pending.Skill && _skill.Kind == skill.Kind) GUI.backgroundColor = new Color(0.4f, 1f, 0.4f);
                 else if (auto) GUI.backgroundColor = new Color(0.5f, 0.85f, 1f);
-                if (GUI.Button(cell, new GUIContent("", $"{skill.Name} ({UnitSkills.SlotKeys[i]})" + (skill.HasAuto ? " · 오른쪽 클릭: 자동 사용" : "")), _button)) PressSkill(i);
+                if (GUI.Button(cell, GUIContent.none, _button)) PressSkill(i);
+                Hover(cell, r, new HudTip(skill.Name, UnitSkills.SlotKeys[i].ToString()).Line(skill.HasAuto ? "오른쪽 클릭: 자동 사용 켜기/끄기" + (auto ? " (<color=#80d0ff>켜짐</color>)" : "") : null));
                 GUI.backgroundColor = old;
                 float icon = Mathf.Min(cell.width, cell.height) - 8f * Scale;
                 GUI.DrawTexture(new Rect(cell.center.x - icon / 2f, cell.center.y - icon / 2f, icon, icon), HudIcons.Skill(skill.Kind));
                 GUI.Label(new Rect(cell.x + 3f * Scale, cell.y + 1f * Scale, 20f * Scale, 18f * Scale), $"<b>{UnitSkills.SlotKeys[i]}</b>", _small);
                 if (auto) HudIcons.DrawAutoMark(cell);
             }
-            if (!string.IsNullOrEmpty(GUI.tooltip))   // 마우스를 올린 스킬 이름
-                GUI.Label(new Rect(r.x, r.y - 24f * Scale, r.width, 22f * Scale), GUI.tooltip, _label);
         }
 
-        private List<(string Label, bool Active, System.Action Action)> PanelButtons()
+        /// <summary>지금 명령 패널 버튼의 (글자, 설명 상자) — 시험용.</summary>
+        public List<(string Label, HudTip Tip)> PanelTips => PanelButtons().Select(b => (b.Label, b.Tip)).ToList();
+
+        private List<(string Label, bool Active, System.Action Action, HudTip Tip)> PanelButtons()
         {
-            var list = new List<(string, bool, System.Action)>();
+            var list = new List<(string, bool, System.Action, HudTip)>();
             if (HasUnits)
             {
-                list.Add(("공격 이동\n(A)", _pending == Pending.AttackMove || Selection.PendingAttackMove, () => Begin(Pending.AttackMove)));
-                list.Add(("정지\n(S)", false, () => Selection.StopSelected()));
+                list.Add(("공격 이동\n(A)", _pending == Pending.AttackMove || Selection.PendingAttackMove, () => Begin(Pending.AttackMove),
+                    new HudTip("공격 이동", "A").Line("땅을 고르면 가는 길에 만난 적과 싸우며 이동")));
+                list.Add(("정지\n(S)", false, () => Selection.StopSelected(), new HudTip("정지", "S").Line("하던 이동·공격을 멈춤")));
                 if (HasWorkers)
                 {
-                    void Build(BuildingKind k, string key) => list.Add(($"{BuildingCatalog.Of(k).Name}\n({key}) {BuildingCatalog.Of(k).Cost.Short()}",
-                        _pending == Pending.Build && _buildKind == k, () => BeginBuild(k)));
+                    void Build(BuildingKind k, string key) => list.Add(($"{BuildingCatalog.Of(k).Name}\n({key})",
+                        _pending == Pending.Build && _buildKind == k, () => BeginBuild(k), HudTip.ForBuilding(BuildingCatalog.Of(k), key)));
                     Build(BuildingKind.Farm, "F");
                     Build(BuildingKind.Barracks, "B");
                     Build(BuildingKind.Storehouse, "V");
                     Build(BuildingKind.CommandCenter, "C");
                     Build(BuildingKind.Fortress, "G");
                     Build(BuildingKind.PlainFort, "H");
-                    list.Add(($"흙길\n(R) 칸당 {EconomyRules.RoadCellPrice(TerrainType.DirtRoad).Short()}", _pending == Pending.Road && _roadKind == TerrainType.DirtRoad, () => BeginRoad(TerrainType.DirtRoad)));
-                    list.Add(($"돌길\n(T) 칸당 {EconomyRules.RoadCellPrice(TerrainType.PavedRoad).Short()}", _pending == Pending.Road && _roadKind == TerrainType.PavedRoad, () => BeginRoad(TerrainType.PavedRoad)));
+                    list.Add(("흙길\n(R)", _pending == Pending.Road && _roadKind == TerrainType.DirtRoad, () => BeginRoad(TerrainType.DirtRoad),
+                        new HudTip("흙길", "R").WithCost(EconomyRules.RoadCellPrice(TerrainType.DirtRoad), "칸당").Line("두 점을 찍어 길을 깖")));
+                    list.Add(("돌길\n(T)", _pending == Pending.Road && _roadKind == TerrainType.PavedRoad, () => BeginRoad(TerrainType.PavedRoad),
+                        new HudTip("돌길", "T").WithCost(EconomyRules.RoadCellPrice(TerrainType.PavedRoad), "칸당").Line("두 점을 찍어 길을 깖")));
                 }
             }
             else if (_building != Entity.Null)
             {
                 var b = Field.BuildingOf(_building);
                 if (b.Kind == BuildingKind.CommandCenter)
-                    list.Add(($"일꾼\n(W) {EconomyRules.UnitPrice(UnitCatalog.Worker).Short()}", false, () => Train(UnitCatalog.Worker)));
+                {
+                    list.Add(("일꾼\n(W)", false, () => Train(UnitCatalog.Worker), HudTip.ForUnit(UnitCatalog.Worker, "W")));
+                }
                 else if (b.Kind == BuildingKind.Barracks)
                 {
                     for (int i = 0; i < BarracksUnits.Length; i++)
                     {
                         var t = BarracksUnits[i];
-                        list.Add(($"{t.Name}\n({i + 1}) {EconomyRules.UnitPrice(t).Short()}", false, () => Train(t)));
+                        list.Add(($"{t.Name}\n({i + 1})", false, () => Train(t), HudTip.ForUnit(t, (i + 1).ToString())));
                     }
-                    list.Add(($"편입 부대\n{RallyText(Field.RallySquadOf(_building))}", false, CycleRallySquad));
+                    list.Add(($"편입 부대\n{RallyText(Field.RallySquadOf(_building))}", false, CycleRallySquad,
+                        new HudTip("편입 부대").Line($"지금: {RallyText(Field.RallySquadOf(_building))}").Line("누를 때마다 훈련한 병사가 들어갈 부대를 바꿈 (자동 → F1 … F9)")));
                 }
                 else if (EconomyRules.IsFort(b.Kind) && b.Level < EconomyRules.MaxFortressLevel)
-                    list.Add(($"증설 {b.Level + 1}단계\n(U) {EconomyRules.Fortress(b.Level + 1).UpgradeCost.Short()}", b.Upgrading, UpgradeFortress));
+                {
+                    var next = EconomyRules.Fortress(b.Level + 1);
+                    list.Add(($"증설 {b.Level + 1}단계\n(U)", b.Upgrading, UpgradeFortress,
+                        new HudTip($"증설 {b.Level + 1}단계", "U").WithCost(next.UpgradeCost)
+                            .Line($"걸리는 시간 {EconomyRules.UpgradeSecondsOf(b.Kind, b.Level + 1):0}초")
+                            .Line($"식량 보유량 {next.Capacity:0} · 주둔 {next.Garrison}기")));
+                }
             }
             return list;
         }

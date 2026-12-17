@@ -220,6 +220,19 @@ namespace PJ1.EditorTools
             Check(economy != null && text.Contains($"식량 {economy.Food:0}") && text.Contains($"나무 {economy.Wood:0}") && text.Contains($"돌 {economy.Stone:0}"),
                 $"오른쪽 위 자원 표시: {text}");
 
+            // 버튼 설명 상자: 버튼 글자는 이름·단축키만, 이름·자원 소모량은 마우스를 올린 설명 상자에 (사용자 요청 2026-12-17)
+            {
+                var builders = field.UnitsOf(game.PlayerTeam).Where(e => field.TypeOf(e)?.Id == UnitCatalog.Worker.Id).ToList();
+                selection.SetSelection(builders);
+                var tips = hud.PanelTips;
+                var barracks = BuildingCatalog.Of(BuildingKind.Barracks);
+                var bt = tips.FirstOrDefault(t => t.Tip?.Title == barracks.Name).Tip;
+                Check(tips.Count > 0 && tips.All(t => t.Tip != null && !t.Label.Contains(barracks.Cost.Short()) || t.Tip?.Title != barracks.Name)
+                      && bt != null && bt.Cost is { } bc && bc.Food == barracks.Cost.Food && bc.Wood == barracks.Cost.Wood && bt.Key == "B",
+                    $"명령 버튼 설명 상자: {tips.Count}개, 병영 = {bt}");
+                Check(tips.All(t => t.Tip != null), "명령 버튼마다 설명 상자가 있음");
+            }
+
             // 일꾼 캐기: 일꾼을 고르고 가까운 숲을 오른쪽 클릭 (화면 밖이면 같은 명령을 직접)
             var workers = field.UnitsOf(game.PlayerTeam).Where(e => field.TypeOf(e)?.Id == UnitCatalog.Worker.Id).ToList();
             if (workers.Count > 0 && field.FindResource(ResourceKind.Wood, field.PositionOf(workers[0]), 400f) is float2 wood)
