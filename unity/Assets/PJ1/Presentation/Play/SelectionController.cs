@@ -183,10 +183,10 @@ namespace PJ1.Presentation
             if (workers.Count > 0 && Field.Gather(workers, ground))
             {
                 var rest = _selected.Where(e => !workers.Contains(e)).ToList();
-                if (rest.Count > 0) Field.IssueMove(rest, ground);
+                if (rest.Count > 0) Field.IssueMoveKeepingFormation(_game.PlayerTeam, rest, ground);
                 return true;
             }
-            Field.IssueMove(_selected, ground);
+            Field.IssueMoveKeepingFormation(_game.PlayerTeam, _selected, ground);   // 부대 단위로 골랐으면 부대·전군 진형을 지킨다
             return true;
         }
 
@@ -196,7 +196,7 @@ namespace PJ1.Presentation
             PendingAttackMove = false;
             PruneDead();
             if (_selected.Count == 0 || GroundAt(screen) is not { } ground) return false;
-            Field.IssueAttackMove(_selected, ground);
+            Field.IssueMoveKeepingFormation(_game.PlayerTeam, _selected, ground, attackMove: true);
             return true;
         }
 

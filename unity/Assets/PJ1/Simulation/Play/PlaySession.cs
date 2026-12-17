@@ -97,11 +97,15 @@ namespace PJ1.Simulation
                 MapGenerator.ScatterForest(Map, o.Seed, flatZones);
             Battlefield = new Battlefield(Map) { Strategic = StrategicPoints.Find(Map) };
 
-            for (int t = 0; t < Teams; t++) SpawnArmy((byte)t);
-            for (int t = 0; t < Teams; t++)   // 시작 군대는 부대(F1 부터, 부대당 최대 200기)로 나눠 넣는다 (부대 단위 운용)
+            for (int t = 0; t < Teams; t++)   // 시작 군대는 혼성 부대(F1 부터, 부대당 최대 200기)로 만들어 넣는다 (부대 단위 운용)
             {
                 var roster = Battlefield.SquadsOf((byte)t);
-                foreach (var u in Battlefield.UnitsOf((byte)t)) roster.EnlistNew(u, _ => true);
+                foreach (var (unit, squad) in SpawnArmy((byte)t))
+                    if (squad < roster.Squads.Count) roster.EnlistNew(unit, _ => true, squad);
+                    else roster.EnlistNew(unit, _ => false);   // 부대 수를 넘는 병력은 미지정(대기)
+                for (int i = 0; i < roster.Squads.Count; i++)
+                    if (roster.Squads[i].Count > 0)   // 같은 구성을 프리셋으로: 부대원이 죽으면 같은 병종 새 병력이 채운다
+                        roster.SetPreset(i, new SquadPreset(StartSquadName(i), roster.Squads[i].CountsByType.Select(kv => new SquadSlot(kv.Key, kv.Value)).ToList()));
             }
             if (o.Economy)   // 사령부는 군대 대열 뒤쪽 시작 평지 안에 (EconomySetup.cs)
                 for (int t = 0; t < Teams; t++)
@@ -121,16 +125,61 @@ namespace PJ1.Simulation
             _ => new float2(-_startOffset, -_startOffset),
         };
 
-        void SpawnArmy(byte team)
+        /// <summary>
+        /// 시작 군대 부대 구성 (혼성, 사용자 요청 2026-12-17). 부대마다 200기, 모든 팀이 같다.
+        /// 2,000기면 보병대 4 · 궁병대 2 · 기병대 2 · 유격대 1 · 혼성대 1 (마지막 보병대는 F 칸이 모자라 대기).
+        /// </summary>
+        public static readonly (string Name, (string Key, int Count)[] Slots)[] StartSquadTemplates =
         {
-            var types = UnitCatalog.All
-                .OrderBy(s => s.Stats.Class switch { UnitClass.Infantry => 0, UnitClass.Cavalry => 1, _ => 2 })
-                .ToList();
+            ("보병대", new[] { ("spearman", 60), ("swordsman", 45), ("hammer", 25), ("scout", 10), ("archer", 40), ("crossbow", 20) }),
+            ("궁병대", new[] { ("spearman", 40), ("archer", 60), ("longbow", 60), ("crossbow", 40) }),
+            ("기병대", new[] { ("sword_cav", 60), ("lancer", 60), ("heavy_cav", 40), ("horse_archer", 40) }),
+            ("유격대", new[] { ("dagger", 80), ("scout", 40), ("horse_archer", 40), ("scout_cav", 40) }),
+            ("혼성대", new[] { ("spearman", 40), ("swordsman", 40), ("archer", 40), ("sword_cav", 40), ("lancer", 40) }),
+        };
+
+        /// <summary>F1 부터 어떤 구성을 쓰는지 (작은 군대도 섞이도록 보병·기병·궁병을 먼저).</summary>
+        static readonly int[] StartSquadOrder = { 0, 2, 1, 4, 3, 0, 2, 1, 0, 0 };
+
+        static string StartSquadName(int squad) => $"{StartSquadTemplates[StartSquadOrder[squad % StartSquadOrder.Length]].Name}";
+
+        /// <summary>부대 하나(n 기)의 병종 목록: 구성 비율대로 (큰 나머지 순으로 반올림).</summary>
+        public static List<UnitType> StartSquadUnits(int squad, int n)
+        {
+            var slots = StartSquadTemplates[StartSquadOrder[squad % StartSquadOrder.Length]].Slots;
+            int total = slots.Sum(s => s.Count);
+            var counts = slots.Select(s => s.Count * n / total).ToArray();
+            var order = Enumerable.Range(0, slots.Length).OrderByDescending(i => (slots[i].Count * n) % total).ThenBy(i => i).ToList();
+            for (int k = 0; counts.Sum() < n; k++) counts[order[k % order.Count]]++;
+            var list = new List<UnitType>(n);
+            for (int i = 0; i < slots.Length; i++)
+                for (int c = 0; c < counts[i]; c++) list.Add(UnitCatalog.ByKey(slots[i].Key));
+            return list;
+        }
+
+        /// <summary>
+        /// 시작 군대: 맵 중심을 바라보는 네모 대열을 앞에서부터 부대(200기)마다 띠로 나누고, 띠 안에서는 근접 앞·궁병 뒤·기병 양옆 (방진 배치).
+        /// (유닛, 부대 번호) 목록을 돌려준다.
+        /// </summary>
+        List<(Entity Unit, int Squad)> SpawnArmy(byte team)
+        {
             var center = StartOf(team);
             var forward = -center;   // 맵 중심을 바라본다
-            var offsets = Formation.Grid(UnitsPerTeam, FormationSpacing, forward);
-            for (int i = 0; i < UnitsPerTeam; i++)
-                Battlefield.Spawn(types[(int)((long)i * types.Count / UnitsPerTeam)], team, center + offsets[i], forward);
+            var offsets = Formation.Grid(UnitsPerTeam, FormationSpacing, forward);   // 첫 줄이 앞
+            var result = new List<(Entity, int)>(UnitsPerTeam);
+            int start = 0;
+            for (int squad = 0; start < UnitsPerTeam; squad++)
+            {
+                int n = math.min(SquadRoster.MaxSquadSize, UnitsPerTeam - start);
+                var types = StartSquadUnits(squad, n);
+                var band = offsets.GetRange(start, n);
+                var roles = types.Select(t => Formation.RoleOf(t.Stats, t.Id)).ToList();
+                var pick = Formation.Assign(FormationKind.Box, band, roles, band, forward, FormationSpacing);
+                for (int i = 0; i < n; i++)
+                    result.Add((Battlefield.Spawn(types[i], team, center + band[pick[i]], forward), squad));
+                start += n;
+            }
+            return result;
         }
 
         /// <summary>한 틱: AI·정찰 판단 → 규칙 진행.</summary>

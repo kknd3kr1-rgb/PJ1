@@ -164,6 +164,20 @@ namespace PJ1.EditorTools
             groups.Recall(1, additive: true, now: 101f);
             Check(selection.Selected.Count == all, "Shift+2 로 더하기 (겹치는 유닛은 한 번만)");
 
+            // 혼성 부대와 진형: F1 은 여러 병종이 섞이고, 진형 버튼(추행진)을 누르면 기억하고 쐐기 끝에 근접·기병이 선다
+            var roster = field.SquadsOf(game.PlayerTeam);
+            var f1 = roster.Squads[0];
+            Check(f1.Count == UnitsPerTeam && f1.CountsByType.Count >= 4,
+                $"시작 부대 F1 혼성 {f1.Count}기 ({string.Join(" ", f1.CountsByType.Select(kv => $"{kv.Key} {kv.Value}"))})");
+            hud.SelectSquad(0, additive: false);
+            Check(selection.Selected.Count == f1.Count, $"F1 카드로 부대 선택 {selection.Selected.Count}기");
+            field.ApplyFormation(game.PlayerTeam, selection.Selected, FormationKind.Wedge);
+            var wedgeSlots = selection.Selected.Select(e => (e, field.EntityManager.GetComponentData<UnitOrder>(e).Slot)).ToList();
+            var fwd = field.EntityManager.GetComponentData<Facing>(selection.Selected[0]).Value;
+            var tip = wedgeSlots.OrderByDescending(x => math.dot(x.Slot, fwd)).First().e;
+            Check(f1.Formation == FormationKind.Wedge && !field.TypeOf(tip).Stats.IsRanged,
+                $"F1 추행진: 진형 기억 {Formation.Name(f1.Formation)}, 쐐기 끝 {field.TypeOf(tip).Key}");
+
             // 전군 선택 (Ctrl+A): 일꾼을 뺀 내 병력 전부
             selection.ClearSelection();
             var myUnits = field.Units().Where(u => u.Team == game.PlayerTeam).ToList();

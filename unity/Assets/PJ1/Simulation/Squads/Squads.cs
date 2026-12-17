@@ -113,6 +113,12 @@ namespace PJ1.Simulation
 
         /// <summary>지난 보급 판정 때 식량이 떨어져 굶주렸는지.</summary>
         public bool Starving { get; internal set; }
+
+        /// <summary>부대원 배치 진형 (부대만 골라 이동할 때 쓴다, 기본 방진).</summary>
+        public FormationKind Formation { get; set; } = FormationKind.Box;
+
+        /// <summary>병종 키별 부대원 수 (부대 카드 표시용).</summary>
+        public IReadOnlyDictionary<string, int> CountsByType => KeyCounts;
     }
 
     /// <summary>
@@ -142,6 +148,9 @@ namespace PJ1.Simulation
         public byte Team { get; }
 
         public IReadOnlyList<Squad> Squads => _squads;
+
+        /// <summary>여러 부대를 함께 움직일 때 부대 덩어리를 놓는 진형 (기본 횡진).</summary>
+        public FormationKind ArmyFormation { get; set; } = FormationKind.Line;
 
         /// <summary>유닛이 든 부대 번호. 미지정이면 null.</summary>
         public int? SquadOf(Entity unit) => _squadOf.TryGetValue(unit, out int s) ? s : (int?)null;
