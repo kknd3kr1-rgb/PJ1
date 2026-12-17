@@ -7,7 +7,9 @@ using UnityEngine;
 namespace PJ1.Presentation
 {
     /// <summary>
-    /// 건물 그리기 (1차, 단순한 모양): 종류마다 메시 하나(벽 + 팀 색 지붕), 인스턴싱으로 한 번에. 짓는 중이면 작고 어둡게.
+    /// 건물 그리기 (1차, 단순한 모양): 종류마다 메시 하나(벽 + 팀 색 지붕), 인스턴싱으로 한 번에.
+    /// 짓는 중: 진행 35% 전 = 기초(다진 땅·주춧돌·말뚝·팀 깃발), 75% 전 = 기초 + 나무 뼈대, 그 뒤 = 완성 모양(조금 어둡게).
+    /// 짓는 중인 길: 아직 안 지은 칸마다 말뚝, 짓기 시작한 칸은 진행만큼 흙더미.
     /// 내 건물은 늘, 적 건물은 내 시야 안일 때만 그린다.
     /// </summary>
     public sealed class BuildingRenderer : MonoBehaviour
@@ -15,6 +17,10 @@ namespace PJ1.Presentation
         private PlayGame _game;
         private InstanceBatch[] _batches;
         private NativeArray<InstanceData>[] _instances;
+        private int _foundation, _frame, _roadStakes, _roadMound, _post, _gate;
+
+        /// <summary>짓는 중 단계 경계 (진행 비율): 기초만 → 뼈대 → 완성 모양.</summary>
+        public const float FrameAt = 0.35f, ShellAt = 0.75f;
 
         public void Init(PlayGame game)
         {
@@ -22,12 +28,14 @@ namespace PJ1.Presentation
             var material = new Material(Resources.Load<Shader>("PJ1/Instanced")) { name = "PJ1 Buildings" };
             material.SetFloat("_WalkFreq", 0f);
             // 종류마다 하나 + 산성 2단계 이상은 반경이 달라 단계마다 하나 더
-            int kinds = BuildingCatalog.All.Count, batches = kinds + EconomyRules.MaxFortressLevel - 1;
+            int kinds = BuildingCatalog.All.Count, batches = kinds + EconomyRules.MaxFortressLevel - 1 + 6;   // + 기초·뼈대·길 말뚝·길 흙더미·목책 기둥·성문
+            _foundation = batches - 6; _frame = batches - 5; _roadStakes = batches - 4; _roadMound = batches - 3; _post = batches - 2; _gate = batches - 1;
             _batches = new InstanceBatch[batches];
             _instances = new NativeArray<InstanceData>[batches];
             for (int k = 0; k < batches; k++)
             {
-                var mesh = k < kinds ? BuildMesh((BuildingKind)k) : FortressMesh(k - kinds + 2);
+                var mesh = k == _post ? PostMesh() : k == _gate ? GateMesh() : k == _foundation ? FoundationMesh() : k == _frame ? FrameMesh() : k == _roadStakes ? RoadStakesMesh() : k == _roadMound ? RoadMoundMesh()
+                    : k < kinds ? BuildMesh((BuildingKind)k) : FortressMesh(k - kinds + 2);
                 _batches[k] = new InstanceBatch(mesh, material);
                 _instances[k] = new NativeArray<InstanceData>(64, Allocator.Persistent);
             }
@@ -47,26 +55,46 @@ namespace PJ1.Presentation
                 var p = field.PositionOf(e);
                 if (team != _game.PlayerTeam && !vision.IsVisible(p)) continue;
                 int k = EconomyRules.IsFort(b.Kind) && b.Level >= 2 ? BuildingCatalog.All.Count + b.Level - 2 : (int)b.Kind;
-                if (counts[k] == _instances[k].Length)
+                var teamC = (Color)UnitRenderer.TeamColors[math.min(team, UnitRenderer.TeamColors.Length - 1)];
+                var tc = teamC.linear;
+                float y = _game.HeightAt(p);
+                if (!b.Complete && b.Progress < ShellAt)
                 {
-                    var bigger = new NativeArray<InstanceData>(_instances[k].Length * 2, Allocator.Persistent);
-                    NativeArray<InstanceData>.Copy(_instances[k], bigger, _instances[k].Length);
-                    _instances[k].Dispose();
-                    _instances[k] = bigger;
+                    // 기초 (+ 뼈대): 크기는 건물 반경, 팀 색 깃발
+                    Add(_foundation, counts, new float4(p.x, y, p.y, 0f), new float4(tc.r, tc.g, tc.b, b.Radius));
+                    if (b.Progress >= FrameAt) Add(_frame, counts, new float4(p.x, y, p.y, 0f), new float4(tc.r, tc.g, tc.b, b.Radius));
                 }
-                var c = (Color)UnitRenderer.TeamColors[math.min(team, UnitRenderer.TeamColors.Length - 1)];
-                if (!b.Complete) c = Color.Lerp(c, Color.gray, 0.5f) * 0.8f;
-                c = c.linear;
-                float scale = b.Complete ? 1f : 0.35f + 0.65f * b.Progress;
-                _instances[k][counts[k]++] = new InstanceData
+                else
                 {
-                    PosYaw = new float4(p.x, _game.HeightAt(p), p.y, 0f),
-                    Color = new float4(c.r, c.g, c.b, scale),
-                    Anim = new float4(0f, 1f, 0f, 0f),
-                };
+                    var c = b.Complete ? teamC : Color.Lerp(teamC, Color.gray, 0.3f) * 0.9f;
+                    c = c.linear;
+                    Add(k, counts, new float4(p.x, y, p.y, 0f), new float4(c.r, c.g, c.b, 1f));
+                    if (EconomyRules.IsFort(b.Kind)) Palisade(p, b.Radius, counts, ref min, ref max);
+                }
                 min = math.min(min, p);
                 max = math.max(max, p);
             }
+            // 짓는 중인 길: 내 길, 또는 지금 보이는 칸의 적 길
+            var map = field.Terrain;
+            foreach (var site in field.RoadSites)
+            {
+                if (site.Complete) continue;
+                var mine = site.Team == _game.PlayerTeam;
+                var rc = ((Color)UnitRenderer.TeamColors[math.min(site.Team, UnitRenderer.TeamColors.Length - 1)]).linear;
+                for (int i = 0; i < site.Cells.Count; i++)
+                {
+                    float done = site.Progress[i];
+                    if (done >= 1f) continue;
+                    var cell = site.Cells[i];
+                    var cp = map.CenterOf(cell.x, cell.y);
+                    if (!mine && !vision.IsVisible(cp)) continue;
+                    var pos = new float4(cp.x, _game.HeightAt(cp), cp.y, 0f);
+                    Add(_roadStakes, counts, pos, new float4(rc.r, rc.g, rc.b, map.CellSize));
+                    if (done > 0f) Add(_roadMound, counts, pos, new float4(1f, 1f, 1f, map.CellSize * (0.35f + 0.65f * done)));
+                    min = math.min(min, cp); max = math.max(max, cp);
+                }
+            }
+
             var center = (min + max) * 0.5f;
             var bounds = new Bounds(new Vector3(center.x, 0, center.y), new Vector3(max.x - min.x + 20f, 200f, max.y - min.y + 20f));
             for (int k = 0; k < _batches.Length; k++)
@@ -74,6 +102,151 @@ namespace PJ1.Presentation
                 _batches[k].Upload(_instances[k], counts[k]);
                 if (counts[k] > 0) _batches[k].Draw(bounds);
             }
+        }
+
+        /// <summary>
+        /// 산성 목책: 기둥마다 그 자리 땅 높이에 세운다 (산비탈에서 한 메시로 세우면 높은 쪽 기둥이 땅에 묻힌다).
+        /// 동서남북 성문 자리(시뮬레이션 성문 2~3칸)는 비우고 성문 기둥·가로대를 세운다.
+        /// </summary>
+        private void Palisade(float2 center, float r, int[] counts, ref float2 min, ref float2 max)
+        {
+            int posts = (int)(r * 7.2f);   // 기둥 간격 약 0.87m
+            for (int i = 0; i < posts; i++)
+            {
+                float a = i * math.PI * 2f / posts;
+                var d = new float2(math.sin(a), -math.cos(a));   // i = 0 이 앞쪽(-z)
+                var q = d * r;
+                if (math.abs(q.x) < 2.4f || math.abs(q.y) < 2.4f) continue;
+                var w = center + q;
+                Add(_post, counts, new float4(w.x, _game.HeightAt(w), w.y, a + (i % 2) * 0.4f), new float4(1f, 1f, 1f, 1f));
+            }
+            for (int g = 0; g < 4; g++)
+            {
+                float yaw = g * math.PI * 0.5f;
+                var w = center + Rotate(new float2(0f, -r), yaw);
+                Add(_gate, counts, new float4(w.x, _game.HeightAt(w), w.y, yaw), new float4(1f, 1f, 1f, 1f));
+            }
+            min = math.min(min, center - r); max = math.max(max, center + r);
+        }
+
+        /// <summary>셰이더와 같은 방향 돌리기 (yaw: +Z 기준, 위에서 볼 때 시계 방향).</summary>
+        private static float2 Rotate(float2 v, float yaw)
+        {
+            float s = math.sin(yaw), c = math.cos(yaw);
+            return new float2(v.x * c + v.y * s, -v.x * s + v.y * c);
+        }
+
+        /// <summary>목책 기둥 하나 (땅속 1.5m 부터, 뾰족한 끝).</summary>
+        private static Mesh PostMesh()
+        {
+            var k = new MeshKit();
+            var wood = new Color(0.52f, 0.38f, 0.24f);
+            k.Bar(Vector3.down * 1.5f, Vector3.up * 2.6f, 0.45f, wood);
+            k.Bar(Vector3.up * 2.6f, Vector3.up * 3.1f, 0.2f, wood * 0.75f);
+            return k.ToMesh("PalisadePost");
+        }
+
+        /// <summary>성문: 굵은 기둥 둘과 위 가로대 (가운데가 원점, 폭 4.8m, +X 방향으로 벌어짐).</summary>
+        private static Mesh GateMesh()
+        {
+            var k = new MeshKit();
+            var wood = new Color(0.52f, 0.38f, 0.24f);
+            var dark = wood * 0.75f; dark.a = 1f;
+            var gl = new Vector3(-2.4f, 0f, 0f); var gr = new Vector3(2.4f, 0f, 0f);
+            k.Bar(gl + Vector3.down * 1.5f, gl + Vector3.up * 3.4f, 0.6f, dark);
+            k.Bar(gr + Vector3.down * 1.5f, gr + Vector3.up * 3.4f, 0.6f, dark);
+            k.Bar(gl + Vector3.up * 3.2f, gr + Vector3.up * 3.2f, 0.5f, wood);
+            return k.ToMesh("PalisadeGate");
+        }
+
+        private void Add(int k, int[] counts, float4 posYaw, float4 color)
+        {
+            if (counts[k] == _instances[k].Length)
+            {
+                var bigger = new NativeArray<InstanceData>(_instances[k].Length * 2, Allocator.Persistent);
+                NativeArray<InstanceData>.Copy(_instances[k], bigger, _instances[k].Length);
+                _instances[k].Dispose();
+                _instances[k] = bigger;
+            }
+            _instances[k][counts[k]++] = new InstanceData { PosYaw = posYaw, Color = color, Anim = new float4(0f, 1f, 0f, 0f) };
+        }
+
+        // ── 짓는 중 모양 (반경 1 기준, 개체 크기 배율 = 건물 반경) ──
+
+        /// <summary>기초: 다진 흙 바닥 + 둘레 주춧돌 + 모서리 말뚝과 줄 + 팀 색 깃발.</summary>
+        private static Mesh FoundationMesh()
+        {
+            var k = new MeshKit();
+            const float h = 0.82f;
+            Box(k, new Vector3(0, 0.02f, 0), new Vector3(h * 2f, 0.04f, h * 2f), SoilCol);
+            for (int i = 0; i < 12; i++)   // 둘레 주춧돌
+            {
+                float t = i / 12f * 4f; int side = (int)t; float f = t - side;
+                var e = side switch { 0 => new Vector3(-h + 2 * h * f, 0, -h), 1 => new Vector3(h, 0, -h + 2 * h * f), 2 => new Vector3(h - 2 * h * f, 0, h), _ => new Vector3(-h, 0, h - 2 * h * f) };
+                Box(k, e + new Vector3(0, 0.05f, 0), new Vector3(0.14f, 0.1f, 0.14f), i % 2 == 0 ? StoneCol : StoneDark);
+            }
+            foreach (var c in new[] { new Vector3(-h, 0, -h), new Vector3(h, 0, -h), new Vector3(h, 0, h), new Vector3(-h, 0, h) })
+            {
+                k.Bar(c, c + new Vector3(0, 0.32f, 0), 0.05f, TimberCol);   // 말뚝
+                k.TeamTint = true;
+                k.Tri(c + new Vector3(0, 0.32f, 0), c + new Vector3(0, 0.22f, 0), c + new Vector3(0.14f, 0.28f, 0), Color.white);   // 팀 깃발
+                k.Tri(c + new Vector3(0, 0.32f, 0), c + new Vector3(0.14f, 0.28f, 0), c + new Vector3(0, 0.22f, 0), Color.white);
+                k.TeamTint = false;
+            }
+            for (int side = 0; side < 4; side++)   // 말뚝 사이 줄
+            {
+                var rot = Quaternion.Euler(0, 90f * side, 0);
+                k.Bar(rot * new Vector3(-h, 0.2f, -h), rot * new Vector3(h, 0.2f, -h), 0.015f, new Color(0.9f, 0.88f, 0.8f));
+            }
+            return k.ToMesh("Building_Foundation");
+        }
+
+        /// <summary>뼈대: 기둥 9개와 위 들보, 가운데 마룻대 (아직 벽·지붕 없음).</summary>
+        private static Mesh FrameMesh()
+        {
+            var k = new MeshKit();
+            const float h = 0.7f, top = 0.55f, ridge = 0.85f;
+            for (int x = -1; x <= 1; x++)
+                for (int z = -1; z <= 1; z++)
+                    if (x != 0 || z != 0) k.Bar(new Vector3(x * h, 0, z * h), new Vector3(x * h, top, z * h), 0.06f, TimberCol);
+            for (int side = 0; side < 4; side++)
+            {
+                var rot = Quaternion.Euler(0, 90f * side, 0);
+                k.Bar(rot * new Vector3(-h, top, -h), rot * new Vector3(h, top, -h), 0.06f, TimberDark);       // 들보
+                k.Bar(rot * new Vector3(-h, 0.08f, -h), rot * new Vector3(h, 0.08f, -h), 0.05f, TimberDark);   // 아래 깔도리
+            }
+            foreach (float z in new[] { -h, 0f, h })   // 서까래
+            {
+                k.Bar(new Vector3(-h, top, z), new Vector3(0, ridge, z), 0.045f, TimberCol);
+                k.Bar(new Vector3(h, top, z), new Vector3(0, ridge, z), 0.045f, TimberCol);
+            }
+            k.Bar(new Vector3(0, ridge, -h), new Vector3(0, ridge, h), 0.05f, TimberDark);   // 마룻대
+            k.Bar(new Vector3(-h * 0.5f, 0, h), new Vector3(-h * 0.2f, top, h + 0.02f), 0.04f, TimberCol);   // 사다리 기대 놓음
+            return k.ToMesh("Building_Frame");
+        }
+
+        /// <summary>길 공사 칸 (칸 크기 1 기준): 양쪽 말뚝 두 개와 팀 색 끈.</summary>
+        private static Mesh RoadStakesMesh()
+        {
+            var k = new MeshKit();
+            foreach (float x in new[] { -0.42f, 0.42f })
+            {
+                k.Bar(new Vector3(x, 0, 0), new Vector3(x, 0.28f, 0), 0.05f, TimberCol);
+                k.TeamTint = true;
+                k.Bar(new Vector3(x, 0.2f, -0.06f), new Vector3(x, 0.24f, 0.06f), 0.05f, Color.white);   // 팀 색 매듭
+                k.TeamTint = false;
+            }
+            return k.ToMesh("RoadStakes");
+        }
+
+        /// <summary>길 공사 흙더미 (칸 크기 1 기준, 진행만큼 커진다).</summary>
+        private static Mesh RoadMoundMesh()
+        {
+            var k = new MeshKit();
+            Box(k, new Vector3(0, 0.03f, 0), new Vector3(0.8f, 0.06f, 0.8f), SoilCol);
+            Cone(k, new Vector3(0.12f, 0f, 0.1f), 7, 0.28f, 0f, 0.2f, new Color(0.52f, 0.4f, 0.26f));
+            Box(k, new Vector3(-0.2f, 0.04f, -0.18f), new Vector3(0.16f, 0.08f, 0.12f), StoneCol);
+            return k.ToMesh("RoadMound");
         }
 
         private void OnDestroy()
@@ -366,25 +539,7 @@ namespace PJ1.Presentation
         {
             var dark = wood * 0.75f;
             dark.a = 1f;
-            int posts = (int)(r * 7.2f);   // 기둥 간격 약 0.87m
-            for (int i = 0; i < posts; i++)
-            {
-                float a = i * Mathf.PI * 2f / posts;
-                var d = new Vector3(Mathf.Sin(a), 0f, -Mathf.Cos(a));   // i = 0 이 앞쪽(-z)
-                var p = d * r;
-                if (Mathf.Abs(p.x) < 2.4f || Mathf.Abs(p.z) < 2.4f) continue;   // 동서남북 성문 자리 (시뮬레이션 성문 2~3칸)
-                k.Bar(p + Vector3.down * 6f, p + Vector3.up * 2.6f, 0.45f, i % 2 == 0 ? wood : dark);
-                k.Bar(p + Vector3.up * 2.6f, p + Vector3.up * 3.1f, 0.2f, dark);   // 뾰족한 끝
-            }
-            // 동서남북 성문 기둥과 위 가로대
-            for (int g = 0; g < 4; g++)
-            {
-                var rot = Quaternion.Euler(0f, 90f * g, 0f);
-                var gl = rot * new Vector3(-2.4f, 0f, -r); var gr = rot * new Vector3(2.4f, 0f, -r);
-                k.Bar(gl + Vector3.down * 6f, gl + Vector3.up * 3.4f, 0.6f, dark);
-                k.Bar(gr + Vector3.down * 6f, gr + Vector3.up * 3.4f, 0.6f, dark);
-                k.Bar(gl + Vector3.up * 3.2f, gr + Vector3.up * 3.2f, 0.5f, wood);
-            }
+            // 목책 기둥·성문은 땅 높이를 따라 따로 세운다 (Palisade)
             // 망루: 네 기둥, 엇갈린 버팀대, 발판, 팀 색 지붕
             float s = 1.3f + 0.2f * (level - 1), top = 7f + 2f * (level - 1);   // 단계가 오를수록 망루가 크고 높다
             var legs = new[] { new Vector3(-s, 0, -s), new Vector3(s, 0, -s), new Vector3(s, 0, s), new Vector3(-s, 0, s) };

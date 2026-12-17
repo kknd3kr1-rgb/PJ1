@@ -7,7 +7,7 @@ using UnityEngine;
 namespace PJ1.Presentation
 {
     /// <summary>
-    /// 선택 표시: 선택된 유닛 발밑의 초록 고리(인스턴싱 한 번), 마우스로 끄는 동안의 드래그 사각형.
+    /// 선택 표시: 선택된 유닛 발밑의 초록 고리(인스턴싱 한 번), 머리 위 체력 막대(인스턴싱 한 번, 고른 유닛만), 마우스로 끄는 동안의 드래그 사각형.
     /// <see cref="SelectionController"/> 의 Selected·DragRect 를 읽기만 한다.
     /// </summary>
     public sealed class SelectionRenderer : MonoBehaviour
@@ -19,8 +19,16 @@ namespace PJ1.Presentation
 
         private PlayGame _game;
         private TerrainRenderer _terrain;
-        private InstanceBatch _rings;
-        private NativeArray<InstanceData> _instances;
+        private InstanceBatch _rings, _bars;
+        private NativeArray<InstanceData> _instances, _barInstances;
+
+        /// <summary>체력 막대 높이 (발밑에서, m): 보병·기병.</summary>
+        public const float BarHeight = 1.25f, MountedBarHeight = 1.9f;
+
+        /// <summary>남은 체력 비율 → 막대 색 (초록 → 노랑 → 빨강, sRGB).</summary>
+        public static Color HealthColor(float f) => f > 0.5f
+            ? Color.Lerp(new Color(0.95f, 0.85f, 0.2f), new Color(0.3f, 0.9f, 0.3f), (f - 0.5f) * 2f)
+            : Color.Lerp(new Color(0.9f, 0.2f, 0.15f), new Color(0.95f, 0.85f, 0.2f), f * 2f);
         private Texture2D _white;
 
         public void Init(PlayGame game, TerrainRenderer terrain)
@@ -30,6 +38,7 @@ namespace PJ1.Presentation
             var material = new Material(Resources.Load<Shader>("PJ1/Instanced")) { name = "PJ1 Selection Rings" };
             material.SetFloat("_WalkFreq", 0f);
             _rings = new InstanceBatch(BuildRingMesh(), material);
+            _bars = new InstanceBatch(BuildBarMesh(), new Material(Resources.Load<Shader>("PJ1/HealthBar")) { name = "PJ1 Health Bars" });
             _white = Texture2D.whiteTexture;
         }
 
@@ -42,8 +51,9 @@ namespace PJ1.Presentation
             if (list.Count == 0) return;
             if (!_instances.IsCreated || _instances.Length < list.Count)
             {
-                if (_instances.IsCreated) _instances.Dispose();
+                if (_instances.IsCreated) { _instances.Dispose(); _barInstances.Dispose(); }
                 _instances = new NativeArray<InstanceData>(math.ceilpow2(math.max(list.Count, 64)), Allocator.Persistent);
+                _barInstances = new NativeArray<InstanceData>(_instances.Length, Allocator.Persistent);
             }
 
             var em = field.EntityManager;
@@ -56,10 +66,20 @@ namespace PJ1.Presentation
                 var e = list[i];
                 if (!em.Exists(e) || !em.HasComponent<UnitCore>(e)) continue;   // 죽은 유닛 (선택 쪽이 곧 정리한다)
                 float2 p = math.lerp(em.GetComponentData<TickStart>(e).Value, em.GetComponentData<Position>(e).Value, alpha);
-                float radius = math.max(em.GetComponentData<UnitCore>(e).Stats.Radius, 0.3f);
+                var stats = em.GetComponentData<UnitCore>(e).Stats;
+                float radius = math.max(stats.Radius, 0.3f);
+                float ground = _terrain.HeightAt(p);
+                float hp = stats.MaxHp > 0 ? math.saturate(em.GetComponentData<Health>(e).Value / stats.MaxHp) : 1f;
+                var hc = HealthColor(hp).linear;
+                _barInstances[n] = new InstanceData
+                {
+                    PosYaw = new float4(p.x, ground + (stats.Mounted ? MountedBarHeight : BarHeight), p.y, 0f),
+                    Color = new float4(hc.r, hc.g, hc.b, 1f),
+                    Anim = new float4(hp, 0f, 0f, 0f),
+                };
                 _instances[n++] = new InstanceData
                 {
-                    PosYaw = new float4(p.x, _terrain.HeightAt(p) + 0.06f, p.y, 0f),
+                    PosYaw = new float4(p.x, ground + 0.06f, p.y, 0f),
                     Color = new float4(c.r, c.g, c.b, radius * 0.95f),
                     Anim = new float4(0f, 1f, 0f, 0f),
                 };
@@ -67,8 +87,11 @@ namespace PJ1.Presentation
             }
             if (n == 0) return;
             _rings.Upload(_instances, n);
+            _bars.Upload(_barInstances, n);
             var center = (min + max) * 0.5f;
-            _rings.Draw(new Bounds(new Vector3(center.x, 0, center.y), new Vector3(max.x - min.x + 4f, 200f, max.y - min.y + 4f)));
+            var bounds = new Bounds(new Vector3(center.x, 0, center.y), new Vector3(max.x - min.x + 4f, 200f, max.y - min.y + 4f));
+            _rings.Draw(bounds);
+            _bars.Draw(bounds);
         }
 
         /// <summary>드래그 사각형 (화면 좌표, 왼쪽 아래 원점 → GUI 는 왼쪽 위 원점).</summary>
@@ -94,7 +117,19 @@ namespace PJ1.Presentation
         private void OnDestroy()
         {
             _rings?.Dispose();
-            if (_instances.IsCreated) _instances.Dispose();
+            _bars?.Dispose();
+            if (_instances.IsCreated) { _instances.Dispose(); _barInstances.Dispose(); }
+        }
+
+        /// <summary>체력 막대: uv 0~1 네모 하나 (위치는 셰이더가 화면 픽셀로 정한다).</summary>
+        private static Mesh BuildBarMesh()
+        {
+            var m = new Mesh { name = "HealthBar" };
+            m.SetVertices(new[] { Vector3.zero, Vector3.zero, Vector3.zero, Vector3.zero });
+            m.SetUVs(0, new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) });
+            m.SetTriangles(new[] { 0, 2, 1, 0, 3, 2 }, 0);
+            m.bounds = new Bounds(Vector3.zero, Vector3.one * 1000f);
+            return m;
         }
 
         /// <summary>반지름 1m 의 얇은 고리 (바닥에 눕힘, 위아래 양면). 크기는 개체 배율로 유닛 반지름에 맞춘다.</summary>

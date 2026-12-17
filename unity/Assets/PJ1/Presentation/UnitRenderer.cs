@@ -37,7 +37,64 @@ namespace PJ1.Presentation
         };
 
         /// <summary>그릴 전장. null 이면 아무것도 그리지 않는다.</summary>
-        public Battlefield Source { get; set; }
+        public Battlefield Source
+        {
+            get => _source;
+            set
+            {
+                if (_source == value) return;
+                if (_source != null) _source.Ticked -= CollectDeaths;
+                _source = value;
+                _corpseCount = 0;
+                if (_source != null) _source.Ticked += CollectDeaths;   // 틱마다 죽은 유닛을 모은다 (한 프레임에 틱이 여러 번 돌아도 놓치지 않게)
+            }
+        }
+        private Battlefield _source;
+
+        /// <summary>화면 시계(초). 비우면 Time.time. 미리보기 도구는 시뮬레이션 시간을 넣는다.</summary>
+        public System.Func<float> Clock { get; set; }
+        private float Now => Clock?.Invoke() ?? Time.time;
+
+        /// <summary>시체: 쓰러지는 동작 뒤 누워 있다가 <see cref="CorpseSinkStart"/> 초부터 땅으로 스며 <see cref="CorpseSeconds"/> 초에 사라진다. 최대 <see cref="MaxCorpses"/> 구(넘으면 오래된 것부터).</summary>
+        public const float CorpseSeconds = 10f, CorpseSinkStart = 8f, CorpseFallSeconds = 0.8f;
+        public const int MaxCorpses = 2000;
+
+        /// <summary>그리는 중인 시체 수 (화면 밖 포함, 사라질 때가 지난 것 제외).</summary>
+        public int CorpseCount { get; private set; }
+
+        private struct Corpse
+        {
+            public float2 Position;
+            public float Yaw;
+            public int Type;
+            public byte Team;
+            public float Time;
+        }
+        private NativeArray<Corpse> _corpses;
+        private int _corpseNext, _corpseCount;
+
+        /// <summary>이번 틱에 죽은 유닛을 시체 목록(고리 버퍼)에 넣는다.</summary>
+        private void CollectDeaths()
+        {
+            var dead = _source.DeadThisTick;
+            if (dead.Length == 0) return;
+            if (!_corpses.IsCreated) _corpses = new NativeArray<Corpse>(MaxCorpses, Allocator.Persistent);
+            float now = Now;
+            for (int i = 0; i < dead.Length; i++)
+            {
+                var d = dead[i];
+                _corpses[_corpseNext] = new Corpse
+                {
+                    Position = d.Position,
+                    Yaw = math.atan2(d.Facing.x, d.Facing.y),
+                    Type = math.clamp(d.TypeId, 0, math.max(0, _typeCount - 1)),
+                    Team = d.Team,
+                    Time = now,
+                };
+                _corpseNext = (_corpseNext + 1) % MaxCorpses;
+                _corpseCount = math.min(_corpseCount + 1, MaxCorpses);
+            }
+        }
 
         /// <summary>화면을 보는 팀 (안개·은신 기준). 음수면 모두 보인다.</summary>
         public int ViewerTeam { get; set; } = -1;
@@ -66,6 +123,21 @@ namespace PJ1.Presentation
         private World _queryWorld;
         private NativeArray<float4> _teamColors;
         private NativeArray<byte> _noVision;
+        // 맞음 표시: 엔티티 번호마다 지난 프레임 체력·판 번호·마지막으로 맞은 시각
+        private NativeArray<float> _lastHp, _hitTime;
+        private NativeArray<int> _lastVersion;
+        private NativeArray<int> _corpseCountOut = default;
+        // 일꾼: 엔티티 번호마다 상태 (1 = 캐는 중, 2 = 짐을 짐, 4 = 돌). 짐은 별도 메시(나무 다발·돌 자루) 두 개로 그린다
+        private NativeArray<byte> _work;
+        private NativeArray<InstanceData> _loads, _loadsSorted;
+        private NativeArray<int> _loadKeys, _loadStarts, _loadCount;
+        private MultiMeshBatch _loadBatch;
+        private int _workerType;
+        public const byte WorkGathering = 1, WorkCarrying = 2, WorkStone = 4;
+        /// <summary>이번 프레임에 그린 일꾼 짐 수.</summary>
+        public int LoadsDrawn => _loadCount.IsCreated ? _loadCount[0] : 0;
+        /// <summary>맞은 유닛이 밝게 번쩍이는 시간(초).</summary>
+        public const float HitFlashSeconds = 0.12f;
 
         public void Init(TerrainRenderer terrain, RtsCameraController camera)
         {
@@ -82,6 +154,35 @@ namespace PJ1.Presentation
                 _teamColors[i] = new float4(c.r, c.g, c.b, VisualScale);
             }
             _noVision = new NativeArray<byte>(0, Allocator.Persistent);
+            _corpseCountOut = new NativeArray<int>(1, Allocator.Persistent);
+            _workerType = UnitCatalog.Worker.Id;
+            var loadMat = new Material(Resources.Load<Shader>("PJ1/Instanced")) { name = "PJ1 Worker Loads" };
+            loadMat.SetFloat("_WalkFreq", 0f);
+            _loadBatch = new MultiMeshBatch(new[] { WoodLoadMesh(), StoneLoadMesh() }, loadMat);
+            _loadStarts = new NativeArray<int>(3, Allocator.Persistent);
+            _loadCount = new NativeArray<int>(1, Allocator.Persistent);
+        }
+
+        /// <summary>등에 진 나무 다발 (가로로 놓은 통나무 셋, m 단위).</summary>
+        public static Mesh WoodLoadMesh()
+        {
+            var k = new MeshKit();
+            var bark = new Color(0.48f, 0.33f, 0.2f);
+            k.Bar(new Vector3(-0.32f, 0.0f, 0f), new Vector3(0.32f, 0.0f, 0f), 0.11f, bark);
+            k.Bar(new Vector3(-0.3f, 0.0f, -0.11f), new Vector3(0.34f, 0.0f, -0.11f), 0.1f, bark * 0.9f);
+            k.Bar(new Vector3(-0.28f, 0.1f, -0.05f), new Vector3(0.3f, 0.1f, -0.05f), 0.1f, bark * 1.1f);
+            k.Bar(new Vector3(0f, -0.07f, -0.06f), new Vector3(0f, 0.16f, -0.06f), 0.03f, new Color(0.85f, 0.8f, 0.6f));   // 묶은 끈
+            return k.ToMesh("WorkerLoad_Wood");
+        }
+
+        /// <summary>등에 진 돌 자루 (자루 + 위로 보이는 돌덩이, m 단위).</summary>
+        public static Mesh StoneLoadMesh()
+        {
+            var k = new MeshKit();
+            k.Blob(new Vector3(0f, 0f, -0.04f), 0.16f, new Color(0.66f, 0.56f, 0.4f), 6, 3);   // 자루
+            k.Blob(new Vector3(-0.05f, 0.13f, -0.03f), 0.08f, new Color(0.62f, 0.62f, 0.6f), 5, 2);
+            k.Blob(new Vector3(0.06f, 0.12f, -0.06f), 0.07f, new Color(0.5f, 0.5f, 0.49f), 5, 2);
+            return k.ToMesh("WorkerLoad_Stone");
         }
 
         private void LateUpdate()
@@ -94,7 +195,7 @@ namespace PJ1.Presentation
                 _units = em.CreateEntityQuery(
                     ComponentType.ReadOnly<Position>(), ComponentType.ReadOnly<TickStart>(), ComponentType.ReadOnly<Team>(),
                     ComponentType.ReadOnly<Facing>(), ComponentType.ReadOnly<UnitMotion>(), ComponentType.ReadOnly<UnitCombat>(),
-                    ComponentType.ReadOnly<UnitStealth>(), ComponentType.ReadOnly<UnitCore>());
+                    ComponentType.ReadOnly<UnitStealth>(), ComponentType.ReadOnly<UnitCore>(), ComponentType.ReadOnly<Health>());
                 _queryWorld = field.World;
             }
             em.CompleteAllTrackedJobs();   // 시뮬레이션 Job 이 쓰는 중인 값을 읽지 않도록
@@ -108,18 +209,71 @@ namespace PJ1.Presentation
             }
 
             int total = _units.CalculateEntityCount();
-            if (!_instances.IsCreated || _instances.Length < total)
+            if (!_corpses.IsCreated) _corpses = new NativeArray<Corpse>(MaxCorpses, Allocator.Persistent);
+            int need = total + _corpseCount;
+            if (!_instances.IsCreated || _instances.Length < need)
             {
                 if (_instances.IsCreated) { _instances.Dispose(); _sorted.Dispose(); _keys.Dispose(); }
-                int cap = math.max(1024, math.ceilpow2(total));
+                int cap = math.max(1024, math.ceilpow2(need));
                 _instances = new NativeArray<InstanceData>(cap, Allocator.Persistent);
                 _sorted = new NativeArray<InstanceData>(cap, Allocator.Persistent);
                 _keys = new NativeArray<int>(cap, Allocator.Persistent);
             }
 
+            var entities = _units.ToEntityArray(Allocator.TempJob);
+            int capacity = 0;
+            for (int i = 0; i < entities.Length; i++) capacity = math.max(capacity, entities[i].Index + 1);
+            if (!_lastHp.IsCreated || _lastHp.Length < capacity)
+            {
+                int cap = math.ceilpow2(math.max(1024, capacity));
+                var hp = new NativeArray<float>(cap, Allocator.Persistent);
+                var hit = new NativeArray<float>(cap, Allocator.Persistent);
+                var ver = new NativeArray<int>(cap, Allocator.Persistent);
+                if (_lastHp.IsCreated)
+                {
+                    NativeArray<float>.Copy(_lastHp, hp, _lastHp.Length);
+                    NativeArray<float>.Copy(_hitTime, hit, _hitTime.Length);
+                    NativeArray<int>.Copy(_lastVersion, ver, _lastVersion.Length);
+                    _lastHp.Dispose(); _hitTime.Dispose(); _lastVersion.Dispose();
+                }
+                _lastHp = hp; _hitTime = hit; _lastVersion = ver;
+            }
+
+            // 일꾼 상태 (캐는 중·짐) — 일꾼만 관리 사전에서 읽는다
+            if (!_work.IsCreated || _work.Length < _lastHp.Length)
+            {
+                if (_work.IsCreated) _work.Dispose();
+                _work = new NativeArray<byte>(_lastHp.Length, Allocator.Persistent);
+            }
+            var workerCores = _units.ToComponentDataArray<UnitCore>(Allocator.Temp);
+            int workers = 0;
+            for (int i = 0; i < entities.Length; i++)
+            {
+                if (workerCores[i].TypeId != _workerType) continue;
+                var e = entities[i];
+                byte w = 0;
+                var kind = field.GatheringOf(e);
+                if (kind.HasValue)
+                {
+                    w |= WorkGathering;
+                    if (kind.Value == ResourceKind.Stone) w |= WorkStone;
+                }
+                if (field.CarryOf(e) > 0.01f) w |= WorkCarrying;
+                _work[e.Index] = w;
+                workers++;
+            }
+            workerCores.Dispose();
+            if (!_loads.IsCreated || _loads.Length < math.max(64, workers))
+            {
+                if (_loads.IsCreated) { _loads.Dispose(); _loadsSorted.Dispose(); _loadKeys.Dispose(); }
+                int lc = math.ceilpow2(math.max(64, workers));
+                _loads = new NativeArray<InstanceData>(lc, Allocator.Persistent);
+                _loadsSorted = new NativeArray<InstanceData>(lc, Allocator.Persistent);
+                _loadKeys = new NativeArray<int>(lc, Allocator.Persistent);
+            }
+
             var view = _camera.VisibleGround(3f);
             var count = new NativeArray<int>(1, Allocator.TempJob);
-            if (total > 0)
             {
                 var vision = ViewerTeam >= 0 ? field.VisionOf((byte)ViewerTeam).States : _noVision.AsReadOnly();
                 var positions = _units.ToComponentDataArray<Position>(Allocator.TempJob);
@@ -130,10 +284,15 @@ namespace PJ1.Presentation
                 var combats = _units.ToComponentDataArray<UnitCombat>(Allocator.TempJob);
                 var stealths = _units.ToComponentDataArray<UnitStealth>(Allocator.TempJob);
                 var cores = _units.ToComponentDataArray<UnitCore>(Allocator.TempJob);
+                var healths = _units.ToComponentDataArray<Health>(Allocator.TempJob);
                 new BuildJob
                 {
                     Positions = positions, Starts = starts, Teams = teams, Facings = facings,
                     Motions = motions, Combats = combats, Stealths = stealths, Cores = cores,
+                    Healths = healths, Entities = entities, LastHp = _lastHp, LastVersion = _lastVersion, HitTime = _hitTime,
+                    Now = Now,
+                    Corpses = _corpses, CorpseCount = _corpseCount, CorpseCounted = _corpseCountOut,
+                    Work = _work, WorkerType = _workerType, Loads = _loads, LoadKeys = _loadKeys, LoadsSorted = _loadsSorted, LoadStarts = _loadStarts, LoadCount = _loadCount,
                     TypeCount = _typeCount,
                     Alpha = math.saturate(TickAlpha),
                     Viewer = ViewerTeam, Vision = vision,
@@ -145,14 +304,18 @@ namespace PJ1.Presentation
                 }.Run();
                 positions.Dispose(); starts.Dispose(); teams.Dispose(); facings.Dispose();
                 motions.Dispose(); combats.Dispose(); stealths.Dispose(); cores.Dispose();
+                healths.Dispose();
             }
 
+            entities.Dispose();
+            CorpseCount = _corpseCountOut[0];
             DrawnCount = count[0];
             count.Dispose();
             if (DrawnCount == 0) return;
             Lod = ChooseLod(_camera.Camera, DrawnCount);
             var center = new Vector3(view.center.x, 0, view.center.y);
             _batches[Lod].Draw(_sorted, DrawnCount, _starts, new Bounds(center, new Vector3(view.width, 40f, view.height)));
+            if (_loadCount[0] > 0) _loadBatch.Draw(_loadsSorted, _loadCount[0], _loadStarts, new Bounds(center, new Vector3(view.width, 40f, view.height)));
         }
 
         /// <summary>유닛 1m 가 화면에서 몇 픽셀인지와 그릴 유닛 수로 LOD 를 고른다.</summary>
@@ -172,6 +335,14 @@ namespace PJ1.Presentation
             if (_starts.IsCreated) _starts.Dispose();
             if (_teamColors.IsCreated) _teamColors.Dispose();
             if (_noVision.IsCreated) _noVision.Dispose();
+            if (_lastHp.IsCreated) { _lastHp.Dispose(); _hitTime.Dispose(); _lastVersion.Dispose(); }
+            if (_corpses.IsCreated) _corpses.Dispose();
+            _loadBatch?.Dispose();
+            if (_work.IsCreated) _work.Dispose();
+            if (_loads.IsCreated) { _loads.Dispose(); _loadsSorted.Dispose(); _loadKeys.Dispose(); }
+            if (_loadStarts.IsCreated) { _loadStarts.Dispose(); _loadCount.Dispose(); }
+            if (_corpseCountOut.IsCreated) _corpseCountOut.Dispose();
+            if (_source != null) _source.Ticked -= CollectDeaths;
         }
 
         [BurstCompile]
@@ -185,6 +356,18 @@ namespace PJ1.Presentation
             [ReadOnly] public NativeArray<UnitCombat> Combats;
             [ReadOnly] public NativeArray<UnitStealth> Stealths;
             [ReadOnly] public NativeArray<UnitCore> Cores;
+            [ReadOnly] public NativeArray<Health> Healths;
+            [ReadOnly] public NativeArray<Entity> Entities;
+            public NativeArray<float> LastHp, HitTime;
+            public NativeArray<int> LastVersion;
+            public float Now;
+            [ReadOnly] public NativeArray<Corpse> Corpses;
+            public int CorpseCount;
+            public NativeArray<int> CorpseCounted;
+            [ReadOnly] public NativeArray<byte> Work;
+            public int WorkerType;
+            public NativeArray<InstanceData> Loads, LoadsSorted;
+            public NativeArray<int> LoadKeys, LoadStarts, LoadCount;
             public int TypeCount;
             public float Alpha;
             public int Viewer;
@@ -201,9 +384,17 @@ namespace PJ1.Presentation
             public void Execute()
             {
                 int n = Count[0];
+                int ln = 0;   // 일꾼 짐
                 float half = 0.5f * CellSize;
                 for (int i = 0; i < Positions.Length; i++)
                 {
+                    // 맞음: 같은 엔티티의 체력이 지난 프레임보다 줄었으면 지금 시각을 적는다 (화면 밖 유닛도 기록)
+                    var e = Entities[i];
+                    float hpNow = Healths[i].Value;
+                    if (LastVersion[e.Index] != e.Version) { LastVersion[e.Index] = e.Version; HitTime[e.Index] = -100f; }
+                    else if (hpNow < LastHp[e.Index] - 0.01f) HitTime[e.Index] = Now;
+                    LastHp[e.Index] = hpNow;
+
                     float2 p = math.lerp(Starts[i].Value, Positions[i].Value, Alpha);
                     if (math.any(p < ViewMin) || math.any(p > ViewMax)) continue;   // 화면 밖은 그리지 않는다
                     byte team = Teams[i].Value;
@@ -229,15 +420,67 @@ namespace PJ1.Presentation
                     float phase = motion.DistanceTravelled / stride * 6.2831853f;
 
                     float h = TerrainRenderer.HeightAt(Corner, MapW, MapH, CellSize, p);
+                    if (Cores[i].TypeId == WorkerType)
+                    {
+                        byte w = Work[e.Index];
+                        // 캐는 중이고 멈춰 있으면 도끼·곡괭이질을 되풀이한다 (공격 동작을 0.9초마다 다시)
+                        if ((w & WorkGathering) != 0 && !motion.IsMoving && attack >= 1f)
+                            attack = math.frac(Now / 0.9f + (e.Index & 15) * 0.0625f);
+                        if ((w & WorkCarrying) != 0 && ln < Loads.Length)
+                        {
+                            float2 back = p - f * 0.06f;   // 머리 위·어깨에 얹는다 (넓은 밀짚모자에 가리지 않게)
+                            LoadKeys[ln] = (w & WorkStone) != 0 ? 1 : 0;
+                            Loads[ln++] = new InstanceData
+                            {
+                                PosYaw = new float4(back.x, h + 1.02f, back.y, yaw),
+                                Color = new float4(1f, 1f, 1f, 1f),
+                                Anim = new float4(0f, 1f, 0f, 0f),
+                            };
+                        }
+                    }
                     int type = math.clamp(Cores[i].TypeId, 0, TypeCount - 1);   // 능력치로만 만든 유닛(-1)은 첫 병종 모양
                     Keys[n] = math.min(team, TeamColors.Length - 1) * TypeCount + type;
                     Out[n++] = new InstanceData
                     {
                         PosYaw = new float4(p.x, h, p.y, yaw),
                         Color = TeamColors[math.min(team, TeamColors.Length - 1)],
-                        Anim = new float4(motion.IsMoving ? 1f : 0f, attack, phase, 0f),
+                        Anim = new float4(motion.IsMoving ? 1f : 0f, attack, phase, math.saturate(1f - (Now - HitTime[e.Index]) / HitFlashSeconds)),
                     };
                 }
+                // 시체: 같은 (팀, 병종) 메시로 쓰러지는 동작(anim.x = -1, y = 진행)을 그린다
+                int alive = 0;
+                for (int i = 0; i < CorpseCount; i++)
+                {
+                    var c = Corpses[i];
+                    float age = Now - c.Time;
+                    if (age > CorpseSeconds || age < 0f) continue;
+                    alive++;
+                    float2 p = c.Position;
+                    if (math.any(p < ViewMin) || math.any(p > ViewMax)) continue;
+                    if (Viewer >= 0 && c.Team != Viewer && Vision.Length > 0)
+                    {
+                        int cx = (int)math.floor((p.x + MapW * half) / CellSize), cy = (int)math.floor((p.y + MapH * half) / CellSize);
+                        if (cx < 0 || cy < 0 || cx >= MapW || cy >= MapH || Vision[cy * MapW + cx] != 2) continue;
+                    }
+                    float sink = math.saturate((age - CorpseSinkStart) / (CorpseSeconds - CorpseSinkStart)) * 0.7f;
+                    float h = TerrainRenderer.HeightAt(Corner, MapW, MapH, CellSize, p) - sink;
+                    int team = math.min(c.Team, TeamColors.Length - 1);
+                    Keys[n] = team * TypeCount + c.Type;
+                    Out[n++] = new InstanceData
+                    {
+                        PosYaw = new float4(p.x, h, p.y, c.Yaw),
+                        Color = TeamColors[team],
+                        Anim = new float4(-1f, math.saturate(age / CorpseFallSeconds), 0f, 0f),
+                    };
+                }
+                CorpseCounted[0] = alive;
+                // 짐: 0 나무, 1 돌 순으로 나누기
+                LoadStarts[0] = 0; LoadStarts[1] = 0; LoadStarts[2] = 0;
+                for (int k = 0; k < ln; k++) LoadStarts[LoadKeys[k] + 1]++;
+                LoadStarts[2] += LoadStarts[1];
+                int la = 0, lb = LoadStarts[1];
+                for (int k = 0; k < ln; k++) LoadsSorted[LoadKeys[k] == 0 ? la++ : lb++] = Loads[k];
+                LoadCount[0] = ln;
                 Count[0] = n;
 
                 // 메시 번호 순으로 세어 나누기 (메시마다 버퍼 한 구간)

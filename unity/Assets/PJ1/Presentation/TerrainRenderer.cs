@@ -43,7 +43,7 @@ namespace PJ1.Presentation
         private Color[] _cellColor = Array.Empty<Color>(), _cornerColor = Array.Empty<Color>();
         private Vector3[] _cornerNormal = Array.Empty<Vector3>();
         private Material _material;
-        private Texture2D _fogTexture, _cellTex, _roadTex;
+        private Texture2D _fogTexture, _cellTex, _roadTex, _typeTex;
         private MeshFilter[] _chunkFilters = Array.Empty<MeshFilter>();
         private ushort[] _snapshot = Array.Empty<ushort>();   // 칸 종류 | 산 단계 << 8 (바뀐 칸 찾기용)
         private float _checkTimer;
@@ -111,6 +111,7 @@ namespace PJ1.Presentation
             _material = new Material(shader) { name = "PJ1 Terrain" };
             _material.SetTexture("_CellTex", _cellTex = BuildCellTexture());
             _material.SetTexture("_RoadTex", _roadTex = BuildRoadTexture());
+            _material.SetTexture("_TypeTex", _typeTex = BuildTypeTexture());
             _material.SetTexture("_GrassTex", Resources.Load<Texture2D>("PJ1/terrain_grass"));
             _material.SetTexture("_DetailTex", Resources.Load<Texture2D>("PJ1/terrain_detail"));
             _material.SetVector("_CellUV", new Vector4(1f / map.Width, 1f / map.Height));
@@ -233,6 +234,37 @@ namespace PJ1.Presentation
                 for (int x = 0; x < w; x++) px[y * w + x] = CellPixel(x, y);
             tex.Apply(false, false);   // 길이 지어지면 부분만 고치려고 읽기 가능하게 둔다
             return tex;
+        }
+
+        /// <summary>
+        /// 칸 종류 가림막: R = 둘레 3×3 칸 중 계곡 비율, G = 협곡 비율 (셰이더가 계곡 한가운데 물줄기·물가 모래, 협곡 그늘을 그린다).
+        /// 둘레 평균이라 넓은 계곡 한가운데만 1 에 가깝다.
+        /// </summary>
+        private Texture2D BuildTypeTexture()
+        {
+            int w = Map.Width, h = Map.Height;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false, true)
+            { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "PJ1 Terrain Types" };
+            var px = tex.GetPixelData<Color32>(0);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++) px[y * w + x] = TypePixel(x, y);
+            tex.Apply(false, false);
+            return tex;
+        }
+
+        private Color32 TypePixel(int x, int y)
+        {
+            int valley = 0, canyon = 0, n = 0;
+            for (int yy = y - 1; yy <= y + 1; yy++)
+                for (int xx = x - 1; xx <= x + 1; xx++)
+                {
+                    if (!Map.InBounds(xx, yy)) continue;
+                    var t = Map[xx, yy];
+                    if (t == TerrainType.Valley) valley++;
+                    else if (t == TerrainType.Canyon) canyon++;
+                    n++;
+                }
+            return new Color32((byte)(valley * 255 / math.max(n, 1)), (byte)(canyon * 255 / math.max(n, 1)), 0, 255);
         }
 
         private Color32 CellPixel(int x, int y)
@@ -433,6 +465,10 @@ namespace PJ1.Presentation
             for (int y = ring.yMin; y < ring.yMax; y++)
                 for (int x = ring.xMin; x < ring.xMax; x++) px[y * w + x] = CellPixel(x, y);
             _cellTex.Apply(false, false);
+            var tp = _typeTex.GetPixelData<Color32>(0);
+            for (int y = ring.yMin; y < ring.yMax; y++)
+                for (int x = ring.xMin; x < ring.xMax; x++) tp[y * w + x] = TypePixel(x, y);
+            _typeTex.Apply(false, false);
             UpdateRoads(new RectInt(math.max(changed.xMin - 2, 0), math.max(changed.yMin - 2, 0),
                 math.min(changed.width + 4, w - math.max(changed.xMin - 2, 0)), math.min(changed.height + 4, h - math.max(changed.yMin - 2, 0))));
 

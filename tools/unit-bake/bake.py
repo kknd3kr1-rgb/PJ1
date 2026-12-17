@@ -148,6 +148,7 @@ BLOCKS = [
     ('atk_bow', ('CombatRanged', 'Ranged_Bow_Release'), 'same', None, 'frac', 1.0),
     ('atk_xbow', ('CombatRanged', 'Ranged_2H_Shoot'), 'same', None, 'frac', 1.0),
     ('atk_xbow1', ('CombatRanged', 'Ranged_1H_Shoot'), 'same', None, 'frac', 1.0),
+    ('death', ('General', 'Death_A'), 'same', 'Death', 'frac', 1.0),   # 쓰러지기 (마지막 장면에서 멈춰 누워 있다)
 ]
 
 

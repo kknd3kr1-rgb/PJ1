@@ -1,7 +1,7 @@
 // 3D 유닛 인스턴싱 셰이더 (Graphics.RenderMeshPrimitives + StructuredBuffer, 개체 형식은 PJ1/Instanced 와 같다).
 // 유닛마다 Animator·SkinnedMeshRenderer 를 쓰지 않고, 동작을 구운 뼈 텍스처(_BoneTex)에서 정점마다 뼈 두 개를 읽어 움직인다.
 // 정점: color.a = 1 이면 팀 색 면, uv1 = (뼈0, 뼈1, 뼈0 무게), uv2 = (공격 시작 행, 장면 수, 서기 시작 행, 장면 수), uv3 = (이동 시작 행, 장면 수).
-// 개체 anim: x = 걷기(이동 중 1), y = 공격 진행 0~1 (1 이상 = 공격 아님), z = 걸음 위상(라디안, 이동 거리로 늘어남).
+// 개체 anim: x = 걷기(이동 중 1, -1 = 시체), y = 공격 진행(시체는 쓰러지기 진행) 0~1 (1 이상 = 공격 아님), z = 걸음 위상(라디안, 이동 거리로 늘어남).
 Shader "PJ1/UnitModel"
 {
     Properties { }
@@ -23,12 +23,13 @@ Shader "PJ1/UnitModel"
             {
                 float4 posYaw;   // xyz = 발밑 월드 위치, w = 바라보는 방향 (라디안)
                 float4 color;    // rgb = 팀 색 (선형), a = 크기 배율
-                float4 anim;     // x = 걷기, y = 공격 진행, z = 걸음 위상, w = 예비
+                float4 anim;     // x = 걷기, y = 공격 진행, z = 걸음 위상, w = 맞음 번쩍임 0~1
             };
             StructuredBuffer<Inst> _Instances;
             int _InstanceOffset;
             Texture2D<float4> _BoneTex;
             float _VatFps;
+            float4 _DeathClip;   // x = 쓰러지기 시작 행, y = 장면 수
 
             struct Attributes
             {
@@ -56,7 +57,9 @@ Shader "PJ1/UnitModel"
 
                 // 이번 장면 행: 공격 > 이동 > 서기
                 float row;
-                if (inst.anim.y < 1.0)
+                if (inst.anim.x < -0.5)   // 시체: 쓰러지기 진행 anim.y (1 이면 마지막 장면에 누워 있다)
+                    row = _DeathClip.x + min(floor(inst.anim.y * _DeathClip.y), _DeathClip.y - 1.0);
+                else if (inst.anim.y < 1.0)
                     row = v.clip.x + min(floor(inst.anim.y * v.clip.y), v.clip.y - 1.0);
                 else if (inst.anim.x > 0.5)
                     row = v.move.x + min(floor(frac(inst.anim.z * 0.15915494) * v.move.y), v.move.y - 1.0);
@@ -84,7 +87,7 @@ Shader "PJ1/UnitModel"
                 o.positionCS = TransformWorldToHClip(world);
                 float3 base = pow(abs(v.color.rgb), 2.2);   // 팔레트 색은 sRGB 로 저장돼 있다
                 float3 col = lerp(base, saturate(v.color.rgb * 1.15) * inst.color.rgb, step(0.5, v.color.a));   // 팀 색 면: 밝기(sRGB)만 곱해 팀 색이 바래지 않게
-                o.color = col * SunShade(wn);
+                o.color = lerp(col * SunShade(wn), float3(1.0, 0.95, 0.85), inst.anim.w * 0.7);   // 맞음: 잠깐 밝게 번쩍
                 o.fog = SoftFogLod(inst.posYaw.xz, 0);
                 return o;
             }

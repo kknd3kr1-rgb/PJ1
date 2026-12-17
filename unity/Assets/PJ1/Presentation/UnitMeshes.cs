@@ -39,6 +39,8 @@ namespace PJ1.Presentation
             var d = UnitModelData.Shared;
             m.SetTexture("_BoneTex", d.BoneTexture);
             m.SetFloat("_VatFps", d.Fps);
+            var death = d.Clips["death"];
+            m.SetVector("_DeathClip", new Vector4(death.Start, death.Frames, 0, 0));
         }
 
         public static Mesh Build(UnitType type, UnitSkin skin, int lod = 0)

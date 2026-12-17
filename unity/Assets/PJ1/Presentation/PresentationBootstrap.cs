@@ -80,6 +80,12 @@ namespace PJ1.Presentation
             units.Skins = skins;
             units.Init(terrain, rts);
             units.Source = field;
+
+            var shots = new GameObject("Projectiles").AddComponent<ProjectileRenderer>();
+            shots.transform.SetParent(root.transform, false);
+            shots.Init(terrain, rts);
+            shots.Units = units;
+            shots.Source = field;
             return root;
         }
 
