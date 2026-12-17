@@ -555,8 +555,9 @@ namespace PJ1.Simulation
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
+            var context = SystemAPI.GetSingleton<BattleContext>();
             var commands = new EntityCommandBuffer(Allocator.TempJob);
-            state.Dependency = new RemoveJob { Commands = commands.AsParallelWriter() }.ScheduleParallel(state.Dependency);
+            state.Dependency = new RemoveJob { Commands = commands.AsParallelWriter(), Dead = context.Dead.AsParallelWriter() }.ScheduleParallel(state.Dependency);
             state.Dependency.Complete();
             commands.Playback(state.EntityManager);
             commands.Dispose();
@@ -566,10 +567,18 @@ namespace PJ1.Simulation
         partial struct RemoveJob : IJobEntity
         {
             public EntityCommandBuffer.ParallelWriter Commands;
+            public NativeQueue<DeadUnit>.ParallelWriter Dead;
 
-            void Execute(Entity entity, [ChunkIndexInQuery] int chunkIndex, in Health health, in UnitCore core)
+            void Execute(Entity entity, [ChunkIndexInQuery] int chunkIndex, in Health health, in UnitCore core,
+                         in Position position, in Facing facing, in Team team)
             {
-                if (health.Value <= 0f) Commands.DestroyEntity(chunkIndex, entity);
+                if (health.Value > 0f) return;
+                Commands.DestroyEntity(chunkIndex, entity);
+                Dead.Enqueue(new DeadUnit
+                {
+                    Entity = entity, Id = core.Id, TypeId = core.TypeId, Team = team.Value,
+                    Position = position.Value, Facing = facing.Value,
+                });
             }
         }
     }

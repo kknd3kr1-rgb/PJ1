@@ -38,7 +38,25 @@ namespace PJ1.Simulation
         readonly UnitGridInfo _gridInfo;
         NativeParallelHashMap<long, ChaseEntry> _chaseCache;
         NativeList<ChaseRequest> _chaseRequests;
+        NativeQueue<DeadUnit> _deadQueue;
+        NativeList<DeadUnit> _deadThisTick;
+        NativeList<Entity> _hitThisTick;
         int _nextWidenTick;
+
+        /// <summary>
+        /// 이번 틱에 죽어 지워진 유닛 (위치·병종·팀·방향, Id 순). 화면의 쓰러짐용 읽기 전용, 다음 틱 시작에 비운다.
+        /// 엔티티는 이미 지워졌으니 Entity 는 화면 쪽 보간 기록을 찾는 열쇠로만 쓴다.
+        /// </summary>
+        public NativeArray<DeadUnit>.ReadOnly DeadThisTick => _deadThisTick.AsReadOnly();
+
+        /// <summary>
+        /// 이번 틱에 피해를 받은 유닛·건물 (맞음 번쩍용). 같은 대상이 여러 번 들어갈 수 있고, 이 틱에 죽은 유닛도 들어 있다.
+        /// 읽기 전용, 다음 틱 시작에 비운다.
+        /// </summary>
+        public NativeArray<Entity>.ReadOnly HitThisTick => _hitThisTick.AsReadOnly();
+
+        /// <summary>_systems 안 피해 시스템 순번 (그 직전에 피해 대상을 모은다).</summary>
+        const int DamageSystemIndex = 4;
         readonly Dictionary<byte, VisionMap> _visions = new Dictionary<byte, VisionMap>();
         readonly EntityQuery _visionUnits;
 
@@ -73,6 +91,9 @@ namespace PJ1.Simulation
             _gridInfo = UnitGridInfo.For(terrain);
             _chaseCache = new NativeParallelHashMap<long, ChaseEntry>(UnitCombatRules.MaxChaseFields, Allocator.Persistent);
             _chaseRequests = new NativeList<ChaseRequest>(64, Allocator.Persistent);
+            _deadQueue = new NativeQueue<DeadUnit>(Allocator.Persistent);
+            _deadThisTick = new NativeList<DeadUnit>(64, Allocator.Persistent);
+            _hitThisTick = new NativeList<Entity>(256, Allocator.Persistent);
 
             var em = EntityManager;
             _context = em.CreateEntity(typeof(BattleContext));
@@ -112,6 +133,9 @@ namespace PJ1.Simulation
             _targetGrid.Dispose();
             _chaseCache.Dispose();
             _chaseRequests.Dispose();
+            _deadQueue.Dispose();
+            _deadThisTick.Dispose();
+            _hitThisTick.Dispose();
         }
 
         // ── 유닛 ──────────────────────────────────────────────
@@ -575,13 +599,18 @@ namespace PJ1.Simulation
         {
             long t0 = Profile != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             TickNumber++;
+            // 시스템 그룹 없이 시스템을 직접 돌리므로 World 갱신용 할당기를 틱마다 직접 되감는다 (안 하면 틱마다 쌓임)
+            World.Unmanaged.ResetUpdateAllocator();
             Changed();
             ApplyFlowRequests();
             BuildChaseFields();
             UpdateContext();
+            _deadThisTick.Clear();
+            _hitThisTick.Clear();
             Profile?.Add(Profile.Length - 2, ref t0);
             for (int i = 0; i < _systems.Length; i++)
             {
+                if (i == DamageSystemIndex) CollectHits();
                 _systems[i].Update(World.Unmanaged);
                 if (Profile != null)
                 {
@@ -591,6 +620,7 @@ namespace PJ1.Simulation
                 }
             }
             EntityManager.CompleteAllTrackedJobs();
+            CollectDead();
             Changed();
 
             // 요충지 주둔, 숲 은신, 팀별 시야는 몇 틱에 한 번만 (사람 눈에는 충분히 자주, 수천 기에서도 싸게)
@@ -602,7 +632,14 @@ namespace PJ1.Simulation
             }
             UpdateEconomy();   // 건설·식량 생산·훈련·보급 (자원·건물 1차)
             Profile?.Add(Profile.Length - 1, ref t0);
+            Ticked?.Invoke();
         }
+
+        /// <summary>
+        /// 틱이 끝날 때마다 (<see cref="DeadThisTick"/>·<see cref="HitThisTick"/> 이 채워진 뒤) 부른다.
+        /// 한 프레임에 틱을 여러 번 돌려도 화면이 틱마다 기록을 모을 수 있게. 구독하는 쪽은 읽기만 한다.
+        /// </summary>
+        public event Action Ticked;
 
         /// <summary>단계 이름 (<see cref="Profile"/> 순서). 마지막 둘은 시스템 앞(흐름장 적용·추격 흐름장)과 뒤(주둔·은신·시야).</summary>
         public static readonly string[] ProfileNames =
@@ -650,6 +687,26 @@ namespace PJ1.Simulation
             for (int i = 0; i < ticks; i++) Tick();
         }
 
+        /// <summary>피해 시스템이 피해 목록을 비우기 전에 대상만 옮겨 둔다.</summary>
+        void CollectHits()
+        {
+            EntityManager.CompleteAllTrackedJobs();
+            if (_hitThisTick.Capacity < _damage.Length) _hitThisTick.Capacity = _damage.Length;
+            for (int i = 0; i < _damage.Length; i++) _hitThisTick.AddNoResize(_damage[i].Target);
+        }
+
+        /// <summary>정리 단계가 모은 죽은 유닛을 Id 순으로 옮긴다 (병렬로 모아 순서가 매번 다르므로).</summary>
+        void CollectDead()
+        {
+            while (_deadQueue.TryDequeue(out var d)) _deadThisTick.Add(d);
+            if (_deadThisTick.Length > 1) _deadThisTick.Sort(new DeadById());
+        }
+
+        struct DeadById : IComparer<DeadUnit>
+        {
+            public int Compare(DeadUnit a, DeadUnit b) => a.Id.CompareTo(b.Id);
+        }
+
         void UpdateContext()
         {
             EntityManager.SetComponentData(_context, new BattleContext
@@ -662,6 +719,7 @@ namespace PJ1.Simulation
                 GridInfo = _gridInfo,
                 ChaseCache = _chaseCache,
                 ChaseRequests = _chaseRequests,
+                Dead = _deadQueue,
             });
         }
     }

@@ -330,5 +330,19 @@ namespace PJ1.Simulation
         /// <summary>추격 흐름장 캐시 (구역 키 → 흐름장)와, 이번 틱에 나온 생성 요청.</summary>
         public NativeParallelHashMap<long, ChaseEntry> ChaseCache;
         public NativeList<ChaseRequest> ChaseRequests;
+
+        /// <summary>이번 틱에 정리 단계가 지운 유닛 (화면의 쓰러짐용, 순서는 Battlefield 가 Id 로 맞춘다).</summary>
+        public NativeQueue<DeadUnit> Dead;
+    }
+
+    /// <summary>이번 틱에 죽어 지워진 유닛 (화면 읽기 전용).</summary>
+    public struct DeadUnit
+    {
+        public Entity Entity;
+        public int Id;
+        public int TypeId;
+        public byte Team;
+        public float2 Position;
+        public float2 Facing;
     }
 }
