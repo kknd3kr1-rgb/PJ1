@@ -660,7 +660,7 @@ namespace PJ1.Presentation
                         : Field.GateOpen(_building) ? " · <color=#ffd060>성문 열림 (방어 병력이 없어 적도 들어옴)</color>"
                         : " · 성문 닫힘 (우리 편만)";
                     queue += b.Complete
-                        ? $"\n주둔 {Field.GarrisonCount(_building)}/{level.Garrison}기 (받는 피해 ×{type.GarrisonDamageTaken:0.##}) · 창고 식량 {b.Stock:0}/{level.Capacity:0} · 목책 반경 {level.Radius:0}m{gate}"
+                        ? $"\n주둔 {Field.GarrisonCount(_building)}/{level.Garrison}기 (받는 피해 ×{type.GarrisonDamageTaken:0.##}) · 창고 식량 {b.Stock:0}/{level.Capacity:0} · 목책 반경 {EconomyRules.FortRadius(b.Kind, b.Level):0}m{gate}"
                         : $"\n완성하면 주둔 {level.Garrison}기 받는 피해 ×{type.GarrisonDamageTaken:0.##} · 창고 {level.Capacity:0} (주변 부대 식량 충전) · 망루 시야 {type.Sight:0}m";
                     if (b.Kind == BuildingKind.PlainFort) queue += $" · 목책 안 밭 생산 ×{EconomyRules.PlainFortFarmBonus:0.#}";
                 }

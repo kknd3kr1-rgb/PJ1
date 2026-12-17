@@ -28,7 +28,9 @@ namespace PJ1.Tests
             Assert.That(plain.Cost.Food, Is.EqualTo(mountain.Cost.Food));
             Assert.That(plain.Cost.Wood, Is.EqualTo(mountain.Cost.Wood));
             Assert.That(plain.Cost.Stone, Is.EqualTo(mountain.Cost.Stone));
-            Assert.That(plain.Radius, Is.EqualTo(mountain.Radius));
+            Assert.That(plain.Radius, Is.EqualTo(mountain.Radius + 4f), "평야는 한 단계 크게 (14/18/22m)");
+            Assert.That(EconomyRules.FortRadius(BuildingKind.PlainFort, 3), Is.EqualTo(22f));
+            Assert.That(EconomyRules.FortRadius(BuildingKind.Fortress, 3), Is.EqualTo(18f));
             Assert.That(plain.GarrisonDamageTaken, Is.EqualTo(mountain.GarrisonDamageTaken));
             Assert.That(plain.BuildSeconds, Is.EqualTo(mountain.BuildSeconds * 1.5f).Within(1e-3f));
             Assert.That(EconomyRules.UpgradeSecondsOf(BuildingKind.PlainFort, 2), Is.EqualTo(EconomyRules.Fortress(2).UpgradeSeconds * 1.5f).Within(1e-3f));
@@ -55,16 +57,17 @@ namespace PJ1.Tests
         public void 밭은_통째로_목책_안이나_밖이면_되고_목책에_걸리면_안_된다()
         {
             using var field = Open();
-            Assert.That(field.PlaceBuilding(0, BuildingKind.Farm, float2.zero, out _), Is.EqualTo(PlaceResult.Ok));   // 먼저 밭
-            Assert.That(field.PlaceBuilding(0, BuildingKind.PlainFort, float2.zero, out var fort), Is.EqualTo(PlaceResult.Ok), "밭이 한가운데면 둘레에 목책");
+            Assert.That(field.PlaceBuilding(0, BuildingKind.Farm, new float2(0, 5.2f), out _), Is.EqualTo(PlaceResult.Ok));   // 먼저 밭
+            Assert.That(field.PlaceBuilding(0, BuildingKind.PlainFort, float2.zero, out var fort), Is.EqualTo(PlaceResult.Ok), "밭 둘레에 목책");
 
-            // 목책 둘레(반경 10m)에 걸치는 밭은 안 됨, 완전히 밖은 됨
-            Assert.That(field.CanPlace(0, BuildingKind.Farm, new float2(10, 0)), Is.EqualTo(PlaceResult.Overlap));
-            Assert.That(field.CanPlace(0, BuildingKind.Farm, new float2(17, 0)), Is.EqualTo(PlaceResult.Ok));
+            // 목책 둘레(반경 14m)에 걸치는 밭은 안 됨, 완전히 밖·완전히 안은 됨 (1단계에 밭 여러 개)
+            Assert.That(field.CanPlace(0, BuildingKind.Farm, new float2(14, 0)), Is.EqualTo(PlaceResult.Overlap));
+            Assert.That(field.CanPlace(0, BuildingKind.Farm, new float2(21, 0)), Is.EqualTo(PlaceResult.Ok));
+            Assert.That(field.CanPlace(0, BuildingKind.Farm, new float2(4.5f, -2.6f)), Is.EqualTo(PlaceResult.Ok), "목책 안 둘째 밭 (1단계에 세 개까지)");
 
             // 이미 있는 밭에 목책이 걸리면 성채를 못 짓는다
             using var other = Open();
-            other.PlaceBuilding(0, BuildingKind.Farm, new float2(9, 0), out _);
+            other.PlaceBuilding(0, BuildingKind.Farm, new float2(13, 0), out _);
             Assert.That(other.CanPlace(0, BuildingKind.PlainFort, float2.zero), Is.EqualTo(PlaceResult.Overlap));
 
             // 산성은 예전처럼 원끼리 겹침 (성 안 건물 허용은 평야 성채만)
@@ -121,7 +124,7 @@ namespace PJ1.Tests
             Assert.That(field.BuildingOf(fort).Level, Is.EqualTo(1), "산성 증설 시간으로는 아직");
             Run(field, EconomyRules.Fortress(2).UpgradeSeconds * 0.5f + 1f);
             Assert.That(field.BuildingOf(fort).Level, Is.EqualTo(2));
-            Assert.That(field.BuildingOf(fort).Radius, Is.EqualTo(EconomyRules.Fortress(2).Radius));
+            Assert.That(field.BuildingOf(fort).Radius, Is.EqualTo(EconomyRules.FortRadius(BuildingKind.PlainFort, 2)));
         }
     }
 }

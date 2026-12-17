@@ -133,12 +133,13 @@ namespace PJ1.Simulation
         };
 
         /// <summary>
-        /// 평야 성채: 비용·단계·주둔·창고는 산성과 같고 짓는 시간만 1.5배 (임시값, 2026-12-17 사용자 결정).
+        /// 평야 성채: 비용·주둔·창고는 산성과 같고, 짓는 시간 1.5배, 목책 반경은 한 단계 큼(14/18/22m, <see cref="EconomyRules.FortRadius"/>)
+        /// (임시값, 2026-12-17 사용자 결정 "평야는 더 크게").
         /// 들판·길·계곡의 밭 둘레에 목책을 둘러 목책 안 밭 생산 +50% (<see cref="EconomyRules.PlainFortFarmBonus"/>). 고지 보정은 없다.
         /// </summary>
         public static readonly BuildingType PlainFort = new BuildingType
         {
-            Kind = BuildingKind.PlainFort, Name = "평야 성채", FoodCost = 800, WoodCost = 300, StoneCost = 150, BuildSeconds = 225, MaxHp = 3000, Radius = 10,
+            Kind = BuildingKind.PlainFort, Name = "평야 성채", FoodCost = 800, WoodCost = 300, StoneCost = 150, BuildSeconds = 225, MaxHp = 3000, Radius = 14,
             Sight = 32, GarrisonDamageTaken = 0.7f, Palisade = true, AllowsInside = true, UpgradeTimeScale = 1.5f,
         };
 
@@ -335,6 +336,13 @@ namespace PJ1.Simulation
 
         /// <summary>목책 안 보너스를 받을 수 있는 유닛 수 (성 단계별, 다른 건물은 0).</summary>
         public static int GarrisonOf(in Building b) => IsFort(b.Kind) ? Fortress(b.Level).Garrison : 0;
+
+        /// <summary>평야 성채 목책 반경이 산성보다 큰 만큼 (m): 14/18/22m (사용자 결정 2026-12-17 "평야는 더 크게").</summary>
+        public const float PlainFortExtraRadius = 4f;
+
+        /// <summary>성 종류·단계별 목책 반경 (m). 산성 10/14/18, 평야 성채 14/18/22.</summary>
+        public static float FortRadius(BuildingKind kind, int level)
+            => Fortress(level).Radius + (kind == BuildingKind.PlainFort ? PlainFortExtraRadius : 0f);
 
         /// <summary>이 성을 이 단계로 올리는 시간(초) (평야 성채는 1.5배).</summary>
         public static float UpgradeSecondsOf(BuildingKind kind, int level) => Fortress(level).UpgradeSeconds * BuildingCatalog.Of(kind).UpgradeTimeScale;

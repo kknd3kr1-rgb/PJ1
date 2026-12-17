@@ -201,7 +201,7 @@ namespace PJ1.Simulation
         }
 
         /// <summary>증설 중인 성은 다 지으면 넓어질 반경 (아니면 0). 그 둘레에도 새 건물이 걸리지 않게.</summary>
-        static float UpgradingRadius(in Building b) => b.Upgrading ? EconomyRules.Fortress(b.Level + 1).Radius : 0f;
+        static float UpgradingRadius(in Building b) => b.Upgrading ? EconomyRules.FortRadius(b.Kind, b.Level + 1) : 0f;
 
         /// <summary>
         /// 산성을 한 단계 키울 수 있는지: 완성된 산성, 증설 중이 아님, 최고 단계 아님,
@@ -216,7 +216,7 @@ namespace PJ1.Simulation
             if (economy == null) return PlaceResult.NoEconomy;
             if (!EconomyRules.IsFort(b.Kind) || !b.Complete || b.Upgrading || b.Level >= EconomyRules.MaxFortressLevel) return PlaceResult.NothingToBuild;
             var next = EconomyRules.Fortress(b.Level + 1);
-            var site = CheckSite(team, BuildingCatalog.Of(b.Kind), PositionOf(building), next.Radius, building);
+            var site = CheckSite(team, BuildingCatalog.Of(b.Kind), PositionOf(building), EconomyRules.FortRadius(b.Kind, b.Level + 1), building);
             if (site != PlaceResult.Ok) return site;
             return Afford(economy, next.UpgradeCost);
         }
@@ -585,12 +585,11 @@ namespace PJ1.Simulation
                     int n = WorkersNear(info, b.Radius + EconomyRules.BuildReach);
                     if (n > 0)
                     {
-                        var next = EconomyRules.Fortress(b.Level + 1);
                         b.Progress = math.min(1f, b.Progress + elapsed / EconomyRules.UpgradeSecondsOf(b.Kind, b.Level + 1) * Speed(n));
                         if (b.Progress >= 1f)
                         {
                             b.Level++;
-                            b.Radius = next.Radius;
+                            b.Radius = EconomyRules.FortRadius(b.Kind, b.Level);
                             b.Upgrading = false;
                             completed = true;
                             walled.Add(new BuildingInfo { Entity = info.Entity, Position = info.Position, Team = info.Team, Building = b });
