@@ -22,6 +22,9 @@ namespace PJ1.Simulation
         }
 
         // ── 보병 ──────────────────────────────────────────────
+        // 이동 속도는 병종마다 모두 다르다 (사용자 결정 2026-12-17): 무기·갑옷이 가벼울수록 빠르다.
+        // 보병: 정찰병 5.5 > 단검 5.0 > 검 3.9 > 궁 3.8 > 일꾼 3.7 > 창 3.6 > 장궁 3.5 > 망치 3.4 > 석궁 3.3
+        // 기병: 정찰대 10 > 기마궁수 8.5 > 창기병 8.0 > 기병(검) 7.5 > 중갑기병 6.0. 여러 병종이 함께 움직이면 가장 느린 병종에 맞춘다.
 
         // 기본 피해를 올리고 기병 배율을 낮춰, 기병 상대 초당 피해는 이전(11×2.2/1.4초)과 같게 두고 보병전만 보강 (2026-12-13)
         public static readonly UnitType Spearman = Make(0, "spearman", "창병",
@@ -34,7 +37,7 @@ namespace PJ1.Simulation
             "기병에 1.4배 피해, 돌격 무효, 경갑 보병에 강함", "검병, 망치병, 궁병");
 
         public static readonly UnitType Swordsman = Make(1, "swordsman", "검병",
-            UnitStats.Base(UnitClass.Infantry, WeaponKind.Sword, ArmorType.Medium, 130, 3.8f, 13, DamageType.Slash, 1.2f, 1.1f),
+            UnitStats.Base(UnitClass.Infantry, WeaponKind.Sword, ArmorType.Medium, 130, 3.9f, 13, DamageType.Slash, 1.2f, 1.1f),
             (ref UnitStats s) =>
             {
                 s.HasShield = true;
@@ -91,7 +94,7 @@ namespace PJ1.Simulation
             "최장 사거리, 고지대 사거리 보너스 큼, 기마궁수에 강함", "단검병, 기병, 방패");
 
         public static readonly UnitType Crossbowman = Make(7, "crossbow", "석궁병",
-            UnitStats.Base(UnitClass.Archer, WeaponKind.Crossbow, ArmorType.Medium, 85, 3.4f, 24, DamageType.Bolt, 12f, 3.0f),
+            UnitStats.Base(UnitClass.Archer, WeaponKind.Crossbow, ArmorType.Medium, 85, 3.3f, 24, DamageType.Bolt, 12f, 3.0f),
             (ref UnitStats s) =>
             {
                 s.SightRange = 14f;
@@ -161,7 +164,7 @@ namespace PJ1.Simulation
 
         /// <summary>일꾼: 건물·길 자리 반경 안에 있으면 저절로 짓는다 (사용자 결정 2026-12-16). 싸움은 거의 못 한다.</summary>
         public static readonly UnitType Worker = Make(13, "worker", "일꾼",
-            UnitStats.Base(UnitClass.Infantry, WeaponKind.Dagger, ArmorType.Light, 50, 3.4f, 3, DamageType.Slash, 1.0f, 1.2f),
+            UnitStats.Base(UnitClass.Infantry, WeaponKind.Dagger, ArmorType.Light, 50, 3.7f, 3, DamageType.Slash, 1.0f, 1.2f),
             null,
             "건물·길 자리 반경 안에 있으면 저절로 짓는다", "모든 전투 병종");
 

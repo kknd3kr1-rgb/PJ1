@@ -32,6 +32,39 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 병종마다_이동_속도가_모두_다르다()
+        {
+            var speeds = UnitCatalog.All.Select(t => t.Stats.MoveSpeed).ToList();
+            Assert.That(speeds.Distinct().Count(), Is.EqualTo(speeds.Count), string.Join(", ", UnitCatalog.All.Select(t => $"{t.Key} {t.Stats.MoveSpeed}")));
+            // 무기가 가벼울수록 빠르다: 단검 > 검 > 창 > 망치
+            Assert.That(UnitCatalog.Dagger.Stats.MoveSpeed, Is.GreaterThan(UnitCatalog.Swordsman.Stats.MoveSpeed));
+            Assert.That(UnitCatalog.Swordsman.Stats.MoveSpeed, Is.GreaterThan(UnitCatalog.Spearman.Stats.MoveSpeed));
+            Assert.That(UnitCatalog.Spearman.Stats.MoveSpeed, Is.GreaterThan(UnitCatalog.Hammerman.Stats.MoveSpeed));
+            // 기병은 어떤 보병보다 빠르다
+            float fastestFoot = UnitCatalog.All.Where(t => !t.Stats.Mounted).Max(t => t.Stats.MoveSpeed);
+            foreach (var t in UnitCatalog.All.Where(t => t.Stats.Mounted))
+                Assert.That(t.Stats.MoveSpeed, Is.GreaterThan(fastestFoot), t.Key);
+        }
+
+        [Test]
+        public void 단일_병종은_제_속도로_가고_섞인_부대는_가장_느린_병종을_따른다()
+        {
+            using var field = OpenField();
+            var daggers = new[] { field.Spawn(UnitCatalog.Dagger, 0, new float2(-40, 10)), field.Spawn(UnitCatalog.Dagger, 0, new float2(-40, 12)) };
+            field.IssueMove(daggers, new float2(40, 11));
+            var mixed = new[] { field.Spawn(UnitCatalog.Dagger, 0, new float2(-40, -10)), field.Spawn(UnitCatalog.Spearman, 0, new float2(-40, -12)) };
+            field.IssueMove(mixed, new float2(40, -11));
+
+            field.Run(4f);
+
+            float dagger = UnitCatalog.Dagger.Stats.MoveSpeed * 4f, spear = UnitCatalog.Spearman.Stats.MoveSpeed * 4f;
+            Assert.That(field.MotionOf(daggers[0]).DistanceTravelled, Is.GreaterThan(spear * 1.15f), "단검병끼리는 단검병 속도");
+            Assert.That(field.MotionOf(mixed[0]).DistanceTravelled, Is.LessThanOrEqualTo(spear * 1.05f), "섞인 부대의 단검병은 창병 속도");
+            Assert.That(field.MotionOf(mixed[1]).DistanceTravelled, Is.GreaterThanOrEqualTo(spear * 0.8f));
+            Assert.That(field.MotionOf(daggers[0]).DistanceTravelled, Is.LessThanOrEqualTo(dagger * 1.05f));
+        }
+
+        [Test]
         public void 혼자_이동하는_기병은_제_속도로_간다()
         {
             using var field = OpenField();

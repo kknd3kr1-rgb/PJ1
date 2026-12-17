@@ -154,8 +154,8 @@ namespace PJ1.Tests
             Assert.That(field.Train(barracks, UnitCatalog.Worker), Is.EqualTo(TrainResult.WrongBuilding));
             Assert.That(field.Train(center, UnitCatalog.Worker), Is.EqualTo(TrainResult.Ok));
             Assert.That(field.Train(unfinished, UnitCatalog.Spearman), Is.EqualTo(TrainResult.NotComplete));
-            for (int i = 0; i < EconomyRules.MaxQueue; i++) Assert.That(field.Train(barracks, UnitCatalog.Spearman), Is.EqualTo(TrainResult.Ok));
-            Assert.That(field.Train(barracks, UnitCatalog.Spearman), Is.EqualTo(TrainResult.QueueFull));
+            for (int i = 0; i < EconomyRules.MaxQueue; i++) Assert.That(field.Train(barracks, UnitCatalog.Dagger), Is.EqualTo(TrainResult.Ok));
+            Assert.That(field.Train(barracks, UnitCatalog.Dagger), Is.EqualTo(TrainResult.QueueFull));
 
             field.StartEconomy(0, food: 10f);
             Assert.That(field.Train(center, UnitCatalog.Worker), Is.EqualTo(TrainResult.NotEnoughFood));

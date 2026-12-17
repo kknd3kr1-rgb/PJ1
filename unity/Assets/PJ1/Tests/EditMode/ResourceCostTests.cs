@@ -1,3 +1,4 @@
+using System.Linq;
 using NUnit.Framework;
 using PJ1.Simulation;
 using Unity.Mathematics;
@@ -44,17 +45,49 @@ namespace PJ1.Tests
         }
 
         [Test]
-        public void 창병_궁병은_나무가_들고_검병은_식량만_든다()
+        public void 궁병은_나무가_들고_상위_병종_검병은_돌이_들고_단검병은_식량만_든다()
         {
             using var field = Open();
-            var economy = field.StartEconomy(0, food: 1000f, wood: 12f, stone: 0f);
+            var economy = field.StartEconomy(0, food: 1000f, wood: 20f, stone: 0f);
             var barracks = field.SpawnBuilding(BuildingKind.Barracks, 0, float2.zero);
+            Assert.That(field.Train(barracks, UnitCatalog.Archer), Is.EqualTo(TrainResult.Ok));
+            Assert.That(economy.Wood, Is.EqualTo(5f));
             Assert.That(field.Train(barracks, UnitCatalog.Archer), Is.EqualTo(TrainResult.NotEnoughWood));
-            Assert.That(field.Train(barracks, UnitCatalog.Spearman), Is.EqualTo(TrainResult.Ok));
-            Assert.That(economy.Wood, Is.EqualTo(2f));
-            Assert.That(field.Train(barracks, UnitCatalog.Swordsman), Is.EqualTo(TrainResult.Ok));
-            Assert.That(economy.Wood, Is.EqualTo(2f));
-            Assert.That(EconomyRules.UnitPrice(UnitCatalog.Archer).ToString(), Is.EqualTo("식량 55 · 나무 15"));
+            Assert.That(field.Train(barracks, UnitCatalog.Swordsman), Is.EqualTo(TrainResult.NotEnoughStone));
+            Assert.That(field.Train(barracks, UnitCatalog.Dagger), Is.EqualTo(TrainResult.Ok));
+            Assert.That(economy.Wood, Is.EqualTo(5f));
+            Assert.That(EconomyRules.UnitPrice(UnitCatalog.Archer).ToString(), Is.EqualTo("식량 45 · 나무 15"));
+            Assert.That(EconomyRules.UnitPrice(UnitCatalog.Swordsman).ToString(), Is.EqualTo("식량 80 · 돌 20"));
+        }
+
+        [Test]
+        public void 시뮬레이션에서_많이_살아남는_병종일수록_비용이_크다()
+        {
+            float Points(UnitType t) { var c = EconomyRules.UnitPrice(t); return c.Food + c.Wood + c.Stone; }
+            var combat = UnitCatalog.All.Where(t => t.Id != UnitCatalog.Worker.Id).ToList();
+            foreach (var a in combat)
+            foreach (var b in combat)
+                if (EconomyRules.UnitValue(a) > EconomyRules.UnitValue(b) + 0.05f)
+                    Assert.That(Points(a), Is.GreaterThanOrEqualTo(Points(b)), $"{a.Key} > {b.Key}");
+            Assert.That(Points(UnitCatalog.SwordCavalry), Is.EqualTo(EconomyRules.PointsPerValue * EconomyRules.UnitValue(UnitCatalog.SwordCavalry)).Within(2.5f));
+            foreach (var t in combat) Assert.That(Points(t), Is.GreaterThanOrEqualTo(EconomyRules.MinUnitPoints), t.Key);
+        }
+
+        [Test]
+        public void 상위_병종만_돌이_들고_나무_무기만_나무가_든다()
+        {
+            foreach (var t in UnitCatalog.All)
+            {
+                var c = EconomyRules.UnitPrice(t);
+                Assert.That(c.Stone > 0f, Is.EqualTo(EconomyRules.IsUpperTier(t)), t.Key);
+                Assert.That(c.Wood > 0f, Is.EqualTo(EconomyRules.WoodenWeapon(t)), t.Key);
+                Assert.That(c.Food, Is.GreaterThan(0f), t.Key);
+                Assert.That(EconomyRules.UnitCost(t).Food, Is.EqualTo(c.Food), t.Key);
+            }
+            Assert.That(EconomyRules.IsUpperTier(UnitCatalog.SwordCavalry));
+            Assert.That(EconomyRules.IsUpperTier(UnitCatalog.HeavyCavalry));
+            Assert.That(EconomyRules.IsUpperTier(UnitCatalog.Scout), Is.False);
+            Assert.That(EconomyRules.IsUpperTier(UnitCatalog.Worker), Is.False);
         }
 
         [Test]

@@ -156,46 +156,78 @@ namespace PJ1.Simulation
         public const int UpdateIntervalTicks = 6;
         public const int SupplyIntervalTicks = 30;
 
+        /// <summary>
+        /// 병종의 전투 가치 (검병 = 1). 100 대 100 자체 시뮬레이션 결과 (2026-12-17, docs/tables/sim100.md):
+        /// 같은 수로 붙었을 때 많이 살아남는 병종일수록 크다. 병종 수치를 바꾸면 PJ1_SIM100=1 로 시뮬레이션을 다시 돌려 고친다.
+        /// </summary>
+        public static float UnitValue(UnitType type)
+        {
+            switch (type.Key)
+            {
+                case "spearman": return 0.91f;
+                case "swordsman": return 1.00f;
+                case "dagger": return 0.80f;
+                case "hammer": return 0.85f;
+                case "scout": return 0.35f;
+                case "archer": return 0.62f;
+                case "longbow": return 0.60f;
+                case "crossbow": return 0.56f;
+                case "sword_cav": return 1.15f;
+                case "lancer": return 0.91f;
+                case "horse_archer": return 0.65f;
+                case "heavy_cav": return 0.93f;
+                case "scout_cav": return 0.48f;
+                default: return 0.5f;
+            }
+        }
+
+        /// <summary>가치 1(검병)의 비용 점수. 점수 = 식량 + 나무 + 돌.</summary>
+        public const float PointsPerValue = 100f;
+
+        /// <summary>병종 비용 점수 하한 (정찰병처럼 싸움은 약해도 시야로 쓰는 병종).</summary>
+        public const float MinUnitPoints = 30f;
+
+        /// <summary>나무 무기(창·활·쇠뇌·기병창)를 쓰는 병종은 점수의 이 비율을 나무로 낸다.</summary>
+        public const float WoodenWeaponShare = 0.25f;
+
+        /// <summary>가치가 이 이상인 상위 병종은 점수의 <see cref="UpperStoneShare"/> 를 돌로 낸다.</summary>
+        public const float UpperValue = 0.9f;
+        public const float UpperStoneShare = 0.2f;
+
+        public static bool WoodenWeapon(UnitType type)
+            => type.Stats.Weapon is WeaponKind.Spear or WeaponKind.Bow or WeaponKind.Longbow or WeaponKind.Crossbow;
+
+        /// <summary>상위 병종: 시뮬레이션 가치가 <see cref="UpperValue"/> 이상 (돌이 든다).</summary>
+        public static bool IsUpperTier(UnitType type) => type.Id != UnitCatalog.Worker.Id && UnitValue(type) >= UpperValue;
+
+        static float Round5(float x) => math.floor(x / 5f + 0.5f) * 5f;
+
+        /// <summary>
+        /// 병종의 훈련 비용 (식량·나무·돌). 점수 = 가치 × 100 (하한 30) 을 5 단위로 반올림하고,
+        /// 나무 무기는 25% 를 나무로, 상위 병종은 20% 를 돌로, 나머지는 식량으로 낸다. 일꾼은 식량 25.
+        /// </summary>
+        public static Cost UnitPrice(UnitType type)
+        {
+            if (type.Id == UnitCatalog.Worker.Id) return new Cost(25f, 0f, 0f);
+            float points = math.max(MinUnitPoints, UnitValue(type) * PointsPerValue);
+            float total = Round5(points);
+            float wood = WoodenWeapon(type) ? Round5(points * WoodenWeaponShare) : 0f;
+            float stone = IsUpperTier(type) ? Round5(points * UpperStoneShare) : 0f;
+            return new Cost(total - wood - stone, wood, stone);
+        }
+
         /// <summary>병종별 식량 비용과 훈련 시간(초).</summary>
         public static (float Food, float Seconds) UnitCost(UnitType type)
         {
-            switch (type.Key)
+            float seconds = type.Key switch
             {
-                case "worker": return (25, 8);
-                case "scout": return (35, 10);
-                case "dagger": return (45, 15);
-                case "spearman": return (50, 15);
-                case "swordsman": return (60, 15);
-                case "hammer": return (65, 15);
-                case "archer": return (55, 18);
-                case "longbow": return (70, 18);
-                case "crossbow": return (70, 18);
-                case "scout_cav": return (70, 22);
-                case "sword_cav": return (100, 22);
-                case "lancer": return (110, 22);
-                case "horse_archer": return (110, 22);
-                case "heavy_cav": return (140, 22);
-                default: return (50, 15);
-            }
+                "worker" => 8f,
+                "scout" => 10f,
+                "archer" or "longbow" or "crossbow" => 18f,
+                _ => type.Stats.Mounted ? 22f : 15f,
+            };
+            return (UnitPrice(type).Food, seconds);
         }
-
-        /// <summary>병종의 나무 비용 (창·활·쇠뇌처럼 나무를 많이 쓰는 병종만, 2026-12-16 임시값).</summary>
-        public static float UnitWood(UnitType type)
-        {
-            switch (type.Key)
-            {
-                case "spearman": return 10;
-                case "archer": return 15;
-                case "longbow": return 20;
-                case "crossbow": return 20;
-                case "lancer": return 15;
-                case "horse_archer": return 15;
-                default: return 0;
-            }
-        }
-
-        /// <summary>병종의 훈련 비용 (식량·나무).</summary>
-        public static Cost UnitPrice(UnitType type) => new Cost(UnitCost(type).Food, UnitWood(type), 0f);
 
         /// <summary>길 한 칸의 비용 (흙길 식량 2, 돌길 식량 5·돌 2). 돌길은 흙길 위에 깔아도 같은 값.</summary>
         public static Cost RoadCellPrice(TerrainType road) => road == TerrainType.PavedRoad ? new Cost(5f, 0f, 2f) : new Cost(2f, 0f, 0f);
