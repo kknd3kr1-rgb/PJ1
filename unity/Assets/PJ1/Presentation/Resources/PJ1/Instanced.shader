@@ -1,6 +1,7 @@
 // 나무·선 유닛 공용 인스턴싱 셰이더 (Graphics.RenderMeshPrimitives + StructuredBuffer).
 // 유닛마다 GameObject 를 만들지 않고, CPU 가 화면 안 개체만 버퍼에 담아 한 번에 그린다.
-// 메시 uv0.x = 부품 번호 (0 몸통·고정, 1 왼다리, 2 오른다리, 3 왼팔, 4 오른팔+무기), uv0.y = 1 이면 팀 색으로 물들임.
+// 메시 uv0.x = 부품 번호 (0 몸통·고정, 1 왼다리, 2 오른다리, 3 왼팔, 4 오른팔+무기, 5·6 말 다리 대각 짝, 10 을 더하면 말 탄 사람 = 어깨가 _MountLift 만큼 위),
+// uv0.y = 1 이면 팀 색으로 물들임.
 Shader "PJ1/Instanced"
 {
     Properties { }
@@ -25,7 +26,8 @@ Shader "PJ1/Instanced"
                 float4 anim;     // x = 걷기 세기 0~1, y = 공격 진행 0~1 (1 이상 = 공격 아님), z = 걷기 위상, w = 은신·흐림 등 예비
             };
             StructuredBuffer<Inst> _Instances;
-            float _HipY, _ShoulderY, _WalkFreq;
+            int _InstanceOffset;   // 여러 메시가 버퍼 하나를 나눠 쓸 때 이 메시의 시작 위치 (없으면 0)
+            float _HipY, _ShoulderY, _WalkFreq, _MountLift, _HorseHipY;
 
             struct Attributes { float4 positionOS : POSITION; float4 color : COLOR; float2 part : TEXCOORD0; uint id : SV_InstanceID; };
             struct Varyings { float4 positionCS : SV_POSITION; float4 color : COLOR; float fog : TEXCOORD0; };
@@ -41,9 +43,11 @@ Shader "PJ1/Instanced"
 
             Varyings vert(Attributes v)
             {
-                Inst inst = _Instances[v.id];
+                Inst inst = _Instances[v.id + _InstanceOffset];
                 float3 p = v.positionOS.xyz;
                 int part = (int)(v.part.x + 0.5);
+                float lift = 0.0;
+                if (part >= 10) { part -= 10; lift = _MountLift; }
 
                 // 팔다리 흔들기: 걸을 때 다리·팔이 번갈아, 공격 때 오른팔을 내려친다
                 float swing = sin(_Time.y * _WalkFreq + inst.anim.z) * 0.55 * inst.anim.x;
@@ -51,8 +55,10 @@ Shader "PJ1/Instanced"
                 float chop = a < 1.0 ? sin(saturate(a / 0.35) * PI) : 0.0;
                 if (part == 1) p = RotX(p, _HipY, swing);
                 else if (part == 2) p = RotX(p, _HipY, -swing);
-                else if (part == 3) p = RotX(p, _ShoulderY, -swing * 0.7);
-                else if (part == 4) p = RotX(p, _ShoulderY, swing * 0.7 - chop * 1.6);
+                else if (part == 3) p = RotX(p, _ShoulderY + lift, -swing * 0.7);
+                else if (part == 4) p = RotX(p, _ShoulderY + lift, swing * 0.7 - chop * 1.6);
+                else if (part == 5) p = RotX(p, _HorseHipY, swing * 0.8);
+                else if (part == 6) p = RotX(p, _HorseHipY, -swing * 0.8);
 
                 float s = sin(inst.posYaw.w), c = cos(inst.posYaw.w);
                 p *= inst.color.a;

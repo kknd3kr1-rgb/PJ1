@@ -6,70 +6,89 @@ using UnityEngine;
 namespace PJ1.Presentation
 {
     /// <summary>
-    /// 장면이 열리면 화면 쪽을 차린다: 임시 데모 지형 → 지형·숲 → 쿼터뷰 카메라 → 선 유닛 그리기.
-    /// 장면 파일을 고치지 않도록 코드로 만든다. 유닛이 하나도 없으면 화면 확인용 데모 부대(팀당 500기)를 세운다.
-    /// 지형 규칙·유닛 생성이 Simulation 으로 옮겨지면 데모 부분을 지운다.
+    /// 장면이 열리면 로딩 → 첫 화면 메뉴(<see cref="MainMenu"/>)를 띄우고, "시작" 을 누르면 화면 쪽을 차린다: 지형·숲 → 쿼터뷰 카메라 → 선 유닛 그리기.
+    /// 장면 파일을 고치지 않도록 코드로 만든다.
+    /// 게임 진행은 <see cref="PlayGame"/> (명령줄 -pj1-seed=·-pj1-teams=·-pj1-units=) 이 맡고, 화면은 그 Battlefield 를 읽기만 한다.
     /// </summary>
     public static class PresentationBootstrap
     {
-        /// <summary>명령줄 -pj1-no-demo-units 면 데모 부대를 세우지 않는다.</summary>
-        public const int DemoUnitsPerTeam = 500;
-
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Setup()
         {
-            if (Application.isBatchMode) return;   // 측정·테스트 batchmode 에서는 그리지 않는다
+            // 측정·테스트 batchmode 에서는 그리지 않는다 (캡처 모드면 창 없이 시간만 재려고 batchmode 에서도 차린다)
+            if (Application.isBatchMode && !CaptureMode.Requested) return;
             var cam = Camera.main;
             if (cam == null) { Debug.LogWarning("[화면] Main Camera 가 없어 화면을 차리지 않음"); return; }
+            // 캡처·명령줄로 게임을 정했으면 메뉴 없이 바로 시작, 아니면 로딩 → 첫 화면 메뉴
+            if ((CaptureMode.Requested && !CaptureMode.MenuRequested) || SkipMenu()) StartGame(cam, PlayGame.OptionsFromCommandLine());
+            else MainMenu.Show(cam);
+        }
 
+        /// <summary>명령줄에 게임 설정(-pj1-seed=·-pj1-teams=·-pj1-units=·-pj1-real=) 이나 -pj1-skip-menu 가 있으면 메뉴를 건너뛴다.</summary>
+        private static bool SkipMenu()
+        {
+            foreach (var a in System.Environment.GetCommandLineArgs())
+                if (a == "-pj1-skip-menu" || a.StartsWith("-pj1-seed=") || a.StartsWith("-pj1-teams=") || a.StartsWith("-pj1-units=") || a.StartsWith("-pj1-real="))
+                    return true;
+            return false;
+        }
+
+        /// <summary>게임을 만들고 화면(지형·숲·유닛·선택)을 붙인다. 메뉴의 "시작" 과 명령줄 시작이 함께 쓴다.</summary>
+        public static PlayGame StartGame(Camera cam, PlaySession.Options options)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            float sinceStart = Time.realtimeSinceStartup;
+            var game = PlayGame.Create(options, cam);
+            long tGame = sw.ElapsedMilliseconds;
+            var skins = SkinSettings.ForTeams(UnitRenderer.TeamColors.Length, game.PlayerTeam, (uint)options.Seed);
+            Attach(cam, game.Battlefield, game.PlayerTeam, out var units, skins);
+            units.Game = game;
+            var terrain = Object.FindAnyObjectByType<TerrainRenderer>();
+            game.HeightAt = terrain.HeightAt;   // 선택 판정이 실제 지면 높이로 투영하게
+            var selection = new GameObject("Selection").AddComponent<SelectionRenderer>();
+            selection.Init(game, terrain);
+            CaptureMode.StartIfRequested(cam.GetComponent<RtsCameraController>());
+            Debug.Log($"[시작] 실행 후 {sinceStart:F2}초에 차리기 시작: 게임 만들기 {tGame}ms, 화면 차리기 {sw.ElapsedMilliseconds - tGame}ms");
+            return game;
+        }
+
+        /// <summary>전장 하나를 그리는 화면 묶음을 만든다 (지형·숲·카메라·유닛).</summary>
+        public static GameObject Attach(Camera cam, Battlefield field, int viewerTeam, out UnitRenderer units, UnitSkin[][] skins = null)
+        {
             var root = new GameObject("PJ1 Presentation");
             var terrain = new GameObject("Terrain").AddComponent<TerrainRenderer>();
             terrain.transform.SetParent(root.transform, false);
-            terrain.Build(TerrainData.CreateDemo());
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            terrain.Build(field.Terrain);
+            long tTerrain = sw.ElapsedMilliseconds;
 
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.05f, 0.05f, 0.05f);
             var rts = cam.GetComponent<RtsCameraController>();
             if (rts == null) rts = cam.gameObject.AddComponent<RtsCameraController>();
-            rts.Init(new float2(terrain.Map.HalfWidth, terrain.Map.HalfHeight), terrain.HeightAt, float2.zero);
+            rts.Init(new float2(terrain.Map.HalfWidth, terrain.Map.HalfHeight), terrain.HeightAt, StartOf(field, viewerTeam));
 
             var forest = new GameObject("Forest").AddComponent<ForestRenderer>();
             forest.transform.SetParent(root.transform, false);
+            forest.WoodLeft = field.WoodLeftAt;   // 벤 만큼 나무가 듬성해진다
             forest.Build(terrain, cam);
+            Debug.Log($"[시작] 지형 {tTerrain}ms, 숲 {sw.ElapsedMilliseconds - tTerrain}ms");
 
-            var units = new GameObject("Units").AddComponent<UnitRenderer>();
+            units = new GameObject("Units").AddComponent<UnitRenderer>();
             units.transform.SetParent(root.transform, false);
+            units.ViewerTeam = viewerTeam;   // 스킨(내 팀 = 저장값)을 고르려면 Init 전에
+            units.Skins = skins;
             units.Init(terrain, rts);
-
-            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-pj1-no-demo-units") < 0) SpawnDemoUnits();
+            units.Source = field;
+            return root;
         }
 
-        /// <summary>화면 확인용 임시 부대: 가운데를 사이에 두고 두 팀이 마주 서서 싸운다.</summary>
-        private static void SpawnDemoUnits()
+        /// <summary>카메라 시작 위치: 플레이 중이면 보는 팀 시작 지점, 아니면 맵 가운데.</summary>
+        private static float2 StartOf(Battlefield field, int team)
         {
-            var world = World.DefaultGameObjectInjectionWorld;
-            if (world == null) return;
-            var em = world.EntityManager;
-            using var existing = em.CreateEntityQuery(typeof(Position), typeof(Team));
-            if (!existing.IsEmpty) return;
-
-            var archetype = em.CreateArchetype(typeof(Position), typeof(Team), typeof(Health), typeof(Fighter), typeof(AttackTarget));
-            var rng = new Unity.Mathematics.Random(7);
-            const int cols = 25;
-            for (int team = 0; team < 2; team++)
-            {
-                using var batch = em.CreateEntity(archetype, DemoUnitsPerTeam, Unity.Collections.Allocator.Temp);
-                for (int i = 0; i < batch.Length; i++)
-                {
-                    float2 p = new float2((i % cols - cols / 2) * 1.6f, (team == 0 ? -30f : 30f) + (i / cols) * 1.6f * (team == 0 ? -1 : 1));
-                    p += rng.NextFloat2(-0.3f, 0.3f);
-                    em.SetComponentData(batch[i], new Position { Value = p });
-                    em.SetComponentData(batch[i], new Team { Value = (byte)team });
-                    em.SetComponentData(batch[i], new Health { Value = 100f });
-                    em.SetComponentData(batch[i], new Fighter { Damage = 8f, Range = 1.4f, Cooldown = 1.2f, Sight = 60f, Speed = 2.5f });
-                }
-            }
-            Debug.Log($"[화면] 데모 부대 {DemoUnitsPerTeam * 2}기를 세움 (임시)");
+            var game = PlayGame.Current;
+            if (game != null && game.Battlefield == field && team >= 0) return game.Session.StartOf((byte)team);
+            return float2.zero;
         }
     }
 }

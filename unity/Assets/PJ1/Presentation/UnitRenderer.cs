@@ -9,16 +9,19 @@ using UnityEngine;
 namespace PJ1.Presentation
 {
     /// <summary>
-    /// 선(스틱) 유닛 그리기. 시뮬레이션 엔티티(Position + Team)를 읽기만 한다.
-    /// 매 프레임 Burst Job 으로 화면 안 유닛만 골라 개체 버퍼에 담고, 한 번의 그리기 호출로 그린다 (유닛별 GameObject 없음).
-    /// 방향: 공격 대상 → 이동 목표 순으로 바라보고, 둘 다 없으면 마지막 방향을 유지한다.
-    /// 동작: 걷기(팔다리 흔들기)·공격(오른팔 내려치기)은 셰이더가 시간으로 움직인다.
+    /// 선(스틱) 유닛 그리기. <see cref="Battlefield"/> 의 엔티티를 읽기만 한다.
+    /// 매 프레임 Burst Job 으로 화면 안 유닛만 골라 개체 버퍼에 담고, (팀, 병종) 스킨 메시마다 한 번씩 그린다 (유닛별 GameObject 없음, 최대 팀 4 × 병종 14 호출).
+    /// 스킨은 <see cref="Skins"/> (팀별·병종별, 없으면 <see cref="SkinSettings.ForTeams"/>) 로 Init 때 메시를 만든다.
+    /// 위치는 틱 시작 위치(TickStart)와 지금 위치 사이를 <see cref="TickAlpha"/> 로 보간해 틱 사이에도 부드럽게 움직인다.
+    /// 방향은 Facing, 걷기는 누적 이동 거리(걸음과 다리가 맞게), 공격은 마지막 공격 뒤 지난 시간으로 셰이더가 움직인다.
+    /// <see cref="ViewerTeam"/> 이 정해져 있으면 그 팀이 지금 보지 못하는 칸의 적과 숨은 적은 그리지 않는다.
     /// </summary>
     public sealed class UnitRenderer : MonoBehaviour
     {
         /// <summary>선 캐릭터 크기 배율 (모델 키 1.8m × 0.55 ≈ 1m, 나무 1.35m 와 어울리게).</summary>
         public const float VisualScale = 0.55f;
-        private const float HipY = 0.9f, ShoulderY = 1.42f;
+        /// <summary>한 걸음 주기(m): 누적 이동 거리를 이 길이마다 다리 한 번 왕복으로 바꾼다.</summary>
+        private const float StrideLength = 1.4f;
 
         /// <summary>팀 색 (sRGB): 파랑(플레이어), 빨강, 노랑, 보라.</summary>
         public static readonly Color[] TeamColors =
@@ -26,205 +29,231 @@ namespace PJ1.Presentation
             new(0.12f, 0.28f, 0.85f), new(0.8f, 0.15f, 0.15f), new(0.85f, 0.72f, 0.1f), new(0.55f, 0.2f, 0.75f),
         };
 
+        /// <summary>그릴 전장. null 이면 아무것도 그리지 않는다.</summary>
+        public Battlefield Source { get; set; }
+
+        /// <summary>화면을 보는 팀 (안개·은신 기준). 음수면 모두 보인다.</summary>
+        public int ViewerTeam { get; set; } = -1;
+
+        /// <summary>지난 틱 이후 지난 시간 / 틱 길이 (0~1). 게임 진행 쪽이 매 프레임 넣는다. 1 이면 보간 없이 지금 위치.</summary>
+        public float TickAlpha { get; set; } = 1f;
+
+        /// <summary>진행 중인 플레이 (있으면 보간 비율을 여기서 읽는다).</summary>
+        public PlayGame Game { get; set; }
+
+        /// <summary>팀별·병종별 스킨 ([팀][병종 번호]). Init 전에 넣는다. null 이면 내 팀은 저장값, 나머지는 무작위.</summary>
+        public UnitSkin[][] Skins { get; set; }
+
         public int DrawnCount { get; private set; }
+        private int _fogVersion = -1;
 
         private TerrainRenderer _terrain;
         private RtsCameraController _camera;
-        private InstanceBatch _batch;
-        private NativeArray<InstanceData> _instances;
-        private NativeHashMap<Entity, float> _facing;
-        // 전투 유닛(공격 대상·능력치 있음) / 이동 명령만 있는 유닛 / 그 밖 — 쿼리마다 있는 컴포넌트만 배열로 읽는다
-        private EntityQuery _fighters, _movers, _others;
-        private bool _hasQuery;
+        private MultiMeshBatch _batch;
+        private NativeArray<InstanceData> _instances, _sorted;
+        private NativeArray<int> _keys, _starts;
+        private int _typeCount;
+        private EntityQuery _units;
+        private World _queryWorld;
         private NativeArray<float4> _teamColors;
+        private NativeArray<byte> _noVision;
 
         public void Init(TerrainRenderer terrain, RtsCameraController camera)
         {
             _terrain = terrain;
             _camera = camera;
             var material = new Material(Resources.Load<Shader>("PJ1/Instanced")) { name = "PJ1 Units" };
-            material.SetFloat("_HipY", HipY);
-            material.SetFloat("_ShoulderY", ShoulderY);
-            material.SetFloat("_WalkFreq", 9f);
-            _batch = new InstanceBatch(BuildStickMesh(), material);
-            _facing = new NativeHashMap<Entity, float>(1024, Allocator.Persistent);
+            UnitMeshes.ApplyMaterial(material);
+            _batch = new MultiMeshBatch(BuildMeshes(), material);
+            _starts = new NativeArray<int>(_batch.MeshCount + 1, Allocator.Persistent);
             _teamColors = new NativeArray<float4>(TeamColors.Length, Allocator.Persistent);
             for (int i = 0; i < TeamColors.Length; i++)
             {
                 var c = TeamColors[i].linear;
                 _teamColors[i] = new float4(c.r, c.g, c.b, VisualScale);
             }
+            _noVision = new NativeArray<byte>(0, Allocator.Persistent);
         }
 
         private void LateUpdate()
         {
-            var world = World.DefaultGameObjectInjectionWorld;
-            if (world == null || !world.IsCreated || _batch == null) return;
-            var em = world.EntityManager;
-            if (!_hasQuery)
+            var field = Source;
+            if (field == null || _batch == null || !field.World.IsCreated) { DrawnCount = 0; return; }
+            var em = field.EntityManager;
+            if (_queryWorld != field.World)
             {
-                _fighters = em.CreateEntityQuery(new EntityQueryDesc
-                {
-                    All = new[] { ComponentType.ReadOnly<Position>(), ComponentType.ReadOnly<Team>(), ComponentType.ReadOnly<AttackTarget>(), ComponentType.ReadOnly<Fighter>() },
-                });
-                _movers = em.CreateEntityQuery(new EntityQueryDesc
-                {
-                    All = new[] { ComponentType.ReadOnly<Position>(), ComponentType.ReadOnly<Team>(), ComponentType.ReadOnly<MoveOrder>() },
-                    None = new[] { ComponentType.ReadOnly<AttackTarget>() },
-                });
-                _others = em.CreateEntityQuery(new EntityQueryDesc
-                {
-                    All = new[] { ComponentType.ReadOnly<Position>(), ComponentType.ReadOnly<Team>() },
-                    None = new[] { ComponentType.ReadOnly<AttackTarget>(), ComponentType.ReadOnly<MoveOrder>() },
-                });
-                _hasQuery = true;
+                _units = em.CreateEntityQuery(
+                    ComponentType.ReadOnly<Position>(), ComponentType.ReadOnly<TickStart>(), ComponentType.ReadOnly<Team>(),
+                    ComponentType.ReadOnly<Facing>(), ComponentType.ReadOnly<UnitMotion>(), ComponentType.ReadOnly<UnitCombat>(),
+                    ComponentType.ReadOnly<UnitStealth>(), ComponentType.ReadOnly<UnitCore>());
+                _queryWorld = field.World;
             }
             em.CompleteAllTrackedJobs();   // 시뮬레이션 Job 이 쓰는 중인 값을 읽지 않도록
+            if (Game != null) TickAlpha = Game.TickAlpha;
 
-            int total = _fighters.CalculateEntityCount() + _movers.CalculateEntityCount() + _others.CalculateEntityCount();
+            // 전장의 안개: 보는 팀의 시야가 바뀌었을 때만 지형 안개 텍스처를 고친다
+            if (ViewerTeam >= 0)
+            {
+                var sight = field.VisionOf((byte)ViewerTeam);
+                if (sight.Version != _fogVersion) { _terrain.UpdateFog(sight.States); _fogVersion = sight.Version; }
+            }
+
+            int total = _units.CalculateEntityCount();
             if (!_instances.IsCreated || _instances.Length < total)
             {
-                if (_instances.IsCreated) _instances.Dispose();
-                _instances = new NativeArray<InstanceData>(math.max(1024, math.ceilpow2(total)), Allocator.Persistent);
+                if (_instances.IsCreated) { _instances.Dispose(); _sorted.Dispose(); _keys.Dispose(); }
+                int cap = math.max(1024, math.ceilpow2(total));
+                _instances = new NativeArray<InstanceData>(cap, Allocator.Persistent);
+                _sorted = new NativeArray<InstanceData>(cap, Allocator.Persistent);
+                _keys = new NativeArray<int>(cap, Allocator.Persistent);
             }
-            if (_facing.Capacity < total) _facing.Capacity = math.ceilpow2(math.max(total, 16));
-            // 죽어 사라진 유닛의 방향 기록이 쌓이지 않게 가끔 비운다
-            if (_facing.Count > total * 2 + 1024) _facing.Clear();
 
             var view = _camera.VisibleGround(3f);
             var count = new NativeArray<int>(1, Allocator.TempJob);
-            Gather(_fighters, 0, count, view);
-            Gather(_movers, 1, count, view);
-            Gather(_others, 2, count, view);
+            if (total > 0)
+            {
+                var vision = ViewerTeam >= 0 ? field.VisionOf((byte)ViewerTeam).States : _noVision.AsReadOnly();
+                var positions = _units.ToComponentDataArray<Position>(Allocator.TempJob);
+                var starts = _units.ToComponentDataArray<TickStart>(Allocator.TempJob);
+                var teams = _units.ToComponentDataArray<Team>(Allocator.TempJob);
+                var facings = _units.ToComponentDataArray<Facing>(Allocator.TempJob);
+                var motions = _units.ToComponentDataArray<UnitMotion>(Allocator.TempJob);
+                var combats = _units.ToComponentDataArray<UnitCombat>(Allocator.TempJob);
+                var stealths = _units.ToComponentDataArray<UnitStealth>(Allocator.TempJob);
+                var cores = _units.ToComponentDataArray<UnitCore>(Allocator.TempJob);
+                new BuildJob
+                {
+                    Positions = positions, Starts = starts, Teams = teams, Facings = facings,
+                    Motions = motions, Combats = combats, Stealths = stealths, Cores = cores,
+                    TypeCount = _typeCount,
+                    Alpha = math.saturate(TickAlpha),
+                    Viewer = ViewerTeam, Vision = vision,
+                    TeamColors = _teamColors,
+                    Corner = _terrain.CornerHeights,
+                    MapW = _terrain.Map.Width, MapH = _terrain.Map.Height, CellSize = _terrain.Map.CellSize,
+                    ViewMin = new float2(view.xMin, view.yMin), ViewMax = new float2(view.xMax, view.yMax),
+                    Out = _instances, Keys = _keys, Sorted = _sorted, MeshStarts = _starts, Count = count,
+                }.Run();
+                positions.Dispose(); starts.Dispose(); teams.Dispose(); facings.Dispose();
+                motions.Dispose(); combats.Dispose(); stealths.Dispose(); cores.Dispose();
+            }
 
             DrawnCount = count[0];
-            _batch.Upload(_instances, DrawnCount);
-            var center = new Vector3(view.center.x, 0, view.center.y);
-            _batch.Draw(new Bounds(center, new Vector3(view.width, 40f, view.height)));
             count.Dispose();
-        }
-
-        /// <summary>쿼리 하나의 유닛을 읽어 화면 안 것만 개체 버퍼 뒤에 붙인다 (kind 0 전투, 1 이동, 2 그 밖).</summary>
-        private void Gather(EntityQuery query, int kind, NativeArray<int> count, Rect view)
-        {
-            if (query.IsEmpty) return;
-            var entities = query.ToEntityArray(Allocator.TempJob);
-            var positions = query.ToComponentDataArray<Position>(Allocator.TempJob);
-            var teams = query.ToComponentDataArray<Team>(Allocator.TempJob);
-            var targets = kind == 0 ? query.ToComponentDataArray<AttackTarget>(Allocator.TempJob) : new NativeArray<AttackTarget>(0, Allocator.TempJob);
-            var fighters = kind == 0 ? query.ToComponentDataArray<Fighter>(Allocator.TempJob) : new NativeArray<Fighter>(0, Allocator.TempJob);
-            var moves = kind == 1 ? query.ToComponentDataArray<MoveOrder>(Allocator.TempJob) : new NativeArray<MoveOrder>(0, Allocator.TempJob);
-            new BuildJob
-            {
-                Entities = entities, Positions = positions, Teams = teams,
-                Targets = targets, Fighters = fighters, Moves = moves,
-                Facing = _facing,
-                TeamColors = _teamColors,
-                Corner = _terrain.CornerHeights,
-                MapW = _terrain.Map.Width, MapH = _terrain.Map.Height, CellSize = _terrain.Map.CellSize,
-                ViewMin = new float2(view.xMin, view.yMin), ViewMax = new float2(view.xMax, view.yMax),
-                Out = _instances, Count = count,
-            }.Run();
-            entities.Dispose(); positions.Dispose(); teams.Dispose(); targets.Dispose(); fighters.Dispose(); moves.Dispose();
+            if (DrawnCount == 0) return;
+            var center = new Vector3(view.center.x, 0, view.center.y);
+            _batch.Draw(_sorted, DrawnCount, _starts, new Bounds(center, new Vector3(view.width, 40f, view.height)));
         }
 
         private void OnDestroy()
         {
             _batch?.Dispose();
-            if (_instances.IsCreated) _instances.Dispose();
-            if (_facing.IsCreated) _facing.Dispose();
+            if (_instances.IsCreated) { _instances.Dispose(); _sorted.Dispose(); _keys.Dispose(); }
+            if (_starts.IsCreated) _starts.Dispose();
             if (_teamColors.IsCreated) _teamColors.Dispose();
+            if (_noVision.IsCreated) _noVision.Dispose();
         }
 
         [BurstCompile]
         private struct BuildJob : IJob
         {
-            [ReadOnly] public NativeArray<Entity> Entities;
             [ReadOnly] public NativeArray<Position> Positions;
+            [ReadOnly] public NativeArray<TickStart> Starts;
             [ReadOnly] public NativeArray<Team> Teams;
-            [ReadOnly] public NativeArray<AttackTarget> Targets;   // 길이 0 이면 없음
-            [ReadOnly] public NativeArray<Fighter> Fighters;
-            [ReadOnly] public NativeArray<MoveOrder> Moves;
-            public NativeHashMap<Entity, float> Facing;
+            [ReadOnly] public NativeArray<Facing> Facings;
+            [ReadOnly] public NativeArray<UnitMotion> Motions;
+            [ReadOnly] public NativeArray<UnitCombat> Combats;
+            [ReadOnly] public NativeArray<UnitStealth> Stealths;
+            [ReadOnly] public NativeArray<UnitCore> Cores;
+            public int TypeCount;
+            public float Alpha;
+            public int Viewer;
+            [ReadOnly] public NativeArray<byte>.ReadOnly Vision;   // 길이 0 이면 안개 없음
             [ReadOnly] public NativeArray<float4> TeamColors;
             [ReadOnly] public NativeArray<float> Corner;
             public int MapW, MapH;
             public float CellSize;
             public float2 ViewMin, ViewMax;
-            public NativeArray<InstanceData> Out;
+            public NativeArray<InstanceData> Out, Sorted;
+            public NativeArray<int> Keys, MeshStarts;   // Keys = 개체별 메시 번호, MeshStarts = 메시별 시작 위치 (길이 메시 수 + 1)
             public NativeArray<int> Count;
 
             public void Execute()
             {
                 int n = Count[0];
-                for (int i = 0; i < Entities.Length; i++)
+                float half = 0.5f * CellSize;
+                for (int i = 0; i < Positions.Length; i++)
                 {
-                    float2 p = Positions[i].Value;
+                    float2 p = math.lerp(Starts[i].Value, Positions[i].Value, Alpha);
                     if (math.any(p < ViewMin) || math.any(p > ViewMax)) continue;   // 화면 밖은 그리지 않는다
-                    var e = Entities[i];
+                    byte team = Teams[i].Value;
 
-                    // 바라볼 곳·걷기·공격
-                    bool hasLook = false, moving = false;
-                    float2 look = default;
-                    float attack = 1f;
-                    if (Targets.Length > 0 && Targets[i].Value != Entity.Null)
+                    // 보는 팀 기준: 적은 지금 보이는 칸에 있고 숨지 않았을 때만
+                    if (Viewer >= 0 && team != Viewer)
                     {
-                        var target = Targets[i];
-                        var f = Fighters[i];
-                        look = target.Position; hasLook = true;
-                        if (math.distance(p, target.Position) > f.Range) moving = true;
-                        else if (f.Cooldown > 0f) attack = (f.Cooldown - f.CooldownLeft) / f.Cooldown;   // 방금 쳤으면 0 → 셰이더가 내려친다
-                    }
-                    else if (Moves.Length > 0 && Moves[i].HasTarget)
-                    {
-                        look = Moves[i].Target; hasLook = true; moving = true;
+                        if (Stealths[i].IsHiddenFrom(team, (byte)Viewer)) continue;
+                        if (Vision.Length > 0)
+                        {
+                            int cx = (int)math.floor((p.x + MapW * half) / CellSize), cy = (int)math.floor((p.y + MapH * half) / CellSize);
+                            if (cx < 0 || cy < 0 || cx >= MapW || cy >= MapH || Vision[cy * MapW + cx] != 2) continue;
+                        }
                     }
 
-                    if (!Facing.TryGetValue(e, out float yaw)) yaw = 0f;
-                    if (hasLook && math.distancesq(look, p) > 1e-4f)
-                    {
-                        float2 d = look - p;
-                        yaw = math.atan2(d.x, d.y);
-                        Facing[e] = yaw;
-                    }
+                    float2 f = Facings[i].Value;
+                    float yaw = math.atan2(f.x, f.y);
+                    var motion = Motions[i];
+                    var combat = Combats[i];
+                    // 방금 친 유닛은 0 부터 커지며 셰이더가 내려친다. 대상이 없으면 쉬는 자세
+                    float attack = combat.Target != Entity.Null ? math.min(combat.TimeSinceAttack, 1f) : 1f;
+                    float phase = motion.DistanceTravelled / StrideLength * 6.2831853f;
 
-                    var team = TeamColors[math.min(Teams[i].Value, TeamColors.Length - 1)];
                     float h = TerrainRenderer.HeightAt(Corner, MapW, MapH, CellSize, p);
+                    int type = math.clamp(Cores[i].TypeId, 0, TypeCount - 1);   // 능력치로만 만든 유닛(-1)은 첫 병종 모양
+                    Keys[n] = math.min(team, TeamColors.Length - 1) * TypeCount + type;
                     Out[n++] = new InstanceData
                     {
                         PosYaw = new float4(p.x, h, p.y, yaw),
-                        Color = team,
-                        Anim = new float4(moving ? 1f : 0f, attack, (e.Index * 0.618034f) % 1f * 6.283f, 0f),
+                        Color = TeamColors[math.min(team, TeamColors.Length - 1)],
+                        Anim = new float4(motion.IsMoving ? 1f : 0f, attack, phase, 0f),
                     };
                 }
                 Count[0] = n;
+
+                // 메시 번호 순으로 세어 나누기 (메시마다 버퍼 한 구간)
+                for (int m = 0; m < MeshStarts.Length; m++) MeshStarts[m] = 0;
+                for (int k = 0; k < n; k++) MeshStarts[Keys[k] + 1]++;
+                for (int m = 1; m < MeshStarts.Length; m++) MeshStarts[m] += MeshStarts[m - 1];
+                for (int k = 0; k < n; k++)
+                {
+                    int key = Keys[k];
+                    int at = MeshStarts[key]++;
+                    Sorted[at] = Out[k];
+                }
+                for (int m = MeshStarts.Length - 1; m > 0; m--) MeshStarts[m] = MeshStarts[m - 1];   // 채우며 밀린 시작 위치 되돌리기
+                MeshStarts[0] = 0;
             }
         }
 
         /// <summary>
-        /// 선 캐릭터 (모델 키 1.8m, +Z 가 앞): 다리·몸통·팔은 가는 막대, 머리는 작은 각진 구, 오른손에 창.
-        /// 몸통·머리띠는 팀 색으로 물들고(uv0.y = 1), 팔다리는 부품 번호(uv0.x)로 셰이더가 흔든다.
+        /// 팀 × 병종 스킨 메시 (번호 = 팀 × 병종 수 + 병종). 같은 병종·같은 스킨이면 메시를 함께 쓴다.
         /// </summary>
-        private static Mesh BuildStickMesh()
+        private Mesh[] BuildMeshes()
         {
-            var k = new MeshKit();
-            var skin = new Color(0.86f, 0.8f, 0.72f);
-            var white = Color.white;
-            const float t = 0.16f;   // 선 두께 (m, 줄이기 전) — 기본 줌에서도 선이 보이게
-
-            k.Part = 1; k.Bar(new Vector3(-0.12f, HipY, 0), new Vector3(-0.16f, 0f, 0), t, skin);   // 왼다리
-            k.Part = 2; k.Bar(new Vector3(0.12f, HipY, 0), new Vector3(0.16f, 0f, 0), t, skin);     // 오른다리
-            k.Part = 0;
-            k.TeamTint = true;
-            k.Bar(new Vector3(0, HipY - 0.05f, 0), new Vector3(0, ShoulderY + 0.05f, 0), t * 1.6f, white);   // 몸통 (팀 색)
-            k.TeamTint = false;
-            k.Bar(new Vector3(-0.2f, ShoulderY, 0), new Vector3(0.2f, ShoulderY, 0), t, skin);              // 어깨
-            k.Blob(new Vector3(0, ShoulderY + 0.27f, 0), 0.17f, skin, 5, 3);                                // 머리
-            k.Part = 3; k.Bar(new Vector3(-0.2f, ShoulderY, 0), new Vector3(-0.26f, 0.88f, 0.08f), t, skin);   // 왼팔
-            k.Part = 4; k.Bar(new Vector3(0.2f, ShoulderY, 0), new Vector3(0.28f, 0.95f, 0.22f), t, skin);     // 오른팔
-            k.Bar(new Vector3(0.28f, 0.6f, -0.35f), new Vector3(0.28f, 1.95f, 0.95f), 0.07f, new Color(0.45f, 0.3f, 0.17f));   // 창 자루
-            k.Bar(new Vector3(0.28f, 1.95f, 0.95f), new Vector3(0.28f, 2.15f, 1.14f), 0.1f, new Color(0.8f, 0.8f, 0.84f));     // 창날
-            return k.ToMesh("StickFigure");
+            var types = UnitCatalog.All;
+            _typeCount = types.Count;
+            int teams = TeamColors.Length;
+            var skins = Skins ?? SkinSettings.ForTeams(teams, ViewerTeam >= 0 ? ViewerTeam : 0, 1u);
+            var cache = new System.Collections.Generic.Dictionary<(int, UnitSkin), Mesh>();
+            var meshes = new Mesh[teams * _typeCount];
+            for (int t = 0; t < teams; t++)
+                for (int i = 0; i < _typeCount; i++)
+                {
+                    var skin = t < skins.Length && skins[t] != null && i < skins[t].Length ? skins[t][i] : UnitSkinCatalog.ByType[i].Default;
+                    skin = UnitSkinCatalog.ByType[i].Sanitize(skin);
+                    if (!cache.TryGetValue((i, skin), out var mesh)) cache[(i, skin)] = mesh = UnitMeshes.Build(types[i], skin);
+                    meshes[t * _typeCount + i] = mesh;
+                }
+            return meshes;
         }
 
     }

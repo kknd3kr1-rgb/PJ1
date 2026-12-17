@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using PJ1.Simulation;
+using Unity.Burst;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
+using Unity.Jobs;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -29,7 +33,7 @@ namespace PJ1.Presentation
             ForestColor = Hex(0x56803a), CliffColor = Hex(0x8f8475), ValleyColor = Hex(0x6f9a46), CanyonColor = Hex(0xb08f62),
             DirtColor = Hex(0xa88f5f), RockColor = Hex(0x8f8475), RockDarkColor = Hex(0x6e6458), SkirtColor = Hex(0x7a6448);
 
-        public TerrainData Map { get; private set; }
+        public TerrainMap Map { get; private set; }
 
         /// <summary>모서리 높이 ((W+1)×(H+1)). 유닛·나무 높이 계산용으로 Job 에서도 읽는다.</summary>
         public NativeArray<float> CornerHeights => _corner;
@@ -39,51 +43,64 @@ namespace PJ1.Presentation
         private Color[] _cellColor = Array.Empty<Color>(), _cornerColor = Array.Empty<Color>();
         private Vector3[] _cornerNormal = Array.Empty<Vector3>();
         private Material _material;
-        private Texture2D _fogTexture;
+        private Texture2D _fogTexture, _cellTex, _roadTex;
+        private MeshFilter[] _chunkFilters = Array.Empty<MeshFilter>();
+        private ushort[] _snapshot = Array.Empty<ushort>();   // 칸 종류 | 산 단계 << 8 (바뀐 칸 찾기용)
+        private float _checkTimer;
+        private int _seenVersion = -1;   // TerrainMap.Version: 그대로면 칸 비교를 건너뛴다
+
+        /// <summary>
+        /// 지형 칸이 바뀌어(길 건설 등) 화면을 고친 뒤 부른다. 인자 = 바뀐 칸을 감싼 사각형 (칸 좌표).
+        /// 숲 그리기가 그 안의 나무를 다시 심는다.
+        /// </summary>
+        public event Action<RectInt> CellsChanged;
+
+        /// <summary>바뀐 칸을 찾는 주기 (초).</summary>
+        public const float ChangeCheckInterval = 0.5f;
 
         private static Color WithAlpha(Color c, float a) { c.a = a; return c; }
 
         private static Color Hex(int rgb) => new Color(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f);
 
-        public static Color ColorOf(CellType type) => type switch
+        public static Color ColorOf(TerrainType type) => type switch
         {
-            CellType.Field => FieldColor,
-            CellType.DirtRoad => DirtRoadColor,
-            CellType.PavedRoad => PavedColor,
-            CellType.Forest => ForestColor,
-            CellType.Mountain => MountainColors[0],
-            CellType.Cliff => CliffColor,
-            CellType.Valley => ValleyColor,
-            CellType.Canyon => CanyonColor,
+            TerrainType.Field => FieldColor,
+            TerrainType.DirtRoad => DirtRoadColor,
+            TerrainType.PavedRoad => PavedColor,
+            TerrainType.Forest => ForestColor,
+            TerrainType.Mountain => MountainColors[0],
+            TerrainType.Cliff => CliffColor,
+            TerrainType.Valley => ValleyColor,
+            TerrainType.Canyon => CanyonColor,
             _ => Color.magenta,
         };
 
-        public static Color ColorOf(TerrainData map, int x, int y)
-            => map[x, y] == CellType.Mountain ? MountainColors[math.clamp(map.MountainLevelAt(x, y), 1, 5) - 1] : ColorOf(map[x, y]);
+        public static Color ColorOf(TerrainMap map, int x, int y)
+            => map[x, y] == TerrainType.Mountain ? MountainColors[math.clamp(map.MountainLevelAt(x, y), 1, 5) - 1] : ColorOf(map[x, y]);
 
-        public static float HeightOf(TerrainData map, int x, int y) => map[x, y] switch
+        public static float HeightOf(TerrainMap map, int x, int y) => map[x, y] switch
         {
-            CellType.Mountain => map.MountainLevelAt(x, y) * MountainStepHeight,
-            CellType.Cliff => CliffHeight,
-            CellType.Valley => -1.2f,
-            CellType.Canyon => -1.2f,
+            TerrainType.Mountain => map.MountainLevelAt(x, y) * MountainStepHeight,
+            TerrainType.Cliff => CliffHeight,
+            TerrainType.Valley => -1.2f,
+            TerrainType.Canyon => -1.2f,
             _ => 0f,
         };
 
         /// <summary>칸 종류별 얼룩 세기 (칸 텍스처 알파). 풀밭일수록 얼룩·흙 자국이 많다.</summary>
-        private static float DetailOf(TerrainData map, int x, int y) => map[x, y] switch
+        private static float DetailOf(TerrainMap map, int x, int y) => map[x, y] switch
         {
-            CellType.Field => 1f,
-            CellType.Valley => 1f,
-            CellType.Forest => 0.4f,
-            CellType.Mountain => map.MountainLevelAt(x, y) <= 2 ? 0.6f : 0.3f,
-            CellType.Canyon => 0.3f,
+            TerrainType.Field => 1f,
+            TerrainType.Valley => 1f,
+            TerrainType.Forest => 0.4f,
+            TerrainType.Mountain => map.MountainLevelAt(x, y) <= 2 ? 0.6f : 0.3f,
+            TerrainType.Canyon => 0.3f,
             _ => 0f,
         };
 
-        private static bool IsRoad(CellType t) => t is CellType.DirtRoad or CellType.PavedRoad;
+        private static bool IsRoad(TerrainType t) => t is TerrainType.DirtRoad or TerrainType.PavedRoad;
 
-        public void Build(TerrainData map)
+        public void Build(TerrainMap map)
         {
             Map = map;
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -92,8 +109,8 @@ namespace PJ1.Presentation
 
             var shader = Resources.Load<Shader>("PJ1/Terrain");
             _material = new Material(shader) { name = "PJ1 Terrain" };
-            _material.SetTexture("_CellTex", BuildCellTexture());
-            _material.SetTexture("_RoadTex", BuildRoadTexture());
+            _material.SetTexture("_CellTex", _cellTex = BuildCellTexture());
+            _material.SetTexture("_RoadTex", _roadTex = BuildRoadTexture());
             _material.SetTexture("_GrassTex", Resources.Load<Texture2D>("PJ1/terrain_grass"));
             _material.SetTexture("_DetailTex", Resources.Load<Texture2D>("PJ1/terrain_detail"));
             _material.SetVector("_CellUV", new Vector4(1f / map.Width, 1f / map.Height));
@@ -115,11 +132,14 @@ namespace PJ1.Presentation
             long tTex = sw.ElapsedMilliseconds;
 
             BuildChunks();
+            _snapshot = new ushort[map.Width * map.Height];
+            for (int y = 0; y < map.Height; y++)
+                for (int x = 0; x < map.Width; x++) _snapshot[y * map.Width + x] = KeyOf(x, y);
             Debug.Log($"[지형] {map.Width}×{map.Height}칸: 높이·법선 {tHeights}ms, 텍스처 {tTex - tHeights}ms, 메시 {sw.ElapsedMilliseconds - tTex}ms");
         }
 
         /// <summary>시야 격자를 안개 텍스처로 올린다 (0 미탐색 → 0, 1 탐색됨 → 128, 2 보임 → 255).</summary>
-        public void UpdateFog(NativeArray<byte> states)
+        public void UpdateFog(NativeArray<byte>.ReadOnly states)
         {
             var data = _fogTexture.GetPixelData<byte>(0);
             for (int i = 0; i < data.Length; i++) data[i] = states[i] switch { 0 => (byte)0, 1 => (byte)128, _ => (byte)255 };
@@ -206,10 +226,17 @@ namespace PJ1.Presentation
         private Texture2D BuildCellTexture()
         {
             int w = Map.Width, h = Map.Height;
-            var px = new Color32[w * h];
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false, false)
+            { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "PJ1 Cell Colors" };
+            var px = tex.GetPixelData<Color32>(0);
             for (int y = 0; y < h; y++)
-                for (int x = 0; x < w; x++)
-                {
+                for (int x = 0; x < w; x++) px[y * w + x] = CellPixel(x, y);
+            tex.Apply(false, false);   // 길이 지어지면 부분만 고치려고 읽기 가능하게 둔다
+            return tex;
+        }
+
+        private Color32 CellPixel(int x, int y)
+        {
                     Color c;
                     if (!IsRoad(Map[x, y])) c = WithAlpha(ColorOf(Map, x, y), DetailOf(Map, x, y));
                     else
@@ -224,90 +251,127 @@ namespace PJ1.Presentation
                             }
                         c = n == 0 ? FieldColor : new Color(r / n, g / n, b / n, a / n);
                     }
-                    px[y * w + x] = c;
-                }
-            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false, false)
-            { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "PJ1 Cell Colors" };
-            tex.SetPixels32(px);
-            tex.Apply(false, true);
-            return tex;
+                    return c;
         }
 
         /// <summary>길 표시 텍스처 (R = 길, G = 포장길). 칸 단위 계단을 4배 해상도에서 흐려 두고 셰이더가 문턱으로 잘라 곡선으로 만든다.</summary>
         private Texture2D BuildRoadTexture()
         {
-            int s = RoadTexScale, w = Map.Width * s, h = Map.Height * s;
-            var road = new float[w * h];
-            var paved = new byte[w * h];
-            for (int cy = 0; cy < Map.Height; cy++)
-                for (int cx = 0; cx < Map.Width; cx++)
-                {
-                    var t = Map[cx, cy];
-                    if (!IsRoad(t)) continue;
-                    byte pv = t == CellType.PavedRoad ? (byte)255 : (byte)0;
-                    for (int y = cy * s; y < cy * s + s; y++)
-                        for (int x = cx * s; x < cx * s + s; x++) { road[y * w + x] = 1f; paved[y * w + x] = pv; }
-                }
-            var tmp = new float[w * h];
-            BoxBlur(road, tmp, w, h, 3);
-            BoxBlur(road, tmp, w, h, 3);
-            var bytes = new byte[w * h * 2];
-            for (int i = 0; i < w * h; i++)
-            {
-                bytes[i * 2] = (byte)(Math.Min(road[i], 1f) * 255f + 0.5f);
-                bytes[i * 2 + 1] = paved[i];   // 포장길 채널은 길 색만 정하므로 흐리지 않는다
-            }
-            var tex = new Texture2D(w, h, TextureFormat.RG16, false, true)
+            int sc = RoadTexScale;
+            var tex = new Texture2D(Map.Width * sc, Map.Height * sc, TextureFormat.RG16, false, true)
             { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "PJ1 Roads" };
-            tex.SetPixelData(bytes, 0);
-            tex.Apply(false, true);
+            _roadTex = tex;
+            UpdateRoads(new RectInt(0, 0, Map.Width, Map.Height));
             return tex;
         }
 
-        /// <summary>가로·세로 상자 흐림. 세로는 열 단위로 걸으면 메모리를 건너뛰어 느리므로 행 단위로 열별 누적합을 민다.</summary>
-        private static void BoxBlur(float[] v, float[] tmp, int w, int h, int r)
+        /// <summary>
+        /// 길 텍스처의 칸 사각형 inner 부분을 다시 계산한다. 흐림이 가장자리에서 어긋나지 않게 둘레 RoadMargin 칸을 더 읽고,
+        /// 결과는 inner 안만 쓴다 (흐림이 닿는 거리 6px < 2칸 = 8px).
+        /// </summary>
+        private void UpdateRoads(RectInt inner)
         {
-            for (int y = 0; y < h; y++)
-            {
-                int row = y * w; float sum = 0; int n = 0;
-                for (int x = 0; x <= Math.Min(r, w - 1); x++) { sum += v[row + x]; n++; }
-                for (int x = 0; x < w; x++)
+            const int margin = 4;
+            int sc = RoadTexScale;
+            var win = new RectInt(math.max(inner.xMin - margin, 0), math.max(inner.yMin - margin, 0), 0, 0);
+            win.xMax = math.min(inner.xMax + margin, Map.Width); win.yMax = math.min(inner.yMax + margin, Map.Height);
+            var cells = new NativeArray<byte>(win.width * win.height, Allocator.TempJob);
+            for (int cy = 0; cy < win.height; cy++)
+                for (int cx = 0; cx < win.width; cx++)
                 {
-                    tmp[row + x] = sum / n;
-                    int add = x + r + 1, rem = x - r;
-                    if (add < w) { sum += v[row + add]; n++; }
-                    if (rem >= 0) { sum -= v[row + rem]; n--; }
+                    var t = Map[win.xMin + cx, win.yMin + cy];
+                    cells[cy * win.width + cx] = t == TerrainType.PavedRoad ? (byte)2 : t == TerrainType.DirtRoad ? (byte)1 : (byte)0;
                 }
-            }
-            var colSum = new float[w];
-            int cnt = 0;
-            for (int y = 0; y <= Math.Min(r, h - 1); y++) { AddRow(colSum, tmp, y * w, w, 1f); cnt++; }
-            for (int y = 0; y < h; y++)
+            int w = win.width * sc, h = win.height * sc;
+            var road = new NativeArray<float>(w * h, Allocator.TempJob);
+            var tmp = new NativeArray<float>(w * h, Allocator.TempJob);
+            var colSum = new NativeArray<float>(w, Allocator.TempJob);
+            new RoadJob
             {
-                int row = y * w; float inv = 1f / cnt;
-                for (int x = 0; x < w; x++) v[row + x] = colSum[x] * inv;
-                int add = y + r + 1, rem = y - r;
-                if (add < h) { AddRow(colSum, tmp, add * w, w, 1f); cnt++; }
-                if (rem >= 0) { AddRow(colSum, tmp, rem * w, w, -1f); cnt--; }
-            }
+                Cells = cells, CellsW = win.width, Scale = sc, W = w, H = h,
+                Road = road, Tmp = tmp, ColSum = colSum, Out = _roadTex.GetPixelData<byte>(0), OutW = Map.Width * sc,
+                OffX = win.xMin * sc, OffY = win.yMin * sc,
+                InnerMin = new int2((inner.xMin - win.xMin) * sc, (inner.yMin - win.yMin) * sc),
+                InnerMax = new int2((inner.xMax - win.xMin) * sc, (inner.yMax - win.yMin) * sc),
+            }.Run();
+            cells.Dispose(); road.Dispose(); tmp.Dispose(); colSum.Dispose();
+            _roadTex.Apply(false, false);
         }
 
-        private static void AddRow(float[] sum, float[] src, int row, int w, float sign)
+        /// <summary>길 텍스처 계산 (Burst): 칸을 Scale 배로 키워 칠하고, 상자 흐림 두 번, R = 흐린 길, G = 포장길(흐리지 않음).</summary>
+        [BurstCompile]
+        private struct RoadJob : IJob
         {
-            for (int x = 0; x < w; x++) sum[x] += src[row + x] * sign;
+            [ReadOnly] public NativeArray<byte> Cells;
+            public int CellsW, Scale, W, H;
+            public NativeArray<float> Road, Tmp, ColSum;
+            [NativeDisableContainerSafetyRestriction] public NativeArray<byte> Out;   // 길 텍스처 전체 (OutW 폭), 창 안 InnerMin~InnerMax 만 쓴다
+            public int OutW, OffX, OffY;
+            public int2 InnerMin, InnerMax;
+
+            public void Execute()
+            {
+                for (int y = 0; y < H; y++)
+                    for (int x = 0; x < W; x++)
+                        Road[y * W + x] = Cells[(y / Scale) * CellsW + x / Scale] != 0 ? 1f : 0f;
+                BoxBlur(3); BoxBlur(3);
+                for (int y = InnerMin.y; y < InnerMax.y; y++)
+                    for (int x = InnerMin.x; x < InnerMax.x; x++)
+                    {
+                        int i = y * W + x, o = (OffY + y) * OutW + OffX + x;
+                        Out[o * 2] = (byte)(math.min(Road[i], 1f) * 255f + 0.5f);
+                        Out[o * 2 + 1] = Cells[(y / Scale) * CellsW + x / Scale] == 2 ? (byte)255 : (byte)0;   // 포장길 채널은 길 색만 정하므로 흐리지 않는다
+                    }
+            }
+
+            /// <summary>가로·세로 상자 흐림. 세로는 행 단위로 열별 누적합을 민다 (메모리를 건너뛰지 않게).</summary>
+            private void BoxBlur(int r)
+            {
+                for (int y = 0; y < H; y++)
+                {
+                    int row = y * W; float sum = 0; int n = 0;
+                    for (int x = 0; x <= math.min(r, W - 1); x++) { sum += Road[row + x]; n++; }
+                    for (int x = 0; x < W; x++)
+                    {
+                        Tmp[row + x] = sum / n;
+                        int add = x + r + 1, rem = x - r;
+                        if (add < W) { sum += Road[row + add]; n++; }
+                        if (rem >= 0) { sum -= Road[row + rem]; n--; }
+                    }
+                }
+                for (int x = 0; x < W; x++) ColSum[x] = 0f;
+                int cnt = 0;
+                for (int y = 0; y <= math.min(r, H - 1); y++) { AddRow(y * W, 1f); cnt++; }
+                for (int y = 0; y < H; y++)
+                {
+                    int row = y * W; float inv = 1f / cnt;
+                    for (int x = 0; x < W; x++) Road[row + x] = ColSum[x] * inv;
+                    int add = y + r + 1, rem = y - r;
+                    if (add < H) { AddRow(add * W, 1f); cnt++; }
+                    if (rem >= 0) { AddRow(rem * W, -1f); cnt--; }
+                }
+            }
+
+            private void AddRow(int row, float sign)
+            {
+                for (int x = 0; x < W; x++) ColSum[x] += Tmp[row + x] * sign;
+            }
         }
 
         private void BuildChunks()
         {
             int w = Map.Width, h = Map.Height;
             var skirt = WithAlpha(SkirtColor.linear, 0f);
+            var filters = new List<MeshFilter>();
             for (int y0 = 0; y0 < h; y0 += ChunkCells)
                 for (int x0 = 0; x0 < w; x0 += ChunkCells)
                 {
                     var mesh = BuildChunkMesh(x0, y0, skirt);
                     var go = new GameObject($"Chunk_{x0 / ChunkCells}_{y0 / ChunkCells}");
                     go.transform.SetParent(transform, false);
-                    go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                    var filter = go.AddComponent<MeshFilter>();
+                    filter.sharedMesh = mesh;
+                    filters.Add(filter);
                     var mr = go.AddComponent<MeshRenderer>();
                     mr.sharedMaterial = _material;
                     mr.shadowCastingMode = ShadowCastingMode.Off;
@@ -315,6 +379,98 @@ namespace PJ1.Presentation
                     mr.lightProbeUsage = LightProbeUsage.Off;
                     mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
                 }
+            _chunkFilters = filters.ToArray();
+        }
+
+        // ---------- 지형 변화 (길 건설 등) ----------
+
+        private ushort KeyOf(int x, int y) => (ushort)((int)Map[x, y] | Map.MountainLevelAt(x, y) << 8);
+
+        private void Update()
+        {
+            if (Map == null || _snapshot.Length == 0) return;
+            _checkTimer += Time.unscaledDeltaTime;
+            if (_checkTimer < ChangeCheckInterval) return;
+            _checkTimer = 0f;
+            if (Map.Version == _seenVersion) return;
+            _seenVersion = Map.Version;
+            int w = Map.Width, h = Map.Height;
+            int minX = int.MaxValue, minY = int.MaxValue, maxX = -1, maxY = -1;
+            bool heightChanged = false;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    ushort key = KeyOf(x, y);
+                    int i = y * w + x;
+                    if (key == _snapshot[i]) continue;
+                    var before = (TerrainType)(_snapshot[i] & 0xff);
+                    float oldH = before == TerrainType.Mountain ? (_snapshot[i] >> 8) * MountainStepHeight : HeightOfType(before);
+                    if (math.abs(oldH - HeightOf(Map, x, y)) > 1e-3f) heightChanged = true;
+                    _snapshot[i] = key;
+                    minX = math.min(minX, x); minY = math.min(minY, y); maxX = math.max(maxX, x); maxY = math.max(maxY, y);
+                }
+            if (maxX < 0) return;
+            ApplyChange(new RectInt(minX, minY, maxX - minX + 1, maxY - minY + 1), heightChanged);
+        }
+
+        private static float HeightOfType(TerrainType t) => t switch
+        {
+            TerrainType.Cliff => CliffHeight,
+            TerrainType.Valley => -1.2f,
+            TerrainType.Canyon => -1.2f,
+            _ => 0f,
+        };
+
+        /// <summary>바뀐 칸 사각형 주변만 다시 그린다: 칸 색 텍스처, 길 텍스처, 정점 색(높이가 바뀌었으면 높이·법선 전체), 걸친 조각 메시.</summary>
+        private void ApplyChange(RectInt changed, bool heightChanged)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            int w = Map.Width, h = Map.Height;
+            // 길 칸은 이웃 땅 색을 쓰므로 한 칸 둘레까지
+            var ring = new RectInt(math.max(changed.xMin - 1, 0), math.max(changed.yMin - 1, 0), 0, 0);
+            ring.xMax = math.min(changed.xMax + 1, w); ring.yMax = math.min(changed.yMax + 1, h);
+            var px = _cellTex.GetPixelData<Color32>(0);
+            for (int y = ring.yMin; y < ring.yMax; y++)
+                for (int x = ring.xMin; x < ring.xMax; x++) px[y * w + x] = CellPixel(x, y);
+            _cellTex.Apply(false, false);
+            UpdateRoads(new RectInt(math.max(changed.xMin - 2, 0), math.max(changed.yMin - 2, 0),
+                math.min(changed.width + 4, w - math.max(changed.xMin - 2, 0)), math.min(changed.height + 4, h - math.max(changed.yMin - 2, 0))));
+
+            if (heightChanged) BuildHeights();
+            else
+            {
+                for (int y = changed.yMin; y < changed.yMax; y++)
+                    for (int x = changed.xMin; x < changed.xMax; x++) _cellColor[y * w + x] = ColorOf(Map, x, y).linear;
+                for (int cy = changed.yMin; cy <= changed.yMax; cy++)
+                    for (int cx = changed.xMin; cx <= changed.xMax; cx++)
+                    {
+                        float r = 0, g = 0, b = 0; int n = 0;
+                        for (int y = cy - 1; y <= cy; y++)
+                            for (int x = cx - 1; x <= cx; x++)
+                            {
+                                if (!Map.InBounds(x, y)) continue;
+                                var c = _cellColor[y * w + x];
+                                r += c.r; g += c.g; b += c.b; n++;
+                            }
+                        _cornerColor[cy * (w + 1) + cx] = new Color(r / n, g / n, b / n, 1f);
+                    }
+            }
+
+            // 걸친 조각 메시 (높이가 바뀌면 이웃 조각의 법선도 바뀌므로 한 칸 둘레까지)
+            var skirt = WithAlpha(SkirtColor.linear, 0f);
+            int chunksX = (w + ChunkCells - 1) / ChunkCells;
+            int c0x = math.max(changed.xMin - 1, 0) / ChunkCells, c1x = math.min(changed.xMax, w - 1) / ChunkCells;
+            int c0y = math.max(changed.yMin - 1, 0) / ChunkCells, c1y = math.min(changed.yMax, h - 1) / ChunkCells;
+            for (int cy = c0y; cy <= c1y; cy++)
+                for (int cx = c0x; cx <= c1x; cx++)
+                {
+                    var f = _chunkFilters[cy * chunksX + cx];
+                    var old = f.sharedMesh;
+                    f.sharedMesh = BuildChunkMesh(cx * ChunkCells, cy * ChunkCells, skirt);
+                    Destroy(old);
+                }
+            CellsChanged?.Invoke(changed);
+            Debug.Log($"[지형] 칸 {changed.width}×{changed.height} 바뀜 → 다시 그림 {sw.ElapsedMilliseconds}ms{(heightChanged ? " (높이 포함)" : "")}");
         }
 
         private Mesh BuildChunkMesh(int x0, int y0, Color skirt)
