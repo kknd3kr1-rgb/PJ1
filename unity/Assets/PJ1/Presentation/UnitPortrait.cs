@@ -23,8 +23,7 @@ namespace PJ1.Presentation
             var desc = new RenderTextureDescriptor(width, height, GraphicsFormat.R8G8B8A8_SRGB, 24) { msaaSamples = msaa };
             Texture = new RenderTexture(desc) { name = "PJ1 UnitPortrait" };
             Texture.Create();
-            _material = new Material(Resources.Load<Shader>("PJ1/Instanced")) { name = "PJ1 Portrait" };
-            UnitMeshes.ApplyMaterial(_material);
+            _material = UnitMeshes.CreateMaterial("PJ1 Portrait");
         }
 
         /// <summary>게임 전(지형이 안개를 넣기 전)에 부른다: 안개 없이 모두 보이게.</summary>

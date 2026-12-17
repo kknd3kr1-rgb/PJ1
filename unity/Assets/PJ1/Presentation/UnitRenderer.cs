@@ -9,8 +9,9 @@ using UnityEngine;
 namespace PJ1.Presentation
 {
     /// <summary>
-    /// 선(스틱) 유닛 그리기. <see cref="Battlefield"/> 의 엔티티를 읽기만 한다.
+    /// 3D 유닛 그리기 (KayKit 로우폴리 모델 + 구운 뼈 동작). <see cref="Battlefield"/> 의 엔티티를 읽기만 한다.
     /// 매 프레임 Burst Job 으로 화면 안 유닛만 골라 개체 버퍼에 담고, (팀, 병종) 스킨 메시마다 한 번씩 그린다 (유닛별 GameObject 없음, 최대 팀 4 × 병종 14 호출).
+    /// 직교 카메라라 모든 유닛이 같은 크기로 보이므로, 줌과 화면 안 유닛 수로 LOD(<see cref="Lod"/>) 하나를 골라 전체에 쓴다.
     /// 스킨은 <see cref="Skins"/> (팀별·병종별, 없으면 <see cref="SkinSettings.ForTeams"/>) 로 Init 때 메시를 만든다.
     /// 위치는 틱 시작 위치(TickStart)와 지금 위치 사이를 <see cref="TickAlpha"/> 로 보간해 틱 사이에도 부드럽게 움직인다.
     /// 방향은 Facing, 걷기는 누적 이동 거리(걸음과 다리가 맞게), 공격은 마지막 공격 뒤 지난 시간으로 셰이더가 움직인다.
@@ -18,10 +19,16 @@ namespace PJ1.Presentation
     /// </summary>
     public sealed class UnitRenderer : MonoBehaviour
     {
-        /// <summary>선 캐릭터 크기 배율 (모델 키 1.8m × 0.55 ≈ 1m, 나무 1.35m 와 어울리게).</summary>
+        /// <summary>유닛 크기 배율 (모델 키 1.8 × 0.55 ≈ 1m, 나무 1.35m 와 어울리게).</summary>
         public const float VisualScale = 0.55f;
-        /// <summary>한 걸음 주기(m): 누적 이동 거리를 이 길이마다 다리 한 번 왕복으로 바꾼다.</summary>
-        private const float StrideLength = 1.4f;
+        /// <summary>걷기 한 주기(두 걸음) 동안 가는 거리(m): 누적 이동 거리를 이 길이마다 걷기 동작 한 번으로 바꾼다.</summary>
+        public const float StrideLength = 0.9f;
+        /// <summary>말 달리기 한 주기 동안 가는 거리(m).</summary>
+        public const float RideStrideLength = 2.2f;
+        /// <summary>LOD 를 고르는 기준: 유닛 1m 가 화면에서 이 픽셀 이상이면 가까운 모델 (0), 다음 값 이상이면 중간 (1), 아니면 먼 모델 (2).</summary>
+        public const float Lod0Pixels = 40f, Lod1Pixels = 15f;
+        /// <summary>화면 안 유닛이 이보다 많으면 한 단계 간단한 LOD 를 쓴다 (내장 그래픽 기준 삼각형 수 제한).</summary>
+        public const int Lod0MaxUnits = 400, Lod1MaxUnits = 2500;
 
         /// <summary>팀 색 (sRGB): 파랑(플레이어), 빨강, 노랑, 보라.</summary>
         public static readonly Color[] TeamColors =
@@ -45,11 +52,13 @@ namespace PJ1.Presentation
         public UnitSkin[][] Skins { get; set; }
 
         public int DrawnCount { get; private set; }
+        /// <summary>이번 프레임에 쓴 LOD (0 가까이 ~ 2 멀리).</summary>
+        public int Lod { get; private set; }
         private int _fogVersion = -1;
 
         private TerrainRenderer _terrain;
         private RtsCameraController _camera;
-        private MultiMeshBatch _batch;
+        private MultiMeshBatch[] _batches;
         private NativeArray<InstanceData> _instances, _sorted;
         private NativeArray<int> _keys, _starts;
         private int _typeCount;
@@ -62,10 +71,10 @@ namespace PJ1.Presentation
         {
             _terrain = terrain;
             _camera = camera;
-            var material = new Material(Resources.Load<Shader>("PJ1/Instanced")) { name = "PJ1 Units" };
-            UnitMeshes.ApplyMaterial(material);
-            _batch = new MultiMeshBatch(BuildMeshes(), material);
-            _starts = new NativeArray<int>(_batch.MeshCount + 1, Allocator.Persistent);
+            var material = UnitMeshes.CreateMaterial();
+            _batches = new MultiMeshBatch[UnitMeshes.LodCount];
+            for (int l = 0; l < _batches.Length; l++) _batches[l] = new MultiMeshBatch(BuildMeshes(l), material);
+            _starts = new NativeArray<int>(_batches[0].MeshCount + 1, Allocator.Persistent);
             _teamColors = new NativeArray<float4>(TeamColors.Length, Allocator.Persistent);
             for (int i = 0; i < TeamColors.Length; i++)
             {
@@ -78,7 +87,7 @@ namespace PJ1.Presentation
         private void LateUpdate()
         {
             var field = Source;
-            if (field == null || _batch == null || !field.World.IsCreated) { DrawnCount = 0; return; }
+            if (field == null || _batches == null || !field.World.IsCreated) { DrawnCount = 0; return; }
             var em = field.EntityManager;
             if (_queryWorld != field.World)
             {
@@ -141,13 +150,24 @@ namespace PJ1.Presentation
             DrawnCount = count[0];
             count.Dispose();
             if (DrawnCount == 0) return;
+            Lod = ChooseLod(_camera.Camera, DrawnCount);
             var center = new Vector3(view.center.x, 0, view.center.y);
-            _batch.Draw(_sorted, DrawnCount, _starts, new Bounds(center, new Vector3(view.width, 40f, view.height)));
+            _batches[Lod].Draw(_sorted, DrawnCount, _starts, new Bounds(center, new Vector3(view.width, 40f, view.height)));
+        }
+
+        /// <summary>유닛 1m 가 화면에서 몇 픽셀인지와 그릴 유닛 수로 LOD 를 고른다.</summary>
+        public static int ChooseLod(Camera cam, int count)
+        {
+            float pixelsPerMeter = cam != null && cam.orthographic ? cam.pixelHeight / (2f * cam.orthographicSize) : 10f;
+            int lod = pixelsPerMeter >= Lod0Pixels ? 0 : pixelsPerMeter >= Lod1Pixels ? 1 : 2;
+            if (lod == 0 && count > Lod0MaxUnits) lod = 1;
+            if (lod == 1 && count > Lod1MaxUnits) lod = 2;
+            return lod;
         }
 
         private void OnDestroy()
         {
-            _batch?.Dispose();
+            if (_batches != null) foreach (var b in _batches) b?.Dispose();
             if (_instances.IsCreated) { _instances.Dispose(); _sorted.Dispose(); _keys.Dispose(); }
             if (_starts.IsCreated) _starts.Dispose();
             if (_teamColors.IsCreated) _teamColors.Dispose();
@@ -205,7 +225,8 @@ namespace PJ1.Presentation
                     var combat = Combats[i];
                     // 방금 친 유닛은 0 부터 커지며 셰이더가 내려친다. 대상이 없으면 쉬는 자세
                     float attack = combat.Target != Entity.Null ? math.min(combat.TimeSinceAttack, 1f) : 1f;
-                    float phase = motion.DistanceTravelled / StrideLength * 6.2831853f;
+                    float stride = Cores[i].Stats.Mounted ? RideStrideLength : StrideLength;
+                    float phase = motion.DistanceTravelled / stride * 6.2831853f;
 
                     float h = TerrainRenderer.HeightAt(Corner, MapW, MapH, CellSize, p);
                     int type = math.clamp(Cores[i].TypeId, 0, TypeCount - 1);   // 능력치로만 만든 유닛(-1)은 첫 병종 모양
@@ -237,20 +258,20 @@ namespace PJ1.Presentation
         /// <summary>
         /// 팀 × 병종 스킨 메시 (번호 = 팀 × 병종 수 + 병종). 같은 병종·같은 스킨이면 메시를 함께 쓴다.
         /// </summary>
-        private Mesh[] BuildMeshes()
+        private Mesh[] BuildMeshes(int lod)
         {
             var types = UnitCatalog.All;
             _typeCount = types.Count;
             int teams = TeamColors.Length;
             var skins = Skins ?? SkinSettings.ForTeams(teams, ViewerTeam >= 0 ? ViewerTeam : 0, 1u);
-            var cache = new System.Collections.Generic.Dictionary<(int, UnitSkin), Mesh>();
+            var cache = new System.Collections.Generic.Dictionary<(int, UnitSkin), Mesh>();   // LOD 마다 따로
             var meshes = new Mesh[teams * _typeCount];
             for (int t = 0; t < teams; t++)
                 for (int i = 0; i < _typeCount; i++)
                 {
                     var skin = t < skins.Length && skins[t] != null && i < skins[t].Length ? skins[t][i] : UnitSkinCatalog.ByType[i].Default;
                     skin = UnitSkinCatalog.ByType[i].Sanitize(skin);
-                    if (!cache.TryGetValue((i, skin), out var mesh)) cache[(i, skin)] = mesh = UnitMeshes.Build(types[i], skin);
+                    if (!cache.TryGetValue((i, skin), out var mesh)) cache[(i, skin)] = mesh = UnitMeshes.Build(types[i], skin, lod);
                     meshes[t * _typeCount + i] = mesh;
                 }
             return meshes;

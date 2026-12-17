@@ -41,18 +41,30 @@ namespace PJ1.Tests
                         Head = o.Heads[n % o.Heads.Length], Top = o.Tops[n % o.Tops.Length], Bottom = o.Bottoms[n % o.Bottoms.Length],
                         Weapon = o.Weapons[n % o.Weapons.Length], Shield = o.Shields[n % o.Shields.Length], Mount = o.Mounts[n % o.Mounts.Length],
                     };
-                    var mesh = UnitMeshes.Build(type, skin);
-                    try
+                    var data = UnitModelData.Shared;
+                    for (int lod = 0; lod < UnitMeshes.LodCount; lod++)
                     {
-                        Assert.Greater(mesh.vertexCount, 100, $"{type.Name} {n}");
-                        Assert.Less(mesh.vertexCount, 4000, $"{type.Name} {n}: 8,000기를 그리기엔 너무 무거움");
-                        var uv = new System.Collections.Generic.List<Vector2>();
-                        mesh.GetUVs(0, uv);
-                        Assert.IsTrue(uv.Exists(p => p.y > 0.5f), $"{type.Name} {n}: 팀 색 면이 있어야 함");
-                        Assert.IsTrue(uv.Exists(p => Mathf.RoundToInt(p.x) == (type.Stats.Mounted ? 14 : 4)), $"{type.Name} {n}: 오른팔(공격 동작)");
-                        if (type.Stats.Mounted) Assert.IsTrue(uv.Exists(p => Mathf.RoundToInt(p.x) == 5), $"{type.Name} {n}: 말 다리");
+                        var mesh = UnitMeshes.Build(type, skin, lod);
+                        try
+                        {
+                            Assert.Greater(mesh.vertexCount, 100, $"{type.Name} {n} L{lod}");
+                            if (lod == UnitMeshes.LodCount - 1)
+                                Assert.Less(mesh.vertexCount, 2000, $"{type.Name} {n}: 먼 LOD 가 8,000기를 그리기엔 너무 무거움");
+                            var colors = new System.Collections.Generic.List<Color32>();
+                            mesh.GetColors(colors);
+                            Assert.IsTrue(colors.Exists(c => c.a > 127), $"{type.Name} {n} L{lod}: 팀 색 면이 있어야 함");
+                            var bones = new System.Collections.Generic.List<Vector4>();
+                            mesh.GetUVs(1, bones);
+                            var clips = new System.Collections.Generic.List<Vector4>();
+                            mesh.GetUVs(2, clips);
+                            var attack = data.Clips[UnitMeshes.AttackClip(skin.Weapon)];
+                            Assert.AreEqual(attack.Start, Mathf.RoundToInt(clips[0].x), $"{type.Name} {n}: 무기에 맞는 공격 동작");
+                            int horseBone = 2 * data.HumanBoneCount;
+                            Assert.AreEqual(type.Stats.Mounted, bones.Exists(b => b.x >= horseBone - 0.5f), $"{type.Name} {n}: 기병만 말 뼈");
+                            if (type.Stats.Mounted) Assert.IsFalse(bones.Exists(b => b.x < data.MountedOffset - 0.5f), $"{type.Name} {n}: 탄 사람은 말 탄 뼈를 쓴다");
+                        }
+                        finally { UnityEngine.Object.DestroyImmediate(mesh); }
                     }
-                    finally { UnityEngine.Object.DestroyImmediate(mesh); }
                 }
             }
         }

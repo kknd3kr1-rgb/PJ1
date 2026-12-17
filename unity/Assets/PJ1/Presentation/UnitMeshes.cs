@@ -1,528 +1,452 @@
+using System.Collections.Generic;
 using PJ1.Simulation;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace PJ1.Presentation
 {
     /// <summary>
-    /// 병종 + 스킨으로 선 캐릭터 메시 만들기 (모델 키 1.8m, +Z 가 앞, +X 가 오른쪽).
-    /// 몸은 가는 막대(선)뿐이고, 갑옷·투구·무기·방패·말만 따로 모양을 낸다.
-    /// 부품 번호(uv0.x): 0 고정, 1·2 다리, 3 왼팔, 4 오른팔+무기, 5·6 말 다리(대각 짝), 13·14 = 말 탄 사람의 왼팔·오른팔 (어깨가 <see cref="MountLift"/> 만큼 위).
-    /// uv0.y = 1 인 면은 셰이더가 팀 색으로 물들인다.
+    /// 병종 + 스킨으로 로우폴리 3D 유닛 메시를 만든다 (모델 키 ≈ 1.8, +Z 가 앞, +X 가 오른쪽).
+    /// 몸·머리·팔다리·투구는 <see cref="UnitModelData"/> 의 부품(KayKit, CC0)을 스킨 부위대로 골라 붙이고,
+    /// 부품에 없는 무기·모자(창·언월도·망치·밀짚모자 등)는 여기서 코드로 만들어 손·머리 뼈에 붙인다.
+    /// 동작은 셰이더(PJ1/UnitModel)가 뼈 텍스처로 움직인다 (유닛별 Animator 없음).
+    /// 정점 데이터: color.a = 팀 색 면(255), uv1 = (뼈0, 뼈1, 뼈0 무게), uv2 = (공격 시작 행, 장면 수, 서기 시작 행, 장면 수), uv3 = (이동 시작 행, 장면 수).
     /// </summary>
     public static class UnitMeshes
     {
-        public const float HipY = 0.9f, ShoulderY = 1.42f;
-        /// <summary>말 탄 사람이 서 있는 사람보다 올라간 높이 (m, 줄이기 전).</summary>
-        public const float MountLift = 0.5f;
-        /// <summary>말 다리가 흔들리는 축 높이.</summary>
-        public const float HorseHipY = 1.08f;
-        private const float T = 0.16f;   // 선 두께 (기본 줌에서도 보이게)
+        /// <summary>LOD 단계 수 (0 = 가까이, 2 = 멀리).</summary>
+        public const int LodCount = 3;
 
-        private static readonly Color SkinC = new(0.86f, 0.8f, 0.72f);
-        private static readonly Color Metal = new(0.8f, 0.81f, 0.85f);
-        private static readonly Color DarkMetal = new(0.5f, 0.51f, 0.55f);
-        private static readonly Color Bronze = new(0.72f, 0.55f, 0.3f);
-        private static readonly Color Wood = new(0.45f, 0.3f, 0.17f);
-        private static readonly Color DarkWood = new(0.3f, 0.2f, 0.12f);
-        private static readonly Color LeatherC = new(0.52f, 0.34f, 0.2f);
-        private static readonly Color Cloth = new(0.36f, 0.33f, 0.27f);
-        private static readonly Color Straw = new(0.88f, 0.78f, 0.45f);
-        private static readonly Color HoodC = new(0.34f, 0.38f, 0.26f);
+        private static readonly Color Metal = new(0.78f, 0.8f, 0.84f);
+        private static readonly Color DarkMetal = new(0.45f, 0.47f, 0.5f);
+        private static readonly Color Bronze = new(0.75f, 0.56f, 0.3f);
+        private static readonly Color Wood = new(0.55f, 0.36f, 0.2f);
+        private static readonly Color DarkWood = new(0.36f, 0.23f, 0.14f);
+        private static readonly Color Straw = new(0.9f, 0.78f, 0.42f);
         private static readonly Color StringC = new(0.92f, 0.9f, 0.82f);
-        private static readonly Color TeamWhite = Color.white;
 
-        /// <summary>셰이더가 쓰는 관절 높이를 재질에 넣는다 (게임·미리보기 공용).</summary>
+        /// <summary>유닛 재질 (게임·미리보기 공용).</summary>
+        public static Material CreateMaterial(string name = "PJ1 Units")
+        {
+            var m = new Material(Resources.Load<Shader>("PJ1/UnitModel")) { name = name };
+            ApplyMaterial(m);
+            return m;
+        }
+
+        /// <summary>뼈 텍스처와 서기 동작 재생 속도를 재질에 넣는다.</summary>
         public static void ApplyMaterial(Material m)
         {
-            m.SetFloat("_HipY", HipY);
-            m.SetFloat("_ShoulderY", ShoulderY);
-            m.SetFloat("_MountLift", MountLift);
-            m.SetFloat("_HorseHipY", HorseHipY);
-            m.SetFloat("_WalkFreq", 0f);   // 걸음 위상은 이동 거리로 준다
+            var d = UnitModelData.Shared;
+            m.SetTexture("_BoneTex", d.BoneTexture);
+            m.SetFloat("_VatFps", d.Fps);
         }
 
-        public static Mesh Build(UnitType type, UnitSkin skin)
+        public static Mesh Build(UnitType type, UnitSkin skin, int lod = 0)
         {
-            var b = new Builder(type.Stats.Mounted);
+            var b = new Builder(UnitModelData.Shared, type.Stats.Mounted, Mathf.Clamp(lod, 0, LodCount - 1));
             b.Make(skin);
-            return b.K.ToMesh($"Unit_{type.Key}_{skin.Head}_{skin.Top}_{skin.Bottom}_{skin.Weapon}_{skin.Shield}_{skin.Mount}");
+            return b.ToMesh($"Unit_{type.Key}_{skin.Head}_{skin.Top}_{skin.Bottom}_{skin.Weapon}_{skin.Shield}_{skin.Mount}_L{lod}",
+                AttackClip(skin.Weapon), IdleClip(skin.Weapon), type.Stats.Mounted ? "ride" : "walk");
         }
+
+        /// <summary>무기별 공격 동작 이름 (units.bytes 의 동작 묶음).</summary>
+        public static string AttackClip(SkinWeapon w) => w switch
+        {
+            SkinWeapon.Spear or SkinWeapon.Glaive or SkinWeapon.Trident => "atk_2h_stab",
+            SkinWeapon.Lance or SkinWeapon.Dagger => "atk_1h_stab",
+            SkinWeapon.Sword or SkinWeapon.Saber or SkinWeapon.ShortSword => "atk_1h_slice",
+            SkinWeapon.Mace or SkinWeapon.Axe => "atk_1h_chop",
+            SkinWeapon.BattleAxe or SkinWeapon.WarHammer or SkinWeapon.Maul or SkinWeapon.Pickaxe => "atk_2h_chop",
+            SkinWeapon.TwinDaggers => "atk_dual",
+            SkinWeapon.Bow or SkinWeapon.Recurve or SkinWeapon.Longbow => "atk_bow",
+            SkinWeapon.Crossbow => "atk_xbow1",
+            _ => "atk_xbow",
+        };
+
+        public static string IdleClip(SkinWeapon w) => w switch
+        {
+            SkinWeapon.Spear or SkinWeapon.Glaive or SkinWeapon.Trident or SkinWeapon.BattleAxe or SkinWeapon.WarHammer or SkinWeapon.Maul => "idle_2h",
+            SkinWeapon.Bow or SkinWeapon.Recurve or SkinWeapon.Longbow => "idle_bow",
+            _ => "idle",
+        };
 
         private sealed class Builder
         {
-            public readonly MeshKit K = new();
+            private readonly UnitModelData _d;
             private readonly bool _mounted;
-            private readonly Vector3 _lift;
-            private readonly float _armL, _armR;
+            private readonly int _lod;
+            private readonly List<Vector3> _pos = new(), _nrm = new();
+            private readonly List<Color32> _col = new();
+            private readonly List<Vector4> _bones = new();
+            private readonly List<int> _idx = new();
 
-            public Builder(bool mounted)
+            public Builder(UnitModelData d, bool mounted, int lod)
             {
+                _d = d;
                 _mounted = mounted;
-                _lift = new Vector3(0, mounted ? MountLift : 0f, 0);
-                _armL = mounted ? 13 : 3;
-                _armR = mounted ? 14 : 4;
+                _lod = lod;
             }
-
-            private Vector3 P(float x, float y, float z) => new Vector3(x, y, z) + _lift;
-            private float HeadY => ShoulderY + 0.27f;
 
             public void Make(UnitSkin s)
             {
-                if (_mounted) Horse(s);
-                Legs(s.Bottom);
-                Torso(s.Top);
                 Head(s.Head);
-                ArmsAndWeapon(s);
-            }
-
-            // ── 다리·몸통·머리 ─────────────────────────────
-
-            private void Legs(SkinBottom bottom)
-            {
-                Color upper = bottom switch { SkinBottom.Bare => SkinC, SkinBottom.Greaves => Cloth, _ => Cloth };
-                Color lower = bottom switch { SkinBottom.Bare => SkinC, SkinBottom.Greaves => Metal, _ => Cloth };
-                for (int side = -1; side <= 1; side += 2)
+                Top(s.Top);
+                Bottom(s.Bottom);
+                Weapon(s.Weapon);
+                Shield(s.Shield);
+                if (_mounted)
                 {
-                    Vector3 hip, knee, foot;
-                    if (_mounted)
-                    {
-                        // 말 등에 걸터앉은 다리 (고정)
-                        K.Part = 0;
-                        hip = P(0.12f * side, HipY, 0); knee = P(0.3f * side, HipY - 0.25f, 0.18f); foot = P(0.27f * side, HipY - 0.55f, 0.02f);
-                    }
-                    else
-                    {
-                        K.Part = side < 0 ? 1 : 2;
-                        hip = new Vector3(0.12f * side, HipY, 0); knee = new Vector3(0.14f * side, HipY * 0.5f, 0); foot = new Vector3(0.16f * side, 0f, 0);
-                    }
-                    K.Bar(hip, knee, T, upper);
-                    K.Bar(knee, foot, bottom == SkinBottom.Greaves ? T * 1.35f : T, lower);
+                    Add("Horse_" + s.Mount switch { SkinMount.Black => "black", SkinMount.White => "white", SkinMount.Dun => "dun", _ => "bay" });
+                    Add("Saddle");
                 }
-                K.Part = 0;
-                if (bottom == SkinBottom.Tasset)
-                    Frustum(P(0, 0, 0), 7, 0.15f, HipY + 0.06f, 0.24f, HipY - 0.28f, LeatherC, false);
             }
 
-            private void Torso(SkinTop top)
+            // ── 부위 고르기 ───────────────────────────
+
+            private void Head(SkinHead h)
             {
-                K.Part = 0;
-                Vector3 hip = P(0, HipY - 0.05f, 0), sh = P(0, ShoulderY + 0.05f, 0);
-                switch (top)
+                switch (h)
                 {
-                    case SkinTop.Tunic:
-                        TeamBar(hip, sh, T * 1.6f);
-                        break;
-                    case SkinTop.Cloak:
-                        TeamBar(hip, sh, T * 1.6f);
-                        K.TeamTint = true;
-                        var c = new Color(0.8f, 0.8f, 0.8f);
-                        float bottomY = _mounted ? HipY - 0.15f : 0.5f;
-                        K.Quad(P(-0.22f, ShoulderY + 0.04f, -0.1f), P(0.22f, ShoulderY + 0.04f, -0.1f),
-                               P(0.32f, bottomY, -0.3f), P(-0.32f, bottomY, -0.3f), MeshKit.Lit(c, new Vector3(0, 0.3f, -1f).normalized));
-                        K.TeamTint = false;
-                        Frustum(P(0, 0, 0), 6, 0.2f, ShoulderY + 0.02f, 0.16f, ShoulderY + 0.1f, LeatherC, false);   // 목 깃
-                        break;
-                    case SkinTop.Leather:
-                        K.Bar(hip, sh, T * 1.9f, LeatherC);
-                        TeamBand(HipY - 0.02f, HipY + 0.1f);                   // 팀 색 허리띠
-                        TeamBand(ShoulderY - 0.12f, ShoulderY + 0.02f);        // 팀 색 어깨띠
-                        break;
-                    case SkinTop.Chain:
-                        K.Bar(hip, sh, T * 1.9f, DarkMetal);
-                        Tabard();
-                        break;
-                    case SkinTop.Scale:
-                        K.Bar(hip, sh, T * 1.95f, Bronze);
-                        TeamBand(HipY - 0.02f, HipY + 0.12f);
-                        Pauldrons(Bronze, 0.09f);
-                        TeamBand(ShoulderY - 0.1f, ShoulderY + 0.03f);
-                        break;
-                    case SkinTop.Plate:
-                        K.Bar(hip, sh, T * 2.1f, Metal);
-                        Tabard();
-                        Pauldrons(Metal, 0.12f);
-                        break;
-                    case SkinTop.Surcoat:
-                        TeamBar(hip + new Vector3(0, -0.12f, 0), sh, T * 2.2f);
-                        K.Bar(P(0, ShoulderY - 0.05f, 0), sh, T * 2.3f, Metal);   // 목 둘레 판금
-                        Pauldrons(Metal, 0.12f);
+                    case SkinHead.Bare: Add("Rogue_Head"); break;
+                    case SkinHead.Headband: Add("Barbarian_Head"); Headband(); break;
+                    case SkinHead.Hood: Add("RogueHooded_Head"); break;
+                    case SkinHead.StrawHat: Add("Rogue_Head"); StrawHat(); break;
+                    case SkinHead.Cap: if (_lod < 2) Add("Knight_Head"); Add("Knight_Helmet"); break;   // 멀리서는 줄인 투구 밖으로 얼굴이 비치지 않게 뺀다
+                    case SkinHead.Kettle: Add("Knight_Head"); KettleHat(); break;
+                    default:
+                        if (_lod == 0) Add("Knight_Head");   // 멀리서는 투구 안의 얼굴을 뺀다 (줄인 투구 사이로 비치지 않게)
+                        Add("Knight_Helmet");
+                        Add("Knight_HelmetVisor");
+                        if (h == SkinHead.PlumedHelm) Plume();
                         break;
                 }
-                // 어깨선
-                K.Bar(P(-0.2f, ShoulderY, 0), P(0.2f, ShoulderY, 0), T, top >= SkinTop.Chain ? DarkMetal : SkinC);
             }
 
-            private void TeamBar(Vector3 a, Vector3 b, float thick)
+            private void Top(SkinTop t)
             {
-                K.TeamTint = true;
-                K.Bar(a, b, thick, TeamWhite);
-                K.TeamTint = false;
-            }
-
-            /// <summary>몸통 둘레 팀 색 띠.</summary>
-            private void TeamBand(float y0, float y1) => TeamBar(P(0, y0, 0), P(0, y1, 0), T * 2.15f);
-
-            /// <summary>앞뒤로 늘어진 팀 색 휘장 (갑옷 위).</summary>
-            private void Tabard()
-            {
-                float half = T * 1.05f;
-                TeamBar(P(0, HipY - 0.2f, half), P(0, ShoulderY - 0.03f, half), 0.15f);
-                TeamBar(P(0, HipY - 0.2f, -half), P(0, ShoulderY - 0.03f, -half), 0.15f);
-            }
-
-            private void Pauldrons(Color c, float r)
-            {
-                K.Blob(P(-0.24f, ShoulderY + 0.01f, 0), r, c, 5, 3);
-                K.Blob(P(0.24f, ShoulderY + 0.01f, 0), r, c, 5, 3);
-            }
-
-            private void Head(SkinHead head)
-            {
-                K.Part = 0;
-                var hc = P(0, HeadY, 0);
-                bool closedHelm = head is SkinHead.Helm or SkinHead.PlumedHelm;
-                if (!closedHelm) K.Blob(hc, 0.17f, SkinC, 5, 3);
-                switch (head)
+                switch (t)
                 {
-                    case SkinHead.Headband:
-                        K.TeamTint = true;
-                        Frustum(hc, 7, 0.175f, 0.0f, 0.172f, 0.07f, TeamWhite, false);
-                        K.TeamTint = false;
+                    case SkinTop.Tunic: Body("Rogue"); break;
+                    case SkinTop.Leather: Body("Ranger"); break;
+                    case SkinTop.Cloak: Body("RogueHooded"); break;
+                    case SkinTop.Chain: Body("Knight", metal: DarkMetal); break;
+                    case SkinTop.Scale: Body("Knight", metal: Bronze); break;
+                    case SkinTop.Plate: Body("Knight"); break;
+                    default: Body("Knight", teamMetal: true); break;   // 판금 위 겉옷: 몸통 판금을 팀 색으로
+                }
+            }
+
+            private void Body(string who, Color? metal = null, bool teamMetal = false)
+            {
+                Add(who + "_Body", metal, teamMetal);
+                Add(who + "_ArmLeft", metal);
+                Add(who + "_ArmRight", metal);
+                Add(who + "_Cape");   // 망토는 모든 병종이 팀 색 (멀리서도 편이 보이게)
+            }
+
+            private void Bottom(SkinBottom b) => Legs(b switch
+            {
+                SkinBottom.Bare => "Barbarian",
+                SkinBottom.Trousers => "Rogue",
+                SkinBottom.Tasset => "Ranger",
+                _ => "Knight",
+            });
+
+            private void Legs(string who)
+            {
+                Add(who + "_LegLeft");
+                Add(who + "_LegRight");
+            }
+
+            private void Weapon(SkinWeapon w)
+            {
+                switch (w)
+                {
+                    case SkinWeapon.Sword: Held("sword_1handed", true); break;
+                    case SkinWeapon.ShortSword: Held("dagger", true, 1.35f); break;
+                    case SkinWeapon.Dagger: Held("dagger", true); break;
+                    case SkinWeapon.TwinDaggers: Held("dagger", true); Held("dagger", false); break;
+                    case SkinWeapon.BattleAxe: Held("axe_2handed", true); break;
+                    case SkinWeapon.Axe: Held("axe_1handed", true); break;
+                    case SkinWeapon.Bow:
+                    case SkinWeapon.Recurve:
+                        Held("bow_withString", false, w == SkinWeapon.Recurve ? 0.85f : 1f);
+                        Add("Ranger_Quiver");
                         break;
-                    case SkinHead.Hood:
-                        Frustum(hc, 7, 0.2f, -0.16f, 0.19f, 0.08f, HoodC, false);
-                        Cone(hc + new Vector3(0, 0.08f, -0.03f), 7, 0.19f, 0.2f, HoodC);
-                        break;
-                    case SkinHead.StrawHat:
-                        Cone(hc + new Vector3(0, 0.07f, 0), 9, 0.36f, 0.2f, Straw);
-                        break;
-                    case SkinHead.Cap:
-                        Frustum(hc, 7, 0.185f, 0.0f, 0.185f, 0.06f, DarkMetal, false);
-                        Cone(hc + new Vector3(0, 0.06f, 0), 7, 0.185f, 0.24f, Metal);
-                        break;
-                    case SkinHead.Kettle:
-                        Cone(hc + new Vector3(0, 0.04f, 0), 9, 0.32f, 0.08f, DarkMetal);
-                        Frustum(hc, 7, 0.18f, 0.04f, 0.12f, 0.2f, Metal, true);
-                        break;
-                    case SkinHead.Helm:
-                    case SkinHead.PlumedHelm:
-                        Frustum(hc, 7, 0.19f, -0.18f, 0.19f, 0.14f, Metal, true);
-                        K.Bar(hc + new Vector3(-0.12f, 0.02f, 0.18f), hc + new Vector3(0.12f, 0.02f, 0.18f), 0.04f, new Color(0.1f, 0.1f, 0.12f));   // 눈 틈
-                        if (head == SkinHead.PlumedHelm)
+                    case SkinWeapon.Longbow: Held("bow_withString", false, 1.4f); Add("Ranger_Quiver"); break;
+                    case SkinWeapon.Crossbow: Held("crossbow_1handed", true); Add("Ranger_Quiver"); break;
+                    case SkinWeapon.Arbalest: Held("crossbow_2handed", true); Add("Ranger_Quiver"); break;
+                    default: ProcWeapon(w); break;
+                }
+            }
+
+            private void Shield(SkinShield s)
+            {
+                if (s == SkinShield.None) return;
+                Held(s switch { SkinShield.Round => "shield_round_color", SkinShield.Kite => "shield_badge_color", _ => "shield_square_color" }, false);
+            }
+
+            // ── 부품 붙이기 ───────────────────────────
+
+            private int HumanBone(int b) => _mounted ? b + _d.MountedOffset : b;
+
+            /// <summary>사람·말 부품을 그대로. metal 이 있으면 채도 낮은 회색(금속) 칸을 그 색으로 바꾸고, teamMetal 이면 팀 색으로.</summary>
+            private void Add(string name, Color? metal = null, bool teamMetal = false)
+            {
+                if (!_d.Parts.TryGetValue(name, out var part)) return;   // 없는 부품(예: 망토 없는 캐릭터)은 건너뛴다
+                var l = part.Lods[Mathf.Min(_lod, part.Lods.Length - 1)];
+                int baseV = _pos.Count;
+                for (int v = 0; v < l.Positions.Length; v++)
+                {
+                    var c = l.Colors[v];
+                    if ((metal.HasValue || teamMetal) && c.a < 128 && IsMetal(c))
+                    {
+                        float lum = Mathf.Max(c.r, Mathf.Max(c.g, c.b)) / 255f;
+                        if (teamMetal) c = new Color32((byte)(lum * 255), (byte)(lum * 255), (byte)(lum * 255), 255);
+                        else
                         {
-                            K.TeamTint = true;
-                            K.Bar(hc + new Vector3(0, 0.14f, 0.05f), hc + new Vector3(0, 0.38f, -0.12f), 0.1f, TeamWhite);
-                            K.Bar(hc + new Vector3(0, 0.38f, -0.12f), hc + new Vector3(0, 0.3f, -0.34f), 0.08f, TeamWhite);
-                            K.TeamTint = false;
+                            var m = metal.Value * (lum / 0.6f);
+                            c = new Color32((byte)Mathf.Clamp(m.r * 255, 0, 255), (byte)Mathf.Clamp(m.g * 255, 0, 255), (byte)Mathf.Clamp(m.b * 255, 0, 255), 0);
                         }
-                        break;
+                    }
+                    _pos.Add(l.Positions[v]);
+                    _nrm.Add(l.Normals[v]);
+                    _col.Add(c);
+                    int b0 = l.Bones[v * 4], b1 = l.Bones[v * 4 + 1];
+                    if (part.Kind == 0) { b0 = HumanBone(b0); b1 = HumanBone(b1); }
+                    _bones.Add(new Vector4(b0, b1, l.Bones[v * 4 + 2] / 255f, 0));
+                }
+                foreach (int i in l.Indices) _idx.Add(baseV + i);
+            }
+
+            private static bool IsMetal(Color32 c)
+            {
+                int mx = Mathf.Max(c.r, Mathf.Max(c.g, c.b)), mn = Mathf.Min(c.r, Mathf.Min(c.g, c.b));
+                return mx > 60 && mx - mn < 40;   // 채도 낮은 회색 (판금)
+            }
+
+            /// <summary>손에 쥐는 물건 (오른손 = handslot.r). 부품 좌표는 손잡이 뼈 기준.</summary>
+            private void Held(string name, bool right, float scale = 1f)
+            {
+                if (!_d.Parts.TryGetValue(name, out var part)) return;
+                var l = part.Lods[Mathf.Min(_lod, part.Lods.Length - 1)];
+                int bone = _d.Bone(right ? "handslot.r" : "handslot.l");
+                var m = _d.HumanBind[bone] * Matrix4x4.Scale(Vector3.one * scale);
+                int hb = HumanBone(bone);
+                int baseV = _pos.Count;
+                for (int v = 0; v < l.Positions.Length; v++)
+                {
+                    _pos.Add(m.MultiplyPoint3x4(l.Positions[v]));
+                    _nrm.Add(m.MultiplyVector(l.Normals[v]).normalized);
+                    _col.Add(l.Colors[v]);
+                    _bones.Add(new Vector4(hb, hb, 1f, 0));
+                }
+                foreach (int i in l.Indices) _idx.Add(baseV + i);
+            }
+
+            // ── 코드로 만드는 부품 (뼈 로컬 좌표: 손잡이 뼈는 +Y 가 칼끝, -X 가 날 쪽) ──
+
+            private Matrix4x4 _local;
+            private int _localBone;
+
+            private void Begin(string bone)
+            {
+                int b = _d.Bone(bone);
+                _local = _d.HumanBind[b];
+                _localBone = HumanBone(b);
+            }
+
+            private bool Simple => _lod >= 2;
+
+            private void Tri(Vector3 a, Vector3 b, Vector3 c, Color col, bool team)
+            {
+                a = _local.MultiplyPoint3x4(a); b = _local.MultiplyPoint3x4(b); c = _local.MultiplyPoint3x4(c);
+                var n = Vector3.Cross(b - a, c - a).normalized;
+                Color32 c32 = col;
+                c32.a = team ? (byte)255 : (byte)0;
+                int i = _pos.Count;
+                _pos.Add(a); _pos.Add(b); _pos.Add(c);
+                for (int k = 0; k < 3; k++) { _nrm.Add(n); _col.Add(c32); _bones.Add(new Vector4(_localBone, _localBone, 1f, 0)); }
+                _idx.Add(i); _idx.Add(i + 1); _idx.Add(i + 2);
+            }
+
+            private void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color col, bool team = false)
+            {
+                Tri(a, b, c, col, team);
+                Tri(a, c, d, col, team);
+            }
+
+            /// <summary>a 에서 b 까지 굵기 t 인 각진 막대 (네모 단면).</summary>
+            private void Bar(Vector3 a, Vector3 b, float t, Color col, bool team = false)
+            {
+                var dir = (b - a).normalized;
+                var side = Vector3.Cross(dir, Mathf.Abs(dir.y) > 0.9f ? Vector3.right : Vector3.up).normalized * (t * 0.5f);
+                var up = Vector3.Cross(side, dir).normalized * (t * 0.5f);
+                Vector3[] o = { side + up, -side + up, -side - up, side - up };
+                for (int i = 0; i < 4; i++)
+                {
+                    var p = o[i]; var q = o[(i + 1) % 4];
+                    Quad(a + p, b + p, b + q, a + q, col, team);
+                }
+                if (!Simple)
+                {
+                    Quad(b + o[0], b + o[3], b + o[2], b + o[1], col, team);
+                    Quad(a + o[0], a + o[1], a + o[2], a + o[3], col, team);
                 }
             }
 
-            // ── 팔·무기 ──────────────────────────────────
-
-            private void ArmsAndWeapon(UnitSkin s)
+            /// <summary>축 +Y 둘레 원뿔대 (cap = 윗면 닫기).</summary>
+            private void Frustum(Vector3 c, int sides, float r0, float y0, float r1, float y1, Color col, bool cap, bool team = false)
             {
-                var w = s.Weapon;
-                Vector3 shL = P(-0.2f, ShoulderY, 0), shR = P(0.2f, ShoulderY, 0);
-                Color armC = s.Top is SkinTop.Plate or SkinTop.Surcoat ? Metal : s.Top is SkinTop.Chain or SkinTop.Scale ? DarkMetal : SkinC;
-                bool bow = w is SkinWeapon.Bow or SkinWeapon.Recurve or SkinWeapon.Longbow;
-                bool xbow = w is SkinWeapon.Crossbow or SkinWeapon.Arbalest;
+                if (Simple) sides = Mathf.Max(4, sides / 2);
+                for (int i = 0; i < sides; i++)
+                {
+                    float a0 = Mathf.PI * 2f * i / sides, a1 = Mathf.PI * 2f * (i + 1) / sides;
+                    var d0 = new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0)); var d1 = new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1));
+                    Quad(c + d0 * r0 + Vector3.up * y0, c + d0 * r1 + Vector3.up * y1, c + d1 * r1 + Vector3.up * y1, c + d1 * r0 + Vector3.up * y0, col, team);
+                    if (cap) Tri(c + Vector3.up * y1, c + d1 * r1 + Vector3.up * y1, c + d0 * r1 + Vector3.up * y1, col, team);
+                }
+            }
 
-                Vector3 lh, rh;
-                if (bow) { lh = P(-0.2f, 1.3f, 0.55f); rh = P(0.03f, 1.38f, 0.12f); }
-                else if (xbow) { lh = P(-0.06f, 1.17f, 0.58f); rh = P(0.1f, 1.13f, 0.22f); }
-                else if (s.Shield != SkinShield.None) { lh = P(-0.3f, 1.08f, 0.28f); rh = P(0.28f, 0.95f, 0.22f); }
-                else if (w == SkinWeapon.Lance) { lh = P(-0.24f, 1.0f, 0.3f); rh = P(0.28f, 1.0f, 0.15f); }
-                else { lh = P(-0.26f, 0.88f, 0.08f); rh = P(0.28f, 0.95f, 0.22f); }
+            private void Cone(Vector3 c, int sides, float r, float h, Color col, bool team = false) => Frustum(c, sides, r, 0, 0.001f, h, col, false, team);
 
-                K.Part = _armL; K.Bar(shL, lh, T, armC);
-                K.Part = _armR; K.Bar(shR, rh, T, armC);
-
-                // 왼손에 드는 것 (방패·활·쌍단검의 왼쪽)
-                K.Part = _armL;
-                if (bow) Bow(lh, w);
-                if (s.Shield != SkinShield.None) Shield(lh + new Vector3(-0.04f, 0.04f, 0.08f), s.Shield);
-                if (w == SkinWeapon.TwinDaggers) Blade(lh, new Vector3(0.1f, 0.75f, 0.65f).normalized, 0.3f, 0.06f, Metal, 0.12f);
-
-                // 오른손 무기 (공격 때 오른팔과 함께 내려친다)
-                K.Part = _armR;
-                var up = new Vector3(0, 0.85f, 0.5f).normalized;   // 칼끝 방향: 앞 위
+            private void ProcWeapon(SkinWeapon w)
+            {
+                Begin("handslot.r");
                 switch (w)
                 {
                     case SkinWeapon.Spear:
+                        Bar(new Vector3(0, -1.0f, 0), new Vector3(0, 1.7f, 0), 0.09f, Wood);
+                        Diamond(new Vector3(0, 1.7f, 0), 0.38f, 0.13f, Metal);
+                        break;
                     case SkinWeapon.Glaive:
+                        Bar(new Vector3(0, -1.0f, 0), new Vector3(0, 1.5f, 0), 0.09f, Wood);
+                        Blade(new Vector3(0, 1.45f, 0), 0.65f, 0.2f, Metal, curved: true);
+                        break;
                     case SkinWeapon.Trident:
-                        Polearm(rh, w);
+                        Bar(new Vector3(0, -1.0f, 0), new Vector3(0, 1.6f, 0), 0.09f, Wood);
+                        Bar(new Vector3(-0.2f, 1.6f, 0), new Vector3(0.2f, 1.6f, 0), 0.07f, Metal);
+                        for (int i = -1; i <= 1; i++) Bar(new Vector3(0.2f * i, 1.58f, 0), new Vector3(0.2f * i, 1.95f, 0), 0.06f, Metal);
                         break;
                     case SkinWeapon.Lance:
-                        K.Bar(P(0.3f, 0.95f, -0.7f), P(0.3f, 1.22f, 2.3f), 0.09f, Wood);
-                        K.Bar(P(0.3f, 1.22f, 2.3f), P(0.3f, 1.25f, 2.55f), 0.11f, Metal);
-                        K.TeamTint = true;   // 깃발
-                        K.Tri(P(0.3f, 1.2f, 2.05f), P(0.3f, 1.2f, 1.7f), P(0.3f, 1.42f, 1.88f), TeamWhite);
-                        K.TeamTint = false;
+                        Bar(new Vector3(0, -0.9f, 0), new Vector3(0, 2.4f, 0), 0.11f, Wood);
+                        Cone(new Vector3(0, 2.4f, 0), 6, 0.08f, 0.35f, Metal);
+                        Frustum(new Vector3(0, 0.15f, 0), 6, 0.08f, 0f, 0.2f, 0.25f, DarkMetal, false);   // 손 가리개
+                        Quad(new Vector3(0, 2.15f, 0), new Vector3(0, 1.75f, 0), new Vector3(0, 1.82f, -0.28f), new Vector3(0, 2.1f, -0.22f), Color.white, true);   // 팀 깃발
                         break;
-                    case SkinWeapon.Sword: Blade(rh, up, 0.78f, 0.07f, Metal, 0.24f); break;
-                    case SkinWeapon.ShortSword: Blade(rh, up, 0.5f, 0.07f, Metal, 0.18f); break;
-                    case SkinWeapon.Saber: Saber(rh, up); break;
-                    case SkinWeapon.Dagger:
-                    case SkinWeapon.TwinDaggers:
-                        Blade(rh, up, 0.32f, 0.06f, Metal, 0.12f); break;
-                    case SkinWeapon.BattleAxe: AxeHead(rh, up, 0.8f, 0.3f, Metal); break;
-                    case SkinWeapon.Axe: AxeHead(rh, up, 0.6f, 0.2f, DarkMetal); break;
-                    case SkinWeapon.Pickaxe:
-                        {
-                            var top = rh + up * 0.62f;
-                            K.Bar(rh - up * 0.12f, top, 0.06f, Wood);
-                            var f = Forward(up);
-                            K.Bar(top - f * 0.26f, top + f * 0.3f, 0.07f, DarkMetal);
-                            break;
-                        }
+                    case SkinWeapon.Saber:
+                        Grip(0.22f);
+                        Blade(new Vector3(0, 0.08f, 0), 1.0f, 0.13f, Metal, curved: true);
+                        break;
                     case SkinWeapon.WarHammer:
-                        {
-                            var top = rh + up * 0.82f;
-                            K.Bar(rh - up * 0.15f, top, 0.065f, Wood);
-                            var f = Forward(up);
-                            K.Bar(top - f * 0.12f, top + f * 0.14f, 0.17f, DarkMetal);
-                            K.Bar(top - f * 0.12f, top - f * 0.3f, 0.06f, DarkMetal);   // 뒤쪽 뿔
-                            break;
-                        }
+                        Bar(new Vector3(0, -0.25f, 0), new Vector3(0, 1.1f, 0), 0.08f, Wood);
+                        Bar(new Vector3(-0.18f, 1.0f, 0), new Vector3(0.12f, 1.0f, 0), 0.2f, DarkMetal);
+                        Bar(new Vector3(0.12f, 1.0f, 0), new Vector3(0.3f, 0.95f, 0), 0.07f, DarkMetal);
+                        break;
                     case SkinWeapon.Mace:
-                        {
-                            var top = rh + up * 0.6f;
-                            K.Bar(rh - up * 0.1f, top, 0.06f, DarkWood);
-                            K.Blob(top + up * 0.06f, 0.12f, DarkMetal, 6, 3);
-                            break;
-                        }
+                        Bar(new Vector3(0, -0.2f, 0), new Vector3(0, 0.8f, 0), 0.08f, DarkWood);
+                        Frustum(new Vector3(0, 0.75f, 0), 8, 0.1f, 0f, 0.17f, 0.12f, DarkMetal, false);
+                        Frustum(new Vector3(0, 0.87f, 0), 8, 0.17f, 0f, 0.08f, 0.14f, DarkMetal, true);
+                        break;
                     case SkinWeapon.Maul:
-                        {
-                            var top = rh + up * 1.0f;
-                            K.Bar(rh - up * 0.2f, top, 0.07f, Wood);
-                            var f = Forward(up);
-                            K.Bar(top - f * 0.2f, top + f * 0.2f, 0.24f, DarkWood);
-                            break;
-                        }
-                    case SkinWeapon.Crossbow:
-                    case SkinWeapon.Arbalest:
-                        Crossbow(rh, w == SkinWeapon.Arbalest);
+                        Bar(new Vector3(0, -0.4f, 0), new Vector3(0, 1.3f, 0), 0.09f, Wood);
+                        Bar(new Vector3(-0.3f, 1.25f, 0), new Vector3(0.3f, 1.25f, 0), 0.32f, DarkWood);
+                        break;
+                    case SkinWeapon.Pickaxe:
+                        Bar(new Vector3(0, -0.2f, 0), new Vector3(0, 0.95f, 0), 0.08f, Wood);
+                        Bar(new Vector3(-0.42f, 0.82f, 0), new Vector3(0, 0.95f, 0), 0.08f, DarkMetal);
+                        Bar(new Vector3(0, 0.95f, 0), new Vector3(0.42f, 0.82f, 0), 0.08f, DarkMetal);
                         break;
                     default:
-                        break;   // 활은 왼손에서 그렸다
-                }
-                if (bow) Quiver();
-            }
-
-            /// <summary>무기 방향(up)에 수직이고 앞쪽을 향하는 방향.</summary>
-            private static Vector3 Forward(Vector3 up) => new Vector3(0, -up.z, up.y).normalized;
-
-            private void Polearm(Vector3 rh, SkinWeapon w)
-            {
-                var a = P(0.28f, 0.6f, -0.35f);
-                var tip = P(0.28f, 1.95f, 0.95f);
-                var d = (tip - a).normalized;
-                K.Bar(a, tip, 0.07f, Wood);
-                if (w == SkinWeapon.Spear)
-                    K.Bar(tip, tip + d * 0.28f, 0.1f, Metal);
-                else if (w == SkinWeapon.Glaive)
-                {
-                    var f = Forward(d);
-                    K.Tri(tip - d * 0.05f, tip + d * 0.5f, tip + f * 0.14f + d * 0.12f, Metal);
-                    K.Tri(tip - d * 0.05f, tip + f * 0.14f + d * 0.12f, tip + f * 0.12f - d * 0.02f, Metal);
-                    K.Tri(tip - d * 0.05f, tip - f * 0.04f + d * 0.4f, tip + d * 0.5f, DarkMetal);
-                }
-                else
-                {
-                    var side = new Vector3(0.16f, 0, 0);
-                    K.Bar(tip - side, tip + side, 0.06f, Metal);
-                    K.Bar(tip, tip + d * 0.3f, 0.06f, Metal);
-                    K.Bar(tip - side, tip - side + d * 0.24f, 0.05f, Metal);
-                    K.Bar(tip + side, tip + side + d * 0.24f, 0.05f, Metal);
+                        Bar(new Vector3(0, -0.2f, 0), new Vector3(0, 1.0f, 0), 0.08f, Wood);
+                        break;
                 }
             }
 
-            /// <summary>손잡이·가로막이·칼날.</summary>
-            private void Blade(Vector3 hand, Vector3 up, float length, float width, Color c, float guard)
+            private void Grip(float guard)
             {
-                K.Bar(hand - up * 0.12f, hand + up * 0.04f, 0.05f, DarkWood);
-                K.Bar(hand + up * 0.05f + new Vector3(-guard * 0.5f, 0, 0), hand + up * 0.05f + new Vector3(guard * 0.5f, 0, 0), 0.05f, DarkMetal);
-                K.Bar(hand + up * 0.06f, hand + up * (0.06f + length), width, c);
+                Bar(new Vector3(0, -0.2f, 0), new Vector3(0, 0.05f, 0), 0.07f, DarkWood);
+                Bar(new Vector3(-guard * 0.5f, 0.06f, 0), new Vector3(guard * 0.5f, 0.06f, 0), 0.06f, Bronze);
             }
 
-            private void Saber(Vector3 hand, Vector3 up)
+            /// <summary>납작한 마름모 창날 (밑 at, 길이 len, 폭 w).</summary>
+            private void Diamond(Vector3 at, float len, float w, Color col)
             {
-                K.Bar(hand - up * 0.12f, hand + up * 0.04f, 0.05f, DarkWood);
-                K.Bar(hand + up * 0.05f + new Vector3(-0.1f, 0, 0), hand + up * 0.05f + new Vector3(0.1f, 0, 0), 0.05f, Bronze);
-                var back = -Forward(up);
-                Vector3 p = hand + up * 0.06f;
-                for (int i = 1; i <= 4; i++)
+                Vector3 tip = at + Vector3.up * len, mid = at + Vector3.up * (len * 0.3f);
+                var x = Vector3.right * w; var z = Vector3.forward * 0.03f;
+                Tri(at, mid + x, tip, col, false); Tri(at, tip, mid - x, col, false);
+                Tri(at + z, tip + z, mid + x, col, false); Tri(at, mid - x + z, tip, col, false);
+                Tri(at, mid + z, mid + x, col, false); Tri(at, mid - x, mid + z, col, false);
+                Tri(mid + x, mid + z, tip, col, false); Tri(mid - x, tip, mid + z, col, false);
+            }
+
+            /// <summary>날 (밑 at, 길이 len, 폭 w): -X 쪽이 날, curved 면 끝이 뒤로 휜다.</summary>
+            private void Blade(Vector3 at, float len, float w, Color col, bool curved)
+            {
+                int seg = Simple ? 2 : 4;
+                Vector3 prevB = at, prevE = at - Vector3.right * w;
+                for (int i = 1; i <= seg; i++)
                 {
-                    float t = i / 4f;
-                    var q = hand + up * (0.06f + 0.72f * t) + back * (0.16f * t * t);
-                    K.Bar(p, q, 0.07f, Metal);
-                    p = q;
+                    float t = i / (float)seg;
+                    float bend = curved ? 0.22f * t * t : 0f;
+                    var back = at + Vector3.up * (len * t) + Vector3.right * bend;
+                    var edge = back - Vector3.right * (w * (1f - 0.85f * t * t));
+                    Quad(prevB, back, edge, prevE, col);
+                    Quad(prevB + Vector3.forward * 0.03f, prevE + Vector3.forward * 0.03f, edge + Vector3.forward * 0.03f, back + Vector3.forward * 0.03f, col);
+                    prevB = back; prevE = edge;
                 }
             }
 
-            private void AxeHead(Vector3 hand, Vector3 up, float length, float size, Color c)
+            // 머리 뼈 로컬: 머리 뼈는 목, 머리 꼭대기는 약 +0.8, 반지름 약 0.42
+            private void Headband()
             {
-                var top = hand + up * length;
-                K.Bar(hand - up * 0.15f, top + up * 0.04f, 0.06f, Wood);
-                var f = Forward(up);
-                K.Quad(top - up * 0.02f, top - up * (size * 0.9f), top - up * (size * 1.1f) + f * size, top + up * (size * 0.15f) + f * size, c);
+                Begin("head");
+                Frustum(new Vector3(0, 0, 0.02f), 10, 0.44f, 0.42f, 0.44f, 0.52f, Color.white, false, true);
             }
 
-            private void Bow(Vector3 hand, SkinWeapon w)
+            private void StrawHat()
             {
-                float h = w == SkinWeapon.Longbow ? 1.85f : w == SkinWeapon.Recurve ? 0.9f : 1.05f;
-                float bulge = w == SkinWeapon.Longbow ? 0.16f : 0.13f;
-                Color c = w == SkinWeapon.Recurve ? DarkWood : Wood;
-                const int seg = 6;
-                Vector3 prev = default, first = default;
-                for (int i = 0; i <= seg; i++)
-                {
-                    float t = i / (float)seg, u = t * 2f - 1f;
-                    float z = bulge * (1f - u * u);
-                    if (w == SkinWeapon.Recurve && Mathf.Abs(u) > 0.7f) z += (Mathf.Abs(u) - 0.7f) * 0.5f;   // 끝이 앞으로 휨
-                    var q = hand + new Vector3(0, u * h * 0.5f, z - bulge * 0.6f);
-                    if (i == 0) first = q; else K.Bar(prev, q, 0.06f, c);
-                    prev = q;
-                }
-                K.Bar(first, prev, 0.025f, StringC);   // 시위
+                Begin("head");
+                Frustum(new Vector3(0, 0, 0), 12, 0.72f, 0.55f, 0.4f, 0.6f, Straw, false);
+                Cone(new Vector3(0, 0.6f, 0), 10, 0.4f, 0.38f, Straw);
+                Frustum(new Vector3(0, 0, 0), 10, 0.41f, 0.6f, 0.38f, 0.66f, Color.white, false, true);   // 팀 색 띠
             }
 
-            private void Quiver()
+            private void KettleHat()
             {
-                K.Part = 0;
-                K.Bar(P(0.1f, HipY + 0.05f, -0.22f), P(0.2f, ShoulderY + 0.12f, -0.26f), 0.12f, LeatherC);
-                K.Bar(P(0.2f, ShoulderY + 0.12f, -0.26f), P(0.22f, ShoulderY + 0.24f, -0.27f), 0.08f, new Color(0.9f, 0.88f, 0.8f));   // 화살 깃
+                Begin("head");
+                Frustum(new Vector3(0, 0, 0), 12, 0.7f, 0.6f, 0.46f, 0.66f, DarkMetal, false);
+                Frustum(new Vector3(0, 0, 0), 10, 0.46f, 0.62f, 0.3f, 0.95f, Metal, true);
             }
 
-            private void Crossbow(Vector3 rh, bool big)
+            private void Plume()
             {
-                float span = big ? 0.5f : 0.36f;
-                Vector3 back = P(0.04f, 1.17f, 0.05f), front = P(0.04f, 1.2f, big ? 0.9f : 0.82f);
-                K.Bar(back, front, 0.08f, Wood);
-                var c = big ? DarkMetal : Wood;
-                Vector3 l = front + new Vector3(-span, 0, -0.1f), r = front + new Vector3(span, 0, -0.1f);
-                K.Bar(l, front, 0.06f, c);
-                K.Bar(front, r, 0.06f, c);
-                K.Bar(l, back + new Vector3(0, 0.03f, 0.35f), 0.02f, StringC);
-                K.Bar(r, back + new Vector3(0, 0.03f, 0.35f), 0.02f, StringC);
-                if (big) K.Bar(back - new Vector3(0, 0, 0.05f), back + new Vector3(0, 0, 0.12f), 0.16f, DarkMetal);   // 감개
+                Begin("head");
+                Bar(new Vector3(0, 1.0f, 0.05f), new Vector3(0, 1.32f, -0.12f), 0.16f, Color.white, true);
+                Bar(new Vector3(0, 1.32f, -0.12f), new Vector3(0, 1.15f, -0.48f), 0.13f, Color.white, true);
             }
 
-            private void Shield(Vector3 c, SkinShield shape)
+            public Mesh ToMesh(string name, string attack, string idle, string move)
             {
-                var n = new Vector3(-0.55f, 0f, 0.83f).normalized;
-                var right = Vector3.Cross(Vector3.up, n).normalized;
-                Vector2[] pts = shape switch
-                {
-                    SkinShield.Round => Circle(0.3f, 8),
-                    SkinShield.Kite => new[] { new Vector2(-0.24f, 0.3f), new Vector2(0.24f, 0.3f), new Vector2(0.26f, 0.06f), new Vector2(0f, -0.48f), new Vector2(-0.26f, 0.06f) },
-                    _ => new[] { new Vector2(-0.23f, 0.34f), new Vector2(0.23f, 0.34f), new Vector2(0.23f, -0.34f), new Vector2(-0.23f, -0.34f) },
-                };
-                // 뒷면(나무) → 앞면(팀 색)
-                Fan(c - n * 0.035f, right, Vector3.up, pts, MeshKit.Lit(Wood, -n), false);
-                Fan(c, right, Vector3.up, pts, MeshKit.Lit(TeamWhite, n, 0.72f, 0.4f, 1.1f), true);
-                if (shape == SkinShield.Round) K.Blob(c + n * 0.03f, 0.08f, Metal, 5, 2);
-                else K.Bar(c + n * 0.01f + Vector3.up * 0.1f - right * 0.24f, c + n * 0.01f + Vector3.up * 0.1f + right * 0.24f, 0.05f, DarkMetal);
-            }
-
-            private static Vector2[] Circle(float r, int sides)
-            {
-                var p = new Vector2[sides];
-                for (int i = 0; i < sides; i++)
-                {
-                    float a = Mathf.PI * 2f * (i + 0.5f) / sides;
-                    p[i] = new Vector2(Mathf.Cos(a) * r, Mathf.Sin(a) * r);
-                }
-                return p;
-            }
-
-            private void Fan(Vector3 c, Vector3 right, Vector3 up, Vector2[] pts, Color col, bool team)
-            {
-                K.TeamTint = team;
-                for (int i = 0; i < pts.Length; i++)
-                {
-                    var a = pts[i]; var b = pts[(i + 1) % pts.Length];
-                    K.Tri(c, c + right * a.x + up * a.y, c + right * b.x + up * b.y, col);
-                }
-                K.TeamTint = false;
-            }
-
-            // ── 말 ───────────────────────────────────────
-
-            private void Horse(UnitSkin s)
-            {
-                Color coat = s.Mount switch
-                {
-                    SkinMount.Black => new Color(0.18f, 0.16f, 0.15f),
-                    SkinMount.White => new Color(0.84f, 0.82f, 0.78f),
-                    SkinMount.Dun => new Color(0.72f, 0.6f, 0.4f),
-                    _ => new Color(0.47f, 0.29f, 0.16f),
-                };
-                Color mane = s.Mount == SkinMount.White ? new Color(0.6f, 0.58f, 0.55f) : new Color(0.12f, 0.1f, 0.09f);
-                bool barding = s.Top is SkinTop.Plate or SkinTop.Surcoat;
-
-                K.Part = 0;
-                K.Bar(new Vector3(0, 1.15f, -0.62f), new Vector3(0, 1.2f, 0.58f), 0.3f, coat);          // 몸통
-                K.Bar(new Vector3(0, 1.2f, 0.52f), new Vector3(0, 1.72f, 0.88f), 0.17f, coat);           // 목
-                K.Bar(new Vector3(0, 1.74f, 0.86f), new Vector3(0, 1.48f, 1.2f), 0.15f, coat);           // 머리
-                K.Bar(new Vector3(0, 1.32f, 0.5f), new Vector3(0, 1.84f, 0.84f), 0.06f, mane);          // 갈기
-                K.Bar(new Vector3(0, 1.22f, -0.66f), new Vector3(0, 0.72f, -0.86f), 0.07f, mane);       // 꼬리
-                if (barding) K.Bar(new Vector3(0, 1.76f, 0.87f), new Vector3(0, 1.5f, 1.21f), 0.17f, Metal);   // 머리 갑옷
-
-                // 다리: 대각 짝으로 흔든다
-                for (int i = 0; i < 4; i++)
-                {
-                    float x = (i % 2 == 0 ? -1 : 1) * 0.12f, z = i < 2 ? 0.48f : -0.5f;
-                    bool pairA = (i == 0 || i == 3);
-                    K.Part = pairA ? 5 : 6;
-                    K.Bar(new Vector3(x, 1.12f, z), new Vector3(x * 1.08f, 0f, z + 0.04f), 0.09f, coat);
-                }
-                K.Part = 0;
-
-                // 안장 천 (팀 색) 또는 마갑
-                K.TeamTint = true;
-                float z0 = barding ? -0.66f : -0.28f, z1 = barding ? 0.62f : 0.26f, y1 = barding ? 0.78f : 0.92f;
-                for (int side = -1; side <= 1; side += 2)
-                {
-                    float x0 = 0.16f * side, x1 = (barding ? 0.2f : 0.18f) * side;
-                    K.Quad(new Vector3(x0, 1.36f, z0), new Vector3(x0, 1.36f, z1), new Vector3(x1, y1, z1), new Vector3(x1, y1, z0),
-                        MeshKit.Lit(new Color(0.85f, 0.85f, 0.85f), new Vector3(side, 0.2f, 0).normalized));
-                }
-                K.Quad(new Vector3(-0.16f, 1.36f, z0), new Vector3(0.16f, 1.36f, z0), new Vector3(0.16f, 1.36f, z1), new Vector3(-0.16f, 1.36f, z1),
-                    MeshKit.Lit(new Color(0.85f, 0.85f, 0.85f), Vector3.up));
-                K.TeamTint = false;
-            }
-
-            // ── 도형 도우미 ──────────────────────────────
-
-            /// <summary>center 기준 높이 y0 반지름 r0 에서 y1 반지름 r1 까지의 각진 원뿔대 (cap = 윗면 닫기).</summary>
-            private void Frustum(Vector3 center, int sides, float r0, float y0, float r1, float y1, Color c, bool cap)
-            {
-                for (int i = 0; i < sides; i++)
-                {
-                    float a0 = Mathf.PI * 2f * i / sides, a1 = Mathf.PI * 2f * (i + 1) / sides;
-                    var d0 = new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0)); var d1 = new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1));
-                    Vector3 p00 = center + d0 * r0 + Vector3.up * y0, p01 = center + d1 * r0 + Vector3.up * y0;
-                    Vector3 p10 = center + d0 * r1 + Vector3.up * y1, p11 = center + d1 * r1 + Vector3.up * y1;
-                    var n = ((d0 + d1) * 0.5f + Vector3.up * ((r0 - r1) / Mathf.Max(0.01f, Mathf.Abs(y1 - y0)))).normalized;
-                    K.Quad(p00, p01, p11, p10, MeshKit.Lit(c, n));
-                    if (cap) K.Tri(center + Vector3.up * y1, p11, p10, MeshKit.Lit(c, Vector3.up));
-                }
-            }
-
-            private void Cone(Vector3 baseCenter, int sides, float r, float height, Color c)
-            {
-                var tip = baseCenter + Vector3.up * height;
-                for (int i = 0; i < sides; i++)
-                {
-                    float a0 = Mathf.PI * 2f * i / sides, a1 = Mathf.PI * 2f * (i + 1) / sides;
-                    var d0 = new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0)); var d1 = new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1));
-                    var n = ((d0 + d1) * 0.5f + Vector3.up * (r / Mathf.Max(0.01f, height))).normalized;
-                    K.Tri(tip, baseCenter + d1 * r, baseCenter + d0 * r, MeshKit.Lit(c, n));
-                }
+                var a = _d.Clips[attack]; var i = _d.Clips[idle]; var m = _d.Clips[move];
+                var clip = new Vector4(a.Start, a.Frames, i.Start, i.Frames);
+                var mv = new Vector4(m.Start, m.Frames, 0, 0);
+                var clips = new List<Vector4>(_pos.Count);
+                var moves = new List<Vector4>(_pos.Count);
+                for (int k = 0; k < _pos.Count; k++) { clips.Add(clip); moves.Add(mv); }
+                var mesh = new Mesh { name = name };
+                if (_pos.Count > 65535) mesh.indexFormat = IndexFormat.UInt32;
+                mesh.SetVertices(_pos);
+                mesh.SetNormals(_nrm);
+                mesh.SetColors(_col);
+                mesh.SetUVs(1, _bones);
+                mesh.SetUVs(2, clips);
+                mesh.SetUVs(3, moves);
+                mesh.SetTriangles(_idx, 0, false);
+                // 동작으로 커지는 범위까지 (말 위·칼 끝)
+                mesh.bounds = new Bounds(new Vector3(0, 1.5f, 0), new Vector3(5f, 4.5f, 5f));
+                mesh.UploadMeshData(false);
+                return mesh;
             }
         }
     }
