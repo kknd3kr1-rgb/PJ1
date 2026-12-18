@@ -15,6 +15,8 @@ namespace PJ1.Presentation
     /// 명령이 보이게 (docs/graphics-plan.md 6단계): 오른쪽 클릭한 땅에 퍼지는 고리(이동 초록·공격 이동 빨강·순찰 노랑, 1초)와
     /// 명령 직후 1.5초 동안 고른 유닛의 도착 자리(<see cref="UnitOrder"/>.Slot)에 역할 색 점(근접 흰색·궁병 초록·기병 금색 — 진형 아이콘·부대 카드와 같은 색).
     /// 시뮬레이션은 읽기만 한다. 고리·점 모두 인스턴싱 한 번씩. 명령을 내리는 곳(SelectionController·GameHud)은 <see cref="Notify"/> 한 줄만 부른다.
+    /// 짓기 자리 칸 (사용자 요청 2026-12-18 "못 짓는 부분은 빨간색"): 짓기 자리를 고르는 동안 마우스 아래 건물이 덮을 칸마다 땅에 네모 틀 —
+    /// 지을 수 있는 칸은 초록 틀, 못 짓는 칸(풀밭·흙바닥이 아님·탐색 안 함·다른 건물과 겹침)은 빨간 틀 + 빨간 속 (<see cref="Battlefield.SiteCells"/>).
     /// </summary>
     public sealed class CommandMarkers : MonoBehaviour
     {
@@ -49,8 +51,18 @@ namespace PJ1.Presentation
         public int DotCount { get; private set; }
         public double LastDotMs { get; private set; }
 
+        /// <summary>짓기 자리 칸 색: 지을 수 있음 초록, 못 지음 빨강.</summary>
+        public static readonly Color SiteOkColor = new(0.35f, 0.95f, 0.4f), SiteBadColor = new(1f, 0.16f, 0.1f);
+
+        /// <summary>지난번 그린 짓기 자리 칸 수와 그중 못 짓는 칸 수 (시험용).</summary>
+        public int SiteCellCount => _siteCells.Count;
+        public int SiteBadCount { get; private set; }
+
         PlayGame _game;
         TerrainRenderer _terrain;
+        InstanceBatch _siteFrames, _siteFills;
+        NativeArray<InstanceData> _siteFrameData, _siteFillData;
+        readonly List<(int2 Cell, bool Ok)> _siteCells = new();
         InstanceBatch _rings, _dots;
         Mesh _dotMesh;
         Material _dotMaterial;
@@ -75,6 +87,14 @@ namespace PJ1.Presentation
             _dotMaterial = dotMat;
             _dots = new InstanceBatch(_dotMesh, dotMat);
             _ringData = new NativeArray<InstanceData>(MaxRings * 2, Allocator.Persistent);
+            float cs = game != null && game.Battlefield != null ? game.Battlefield.Terrain.CellSize : 2f;
+            _siteFrames = new InstanceBatch(BuildSiteFrameMesh(cs), ringMat);
+            var fillMat = new Material(Resources.Load<Shader>("PJ1/Instanced")) { name = "PJ1 Build Site Fill", renderQueue = 3100 };
+            fillMat.SetFloat("_WalkFreq", 0f);
+            fillMat.SetFloat("_ZTest", (float)CompareFunction.Always);   // 못 짓는 칸은 건물·나무에 가려도 보이게
+            _siteFills = new InstanceBatch(BuildSiteFillMesh(cs), fillMat);
+            _siteFrameData = new NativeArray<InstanceData>(512, Allocator.Persistent);
+            _siteFillData = new NativeArray<InstanceData>(512, Allocator.Persistent);
             Current = this;
         }
 
@@ -144,6 +164,46 @@ namespace PJ1.Presentation
             float now = Now, zoom = ZoomScale();
             DrawRings(now, zoom);
             DrawDots(now, zoom);
+            var hud = GameHud.Instance;
+            if (hud != null && hud.PlacingKind is BuildingKind kind && hud.PlacingGround is { } ground) ShowBuildSite(kind, ground);
+            else _siteCells.Clear();
+        }
+
+        /// <summary>이 자리에 이 건물을 놓을 때의 칸을 다시 세고 그린다 (미리보기·시험은 직접 부른다).</summary>
+        public void ShowBuildSite(BuildingKind kind, float2 position)
+        {
+            var field = _game != null ? _game.Battlefield : null;
+            if (field == null) return;
+            field.SiteCells(_game.PlayerTeam, kind, position, _siteCells);
+            SiteBadCount = 0;
+            if (_siteCells.Count == 0) return;
+            if (_siteCells.Count > _siteFrameData.Length)
+            {
+                _siteFrameData.Dispose(); _siteFillData.Dispose();
+                _siteFrameData = new NativeArray<InstanceData>(math.ceilpow2(_siteCells.Count), Allocator.Persistent);
+                _siteFillData = new NativeArray<InstanceData>(_siteFrameData.Length, Allocator.Persistent);
+            }
+            var map = field.Terrain;
+            var ok = SiteOkColor.linear;
+            var bad = SiteBadColor.linear;
+            float2 lo = float.MaxValue, hi = float.MinValue;
+            int frames = 0;
+            foreach (var (cell, good) in _siteCells)
+            {
+                var p = map.CenterOf(cell.x, cell.y);
+                float y = (_terrain != null ? _terrain.HeightAt(p) : _game.HeightAt != null ? _game.HeightAt(p) : 0f) + 0.12f;
+                var c = good ? ok : bad;
+                var inst = new InstanceData { PosYaw = new float4(p.x, y, p.y, 0f), Color = new float4(c.r, c.g, c.b, 1f), Anim = new float4(0f, 1f, 0f, 0f) };
+                _siteFrameData[frames++] = inst;
+                if (!good) _siteFillData[SiteBadCount++] = inst;
+                lo = math.min(lo, p); hi = math.max(hi, p);
+            }
+            var center = (lo + hi) * 0.5f;
+            var bounds = new Bounds(new Vector3(center.x, 0f, center.y), new Vector3(hi.x - lo.x + 6f, 400f, hi.y - lo.y + 6f));
+            _siteFrames.Upload(_siteFrameData, frames);
+            _siteFrames.Draw(bounds);
+            _siteFills.Upload(_siteFillData, SiteBadCount);
+            _siteFills.Draw(bounds);
         }
 
         /// <summary>고리: 0.4m 에서 2m 로 퍼지며 1초 뒤 사라진다 (앞 0.25초는 안쪽 고리 하나 더).</summary>
@@ -216,6 +276,32 @@ namespace PJ1.Presentation
             _dots?.Dispose();
             if (_ringData.IsCreated) _ringData.Dispose();
             if (_dotData.IsCreated) { _dotData.Dispose(); _dotShow.Dispose(); }
+            _siteFrames?.Dispose();
+            _siteFills?.Dispose();
+            if (_siteFrameData.IsCreated) _siteFrameData.Dispose();
+            if (_siteFillData.IsCreated) _siteFillData.Dispose();
+        }
+
+        /// <summary>칸 하나 크기의 네모 틀 (바닥에 눕힘, 개체 색으로 물들임).</summary>
+        static Mesh BuildSiteFrameMesh(float cs)
+        {
+            var k = new MeshKit { TeamTint = true };
+            float h = cs * 0.46f, t = cs * 0.07f;
+            void Bar(float x0, float z0, float x1, float z1) => k.Quad(new Vector3(x0, 0, z0), new Vector3(x0, 0, z1), new Vector3(x1, 0, z1), new Vector3(x1, 0, z0), Color.white);
+            Bar(-h, -h, h, -h + t);
+            Bar(-h, h - t, h, h);
+            Bar(-h, -h + t, -h + t, h - t);
+            Bar(h - t, -h + t, h, h - t);
+            return k.ToMesh("BuildSiteFrame");
+        }
+
+        /// <summary>못 짓는 칸 속을 채우는 조금 작은 네모.</summary>
+        static Mesh BuildSiteFillMesh(float cs)
+        {
+            var k = new MeshKit { TeamTint = true };
+            float h = cs * 0.3f;
+            k.Quad(new Vector3(-h, 0, -h), new Vector3(-h, 0, h), new Vector3(h, 0, h), new Vector3(h, 0, -h), new Color(0.75f, 0.75f, 0.75f));
+            return k.ToMesh("BuildSiteFill");
         }
 
         /// <summary>반지름 1m 의 고리 (바닥에 눕힘, 양면, 개체 색으로 물들임). 개체 배율 = 반지름.</summary>

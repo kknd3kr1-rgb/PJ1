@@ -33,6 +33,12 @@ namespace PJ1.Presentation
         /// </summary>
         public static bool TakesClick(Vector2 screen) => Instance != null && Instance.Takes(screen);
 
+        /// <summary>짓기 자리를 고르는 중이면 그 건물 종류 (짓기 자리 칸을 그리는 CommandMarkers 가 읽는다).</summary>
+        public BuildingKind? PlacingKind => _pending == Pending.Build ? _buildKind : (BuildingKind?)null;
+
+        /// <summary>짓기 자리를 고르는 중 마우스 아래 땅 (HUD 위거나 땅이 없으면 null). 커서 안내를 만들 때 함께 정한다.</summary>
+        public float2? PlacingGround { get; private set; }
+
         private enum Pending { None, AttackMove, Skill, Build, Road }
 
         /// <summary>숫자 키를 HUD 가 쓰는 중인지 (병영을 고르면 1~8 이 훈련). 이때 <see cref="ControlGroups"/> 는 숫자로 고르지 않는다.</summary>
@@ -450,7 +456,8 @@ namespace PJ1.Presentation
                 case Pending.Build:
                 {
                     var type = BuildingCatalog.Of(_buildKind);
-                    var r = OverHud(screen) || Selection.GroundAt(screen) is not { } g ? PlaceResult.Ok : Field.CanPlace(_game.PlayerTeam, _buildKind, g);
+                    PlacingGround = OverHud(screen) ? null : Selection.GroundAt(screen);
+                    var r = PlacingGround is not { } g ? PlaceResult.Ok : Field.CanPlace(_game.PlayerTeam, _buildKind, g);
                     _cursorHint = $"{type.Name} ({type.Cost}): " + (r == PlaceResult.Ok ? "클릭해 짓기" : PlaceText(r));
                     break;
                 }

@@ -94,6 +94,13 @@ namespace PJ1.EditorTools
                 Check(markers.LastKind == CommandMarkKind.Move && math.distance(markers.LastTarget, ground) < 0.01f && markers.PendingDots == ordered && ordered > 0,
                     $"이동 명령 표시: 초록 고리가 클릭 지점, 도착 자리 점 {markers.PendingDots}/{ordered}개");
 
+                // 짓기 자리 칸 (사용자 요청 2026-12-18): 클릭 지점에 농장 자리 칸이 그려지고, 맵 구석(탐색 안 함)은 모두 빨강
+                markers.ShowBuildSite(BuildingKind.Farm, ground);
+                Check(markers.SiteCellCount > 0, $"짓기 자리 칸 {markers.SiteCellCount}개 (못 짓는 칸 {markers.SiteBadCount}개)");
+                var corner = field.Terrain.CenterOf(2, 2);
+                markers.ShowBuildSite(BuildingKind.Farm, corner);
+                Check(markers.SiteCellCount > 0 && markers.SiteBadCount == markers.SiteCellCount, $"탐색 안 한 맵 구석은 모든 칸이 빨강 ({markers.SiteBadCount}/{markers.SiteCellCount})");
+
                 // 5) 도착: 모두 멈추고, 무리 중심이 목표 가까이, 가장 먼 유닛도 대열 크기 안
                 float side = math.ceil(math.sqrt(UnitsPerTeam)) * PlaySession.FormationSpacing;
                 bool arrived = false;

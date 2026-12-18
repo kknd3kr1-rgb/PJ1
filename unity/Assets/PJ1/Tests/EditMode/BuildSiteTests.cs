@@ -55,6 +55,31 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 칸별_판정은_짓기_검사와_같다()
+        {
+            // 화면의 초록·빨강 칸(SiteCells): 빨간 칸이 하나라도 있으면 못 짓고, 모두 초록이면 지을 수 있다
+            using var field = Make();
+            Assert.That(field.PlaceBuilding(0, BuildingKind.Farm, new float2(0, 0), out _), Is.EqualTo(PlaceResult.Ok));
+            var cells = new System.Collections.Generic.List<(int2 Cell, bool Ok)>();
+            foreach (var kind in new[] { BuildingKind.Farm, BuildingKind.Barracks, BuildingKind.PlainFort })
+                for (float x = -24; x <= 40; x += 3)
+                    for (float y = -14; y <= 36; y += 3)
+                    {
+                        var p = new float2(x, y);
+                        var r = field.CanPlace(0, kind, p);
+                        field.SiteCells(0, kind, p, cells);
+                        Assert.That(cells.Count, Is.GreaterThan(0));
+                        bool allOk = cells.TrueForAll(c => c.Ok);
+                        if (r == PlaceResult.Ok) Assert.That(allOk, Is.True, $"{kind} {p}: 지을 수 있는데 빨간 칸");
+                        else if (r == PlaceResult.BadTerrain || r == PlaceResult.Unexplored || r == PlaceResult.Overlap) Assert.That(allOk, Is.False, $"{kind} {p}: {r} 인데 빨간 칸 없음");
+                    }
+            // 농장 옆에 겹치게 놓으면 겹친 쪽 칸만 빨강
+            field.SiteCells(0, BuildingKind.Farm, new float2(6, 0), cells);
+            Assert.That(field.CanPlace(0, BuildingKind.Farm, new float2(6, 0)), Is.EqualTo(PlaceResult.Overlap));
+            Assert.That(cells.Exists(c => !c.Ok) && cells.Exists(c => c.Ok), Is.True, "겹친 쪽만 빨강");
+        }
+
+        [Test]
         public void 지을_수_있는_지형은_풀밭과_흙길뿐이다()
         {
             foreach (TerrainType t in System.Enum.GetValues(typeof(TerrainType)))

@@ -4,7 +4,11 @@
 // uv0.y = 1 이면 팀 색으로 물들임.
 Shader "PJ1/Instanced"
 {
-    Properties { }
+    Properties
+    {
+        // 깊이 비교 (기본 LessEqual = 4). 짓기 자리의 못 짓는 칸은 Always(8) 로 건물·나무 위에도 보이게.
+        [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest ("ZTest", Float) = 4
+    }
     SubShader
     {
         Tags { "RenderType" = "Opaque" "RenderPipeline" = "UniversalPipeline" "Queue" = "Geometry" }
@@ -12,6 +16,7 @@ Shader "PJ1/Instanced"
         {
             Name "Unlit"
             Cull Off
+            ZTest [_ZTest]
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
