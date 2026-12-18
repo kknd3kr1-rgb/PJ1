@@ -49,6 +49,8 @@ namespace PJ1.Presentation
             selection.Init(game, terrain);
             new GameObject("Strategic Overlay").AddComponent<StrategicOverlay>().Init(game, terrain);   // 요충지·적 목격·성문·은신·굶주림 (graphics-plan 2단계)
             new GameObject("Command Markers").AddComponent<CommandMarkers>().Init(game, terrain);   // 명령 고리·도착 자리 점 (graphics-plan 6단계)
+            new GameObject("Squad Banners").AddComponent<SquadBanners>().Init(game, terrain);   // 전장 부대 깃발 (graphics-plan 7단계 18번)
+            new GameObject("Formation Outline").AddComponent<FormationOutline>().Init(game, terrain);   // 고른 부대 진형 덩어리 테두리 (graphics-plan 7단계 19번)
             CaptureMode.StartIfRequested(cam.GetComponent<RtsCameraController>());
             Debug.Log($"[시작] 실행 후 {sinceStart:F2}초에 차리기 시작: 게임 만들기 {tGame}ms, 화면 차리기 {sw.ElapsedMilliseconds - tGame}ms");
             return game;

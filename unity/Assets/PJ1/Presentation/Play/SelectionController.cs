@@ -248,6 +248,7 @@ namespace PJ1.Presentation
             UpdateRightClick(mouse, pos);
             // HUD(미니맵·명령 패널·자리 고르기·건물 클릭)가 가져간 클릭은 선택·명령으로 쓰지 않는다
             if ((mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame) && GameHud.TakesClick(pos)) return;
+            if (mouse.leftButton.wasPressedThisFrame && !PendingAttackMove && SquadBanners.TryClick(pos, shift)) return;   // 전장 부대 깃발 누르기 = 그 부대 고르기 (graphics-plan 7단계 18번)
 
             if (mouse.leftButton.wasPressedThisFrame)
             {

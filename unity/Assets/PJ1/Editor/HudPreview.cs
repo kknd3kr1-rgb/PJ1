@@ -49,7 +49,9 @@ namespace PJ1.EditorTools
             cam.farClipPlane = 2000f;
 
             bool cards = System.Array.IndexOf(args, "-cards") >= 0;   // 부대 카드 9 상태 (graphics-plan 7단계 17번)
-            var game = PlayGame.Create(new PlaySession.Options { Seed = 12345, Teams = 2, UnitsPerTeam = cards ? 2000 : 200 }, cam);
+            bool banners = System.Array.IndexOf(args, "-banners") >= 0;   // 전장 부대 깃발 (graphics-plan 7단계 18번)
+            bool outlines = System.Array.IndexOf(args, "-outlines") >= 0;   // 진형 덩어리 테두리 (graphics-plan 7단계 19번)
+            var game = PlayGame.Create(new PlaySession.Options { Seed = 12345, Teams = 2, UnitsPerTeam = cards ? 2000 : banners || outlines ? 0 : 200 }, cam);
             var field = game.Battlefield;
             var root = PresentationBootstrap.Attach(cam, field, game.PlayerTeam, out var units);
             units.Game = game;
@@ -90,9 +92,11 @@ namespace PJ1.EditorTools
                 Debug.Log($"[HudPreview] {name} → 마우스 {mouse}, 설명 상자: {tip}");
             }
 
-            if (cards)
+            if (cards || banners || outlines)
             {
-                Cards(game, hud, onGui, scale, W, H, Shot);
+                if (cards) Cards(game, hud, onGui, scale, W, H, Shot);
+                else if (outlines) Outlines(game, root.GetComponentInChildren<TerrainRenderer>(), cam, Shot);
+                else Banners(game, hud, root.GetComponentInChildren<TerrainRenderer>(), cam, Shot);
                 GameHud.ScreenOverride = null;
                 Object.DestroyImmediate(hud.gameObject);
                 Object.DestroyImmediate(root);
@@ -125,6 +129,176 @@ namespace PJ1.EditorTools
             Object.DestroyImmediate(game.gameObject);
             Object.DestroyImmediate(camObject);
             target.Release();
+        }
+
+        /// <summary>
+        /// 진형 덩어리 테두리: F1 방진 · F2 횡진 · F3 학익진 (부대마다 따로), F4~F6 전군 횡진 — 모두 골라 테두리를 그린다.
+        /// 병사는 진형 자리로 바로 옮겨 놓는다. 줌 22(부대별 확대)·60(전체) 그림과 다시 세기 시간.
+        /// </summary>
+        static void Outlines(PlayGame game, TerrainRenderer terrain, Camera cam, System.Action<string, Vector2> shot)
+        {
+            var field = game.Battlefield;
+            var em = field.EntityManager;
+            byte me = game.PlayerTeam;
+            var start = game.Session.StartOf(me);
+            var forward = math.normalizesafe(-start, new float2(0, 1));
+            var side = new float2(-forward.y, forward.x);
+            var roster = field.SquadsOf(me);
+            void Put(int index, Entity unit)
+            {
+                if (roster.Squads[index].Preset != null) roster.SetPreset(index, null);
+                roster.EnlistNew(unit, q => q == roster.Squads[index], index);
+            }
+            // 부대마다 창병 120 + 궁병 80 (혼성)
+            var centers = new float2[6];
+            for (int s = 0; s < 6; s++)
+            {
+                centers[s] = s < 3 ? start + forward * 30f + side * ((s - 1) * 45f) : start + forward * 85f + side * ((s - 4) * 30f);
+                for (int k = 0; k < 200; k++)
+                {
+                    var type = k < 120 ? UnitCatalog.Spearman : UnitCatalog.Archer;
+                    Put(s, field.Spawn(type, me, centers[s] + side * ((k % 20 - 9.5f) * 1.1f) - forward * ((k / 20) * 1.1f), forward));
+                }
+            }
+            field.ApplyFormation(me, roster.Squads[0].Units, FormationKind.Box);
+            field.ApplyFormation(me, roster.Squads[1].Units, FormationKind.Line);
+            field.ApplyFormation(me, roster.Squads[2].Units, FormationKind.Crane);
+            field.ApplyFormation(me, roster.Squads[3].Units.Concat(roster.Squads[4].Units).Concat(roster.Squads[5].Units), FormationKind.Line);
+            // 진형 자리로 바로 옮기기
+            for (int s = 0; s < 6; s++)
+                foreach (var u in roster.Squads[s].Units)
+                {
+                    var slot = em.GetComponentData<UnitOrder>(u).Slot;
+                    em.SetComponentData(u, new Position { Value = slot });
+                    em.SetComponentData(u, new TickStart { Value = slot });
+                    em.SetComponentData(u, new Facing { Value = forward });
+                }
+            game.Selection.SetSelection(roster.Squads.Take(6).SelectMany(q => q.Units).ToList());
+
+            var outline = new GameObject("Formation Outline").AddComponent<FormationOutline>();
+            outline.Init(game, terrain);
+            var rts = cam.GetComponent<RtsCameraController>();
+            string[] names = { "box", "line", "crane" };
+            // 가는 선부터 (batchmode 는 앞 그리기가 남으므로 굵은 선이 나중에 덮게)
+            cam.orthographicSize = 22f;
+            outline.Refresh();
+            outline.Draw();
+            for (int s = 0; s < 3; s++)
+            {
+                rts.CenterOn(field.SquadCenter(roster.Squads[s]).Value);
+                shot($"outline_{s + 1}_{names[s]}", new Vector2(-100, -100));
+            }
+            rts.CenterOn(field.SquadCenter(roster.Squads[4]).Value);
+            shot("outline_4_army_line", new Vector2(-100, -100));
+            cam.orthographicSize = 60f;
+            outline.Draw();
+            rts.CenterOn(start + forward * 58f);
+            shot("outline_5_all_zoom60", new Vector2(-100, -100));
+            Debug.Log($"[HudPreview] 테두리: 덩어리 {outline.Blobs}개, 선 조각 {outline.Segments}개");
+
+            const int Runs = 100;
+            double total = 0, worst = 0;
+            for (int i = 0; i < Runs; i++)
+            {
+                outline.Refresh();
+                total += outline.LastRefreshMs; worst = System.Math.Max(worst, outline.LastRefreshMs);
+            }
+            double one = 0, draw = 0;
+            for (int i = 0; i < Runs; i++)
+            {
+                var sw = Stopwatch.StartNew();
+                outline.RefreshSquad(i % 6);
+                one += sw.Elapsed.TotalMilliseconds;
+                sw.Restart();
+                outline.Draw();
+                draw += sw.Elapsed.TotalMilliseconds;
+            }
+            Debug.Log($"[HudPreview] 테두리 (고른 부대 6개 × 200기): 고른 유닛이 바뀔 때 전부 {total / Runs:F3}ms (가장 느림 {worst:F3}ms), 평소 프레임당 = 한 부대 {one / Runs:F3}ms + 그리기 {draw / Runs:F3}ms");
+            Object.DestroyImmediate(outline.gameObject);
+        }
+
+        /// <summary>
+        /// 전장 부대 깃발: 우리 부대 5(F2 고름, F4 굶주림)·적 부대 3(보이는 곳)·우리 정찰대 2, 줌 60·22 그림과 그리기 시간.
+        /// </summary>
+        static void Banners(PlayGame game, GameHud hud, TerrainRenderer terrain, Camera cam, System.Action<string, Vector2> shot)
+        {
+            var field = game.Battlefield;
+            byte me = game.PlayerTeam, foe = (byte)(1 - me);
+            var start = game.Session.StartOf(me);
+            var forward = math.normalizesafe(-start, new float2(0, 1));
+            var side = new float2(-forward.y, forward.x);
+            var roster = field.SquadsOf(me);
+            var enemyRoster = field.SquadsOf(foe);
+            var types = new[] { UnitCatalog.Spearman, UnitCatalog.Archer, UnitCatalog.Swordsman, UnitCatalog.Crossbowman, UnitCatalog.All.First(t => t.Stats.Mounted && t.Id != UnitCatalog.ScoutCavalry.Id) };
+            // 부대 번호를 정해 넣는다 (프리셋을 비워 아무 병종이나)
+            void Put(SquadRoster r, int index, Entity unit)
+            {
+                if (r.Squads[index].Preset != null) r.SetPreset(index, null);
+                r.EnlistNew(unit, q => q == r.Squads[index], index);
+            }
+            // 우리 부대 5: 옆으로 나란히 (부대마다 10×20 = 200기)
+            for (int s = 0; s < 5; s++)
+            {
+                var c = start + forward * 22f + side * ((s - 2) * 14f);
+                for (int k = 0; k < 200; k++)
+                    Put(roster, s, field.Spawn(types[s], me, c + side * ((k % 10 - 4.5f) * 1.1f) - forward * ((k / 10) * 1.1f), forward));
+            }
+            // 적 부대 3: 앞쪽 45m (보이는 곳)
+            for (int s = 0; s < 3; s++)
+            {
+                var c = start + forward * 36f + side * ((s - 1) * 16f);
+                for (int k = 0; k < 200; k++)
+                    Put(enemyRoster, s, field.Spawn(types[s], foe, c + side * ((k % 10 - 4.5f) * 1.1f) + forward * ((k / 10) * 1.1f), -forward));
+            }
+            for (int t = 0; t < 10; t++) field.Tick();   // 시야 갱신 (AI 는 돌리지 않음)
+            var starving = typeof(Squad).GetProperty("Starving");
+            starving.SetValue(roster.Squads[3], true);
+            game.Selection.SetSelection(roster.Squads[1].Units);
+
+            var banners = new GameObject("Squad Banners").AddComponent<SquadBanners>();
+            banners.Init(game, terrain);
+            var rts = cam.GetComponent<RtsCameraController>();
+            rts.CenterOn(start + forward * 32f);
+            foreach (var zoom in new[] { 60f, 22f })
+            {
+                cam.orthographicSize = zoom;
+                banners.Refresh();
+                banners.Follow(10f);   // 바로 제자리로
+                shot($"banners_zoom{zoom:0}", new Vector2(-100, -100));
+                var bs = banners.Banners;
+                Debug.Log($"[HudPreview] 줌 {zoom}: 깃발 {bs.Count}개 (우리 부대 {bs.Count(b => b.Mine && !b.Scout)}, 정찰대 {bs.Count(b => b.Scout)}, 적 {bs.Count(b => !b.Mine)}), 화면 안 {bs.Count(b => b.OnScreen)}, 고름 {string.Join(",", bs.Where(b => b.Selected).Select(b => $"F{b.Index + 1}"))}, 굶주림 {string.Join(",", bs.Where(b => b.Starving).Select(b => $"F{b.Index + 1}"))}");
+            }
+
+            // 시간: 그리기(Repaint), 다시 세기(Refresh, 4프레임마다)
+            const int Runs = 200;
+            double draw = 0, refresh = 0, worst = 0;
+            WithGui(hud, Vector2.zero, EventType.Repaint, () =>
+            {
+                banners.Draw();
+                for (int i = 0; i < Runs; i++)
+                {
+                    var sw = Stopwatch.StartNew();
+                    banners.Draw();
+                    double ms = sw.Elapsed.TotalMilliseconds;
+                    draw += ms; worst = System.Math.Max(worst, ms);
+                }
+            });
+            for (int i = 0; i < Runs; i++)
+            {
+                var sw = Stopwatch.StartNew();
+                banners.Refresh();
+                banners.Follow(0.016f);
+                refresh += sw.Elapsed.TotalMilliseconds;
+            }
+            Debug.Log($"[HudPreview] 깃발 그리기 {banners.Banners.Count}개: 평균 {draw / Runs:F3}ms (가장 느림 {worst:F3}ms), 다시 세기 {refresh / Runs:F3}ms (4프레임마다 → 프레임당 {refresh / Runs / 4:F3}ms), 한도 0.2ms");
+
+            // 클릭: F3 깃발을 누르면 F3 고름
+            var f3 = banners.Banners.First(b => b.Mine && !b.Scout && b.Index == 2);
+            var center = f3.Screen.center;
+            hud.SendMessage("Awake");   // batchmode 에서는 Awake 가 저절로 불리지 않아 GameHud.Instance 가 비어 있다
+            bool took = SquadBanners.TryClick(new Vector2(center.x, cam.pixelHeight - center.y), false);
+            Debug.Log($"[HudPreview] F3 깃발 클릭: {took}, 고른 {game.Selection.Selected.Count}기, F3 부대원만: {game.Selection.Selected.All(u => roster.SquadOf(u) == 2)} (F3 {roster.Squads[2].Count}기)");
+            Object.DestroyImmediate(banners.gameObject);
         }
 
         /// <summary>
@@ -214,7 +388,11 @@ namespace PJ1.EditorTools
         static void DrawGui(GameHud hud, MethodInfo onGui, Vector2 mouse)
         {
             foreach (var type in new[] { EventType.Layout, EventType.Repaint })
-                WithGui(hud, mouse, type, () => onGui.Invoke(hud, null));
+                WithGui(hud, mouse, type, () =>
+                {
+                    if (type == EventType.Repaint && SquadBanners.Current != null) SquadBanners.Current.Draw();   // 전장 깃발은 HUD 아래
+                    onGui.Invoke(hud, null);
+                });
         }
 
         static void WithGui(GameHud hud, Vector2 mouse, EventType type, System.Action draw)

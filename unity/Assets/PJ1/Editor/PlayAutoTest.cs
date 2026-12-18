@@ -235,6 +235,52 @@ namespace PJ1.EditorTools
                 Check(tips.All(t => t.Tip != null), "명령 버튼마다 설명 상자가 있음");
             }
 
+            // 전장 부대 깃발 (graphics-plan 7단계 18번): 부대마다 깃발 하나, 깃발을 누르면 그 부대를 고름
+            {
+                if (GameHud.Instance != hud) hud.SendMessage("Awake");   // batchmode 에서는 Awake 가 돌지 않는다
+                var banners = new GameObject("시험 부대 깃발").AddComponent<SquadBanners>();
+                banners.transform.SetParent(game.transform);
+                banners.Init(game, null);
+                var squads = field.SquadsOf(game.PlayerTeam);
+                int alive = squads.Squads.Count(q => q.Units.Any(field.IsAlive));
+                banners.Refresh();
+                Check(banners.Banners.Count(b => b.Mine && !b.Scout) == alive, $"우리 부대 깃발 {banners.Banners.Count(b => b.Mine && !b.Scout)}개 = 병사가 있는 부대 {alive}개");
+                int pickIndex = banners.Banners.Where(b => b.Mine && !b.Scout).Select(b => b.Index).DefaultIfEmpty(-1).Last();
+                if (pickIndex >= 0)
+                {
+                    rts.CenterOn(banners.Banners.First(b => b.Mine && !b.Scout && b.Index == pickIndex).Target);
+                    banners.Refresh();
+                    banners.Follow(10f);
+                    banners.Layout();
+                    var flag = banners.Banners.First(b => b.Mine && !b.Scout && b.Index == pickIndex);
+                    selection.ClearSelection();
+                    var c = flag.Screen.center;
+                    bool took = SquadBanners.TryClick(new Vector2(c.x, rts.GetComponent<Camera>().pixelHeight - c.y), additive: false);
+                    Check(took && flag.OnScreen && selection.Selected.Count > 0 && selection.Selected.All(u => squads.SquadOf(u) == pickIndex),
+                        $"F{pickIndex + 1} 깃발 클릭 → F{pickIndex + 1} 부대 {selection.Selected.Count}기 고름 (눌림 {took}, 화면 안 {flag.OnScreen}, 자리 {flag.Screen})");
+                }
+                Object.DestroyImmediate(banners.gameObject);
+            }
+
+            // 진형 덩어리 테두리 (graphics-plan 7단계 19번): 고른 부대마다 덩어리 하나, 안 고르면 없음
+            {
+                var outline = new GameObject("시험 진형 테두리").AddComponent<FormationOutline>();
+                outline.transform.SetParent(game.transform);
+                outline.Init(game, null);
+                var squads = field.SquadsOf(game.PlayerTeam);
+                var full = squads.Squads.Where(q => q.Units.Count(field.IsAlive) >= 3).ToList();
+                selection.ClearSelection();
+                outline.Refresh();
+                Check(outline.Blobs == 0 && outline.Segments == 0, "고른 부대가 없으면 테두리 없음");
+                if (full.Count > 0)
+                {
+                    selection.SetSelection(full[0].Units.Where(field.IsAlive).ToList());
+                    outline.Refresh();
+                    Check(outline.Blobs == 1 && outline.Segments >= 8, $"부대 하나 고름 → 테두리 덩어리 {outline.Blobs}개, 선 조각 {outline.Segments}개");
+                }
+                Object.DestroyImmediate(outline.gameObject);
+            }
+
             // 일꾼 캐기: 일꾼을 고르고 가까운 숲을 오른쪽 클릭 (화면 밖이면 같은 명령을 직접)
             var workers = field.UnitsOf(game.PlayerTeam).Where(e => field.TypeOf(e)?.Id == UnitCatalog.Worker.Id).ToList();
             if (workers.Count > 0 && field.FindResource(ResourceKind.Wood, field.PositionOf(workers[0]), 400f) is float2 wood)
