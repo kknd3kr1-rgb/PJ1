@@ -36,7 +36,10 @@ namespace PJ1.Presentation
         private enum Pending { None, AttackMove, Skill, Build, Road }
 
         /// <summary>숫자 키를 HUD 가 쓰는 중인지 (병영을 고르면 1~8 이 훈련). 이때 <see cref="ControlGroups"/> 는 숫자로 고르지 않는다.</summary>
-        public static bool UsesDigitKeys => Instance != null && Instance.BarracksSelected;
+        public static bool UsesDigitKeys => Instance != null && Instance.DigitKeysTaken;
+
+        /// <summary>이 HUD 가 숫자 키를 쓰는 중인지 (병영 훈련, 정찰 칸을 고른 뒤 1~9 정찰대).</summary>
+        public bool DigitKeysTaken => BarracksSelected || ScoutPicking || _scoutDigitFrame == Time.frameCount;
 
         private PlayGame _game;
         private RtsCameraController _rts;
@@ -206,6 +209,7 @@ namespace PJ1.Presentation
             {
                 var b = Field.BuildingOf(_building);
                 if (b.Kind == BuildingKind.CommandCenter && kb.wKey.wasPressedThisFrame) Train(UnitCatalog.Worker);
+                if (b.Kind == BuildingKind.CommandCenter && kb.eKey.wasPressedThisFrame) ResearchScoutTraining();
                 if (EconomyRules.IsFort(b.Kind) && kb.uKey.wasPressedThisFrame) UpgradeFortress();
                 if (b.Kind == BuildingKind.Barracks)
                 {
@@ -405,6 +409,14 @@ namespace PJ1.Presentation
             if (result != TrainResult.Ok) Notice(TrainText(result));
         }
 
+        /// <summary>사령부에서 "정찰 훈련" 다음 단계를 연구한다 (정찰대 팀당 인원 상한).</summary>
+        public void ResearchScoutTraining()
+        {
+            if (_building == Entity.Null) return;
+            var result = Field.ResearchScoutTraining(_building);
+            Notice(result == TrainResult.Ok ? "정찰 훈련 연구 시작" : TrainText(result));
+        }
+
         private void UpgradeFortress()
         {
             if (_building == Entity.Null) return;
@@ -472,6 +484,7 @@ namespace PJ1.Presentation
             TrainResult.NotEnoughFood => "식량이 모자람",
             TrainResult.NotEnoughWood => "나무가 모자람",
             TrainResult.NotEnoughStone => "돌이 모자람",
+            TrainResult.AlreadyResearched => "이미 연구했거나 연구 중",
             _ => r.ToString(),
         };
 
@@ -539,7 +552,7 @@ namespace PJ1.Presentation
             _tiny = new GUIStyle(_label) { fontSize = Mathf.RoundToInt(11 * Scale) };
             _tinyWrap = new GUIStyle(_tiny) { wordWrap = true };
             _buttonCaption = new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter, fontSize = Mathf.RoundToInt(11 * Scale), clipping = TextClipping.Clip };
-            _button = new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(12 * Scale), wordWrap = true, alignment = TextAnchor.MiddleCenter, richText = true };
+            _button = HudArt.Button(new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(12 * Scale), wordWrap = true, alignment = TextAnchor.MiddleCenter, richText = true });   // 청동 테두리 나무 버튼
         }
 
         /// <summary>이번 OnGUI 에서 마우스를 올린 버튼의 설명 (버튼이 있는 패널 위에 띄운다).</summary>
@@ -550,13 +563,7 @@ namespace PJ1.Presentation
             if (tip != null && cell.Contains(Event.current.mousePosition)) _tip = (tip, panel);
         }
 
-        private void Panel(Rect r)
-        {
-            var old = GUI.color;
-            GUI.color = new Color(0.08f, 0.08f, 0.07f, 0.82f);
-            GUI.DrawTexture(r, _white);
-            GUI.color = old;
-        }
+        private void Panel(Rect r) => HudArt.Panel(r, Scale);   // 나무결 바탕 + 청동 테두리 (인터페이스 일러스트)
 
         private void OnGUI()
         {
@@ -581,7 +588,7 @@ namespace PJ1.Presentation
         private void DrawTop()
         {
             var r = TopRect;
-            Panel(r);
+            HudArt.TopBar(r, Scale);
             byte me = _game.PlayerTeam;
             var economy = Field.EconomyOf(me);
             var units = Field.UnitsOf(me);
@@ -642,7 +649,25 @@ namespace PJ1.Presentation
             var r = InfoRect;
             if (r.width < 60f) return;
             Panel(r);
-            var inner = new Rect(r.x + 10f * Scale, r.y + 6f * Scale, r.width - 20f * Scale, r.height - 12f * Scale);
+            var inner = new Rect(r.x + 10f * Scale, r.y + 8f * Scale, r.width - 20f * Scale, r.height - 16f * Scale);
+            // 왼쪽 초상 (고른 유닛 중 가장 많은 병종의 3D 초상, 건물은 건물 그림)
+            var portrait = new Rect(inner.x, inner.y, inner.height, inner.height);
+            if (HasUnits || _building != Entity.Null)
+            {
+                if (HasUnits)
+                {
+                    var lead = Selection.Selected.Where(Field.IsAlive).Select(Field.TypeOf).Where(t => t != null)
+                        .GroupBy(t => t.Id).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.First()).FirstOrDefault();
+                    if (lead != null)
+                    {
+                        float k = lead.Stats.Mounted ? 0.6f : 0.62f;
+                        HudArt.Portrait(portrait, UnitIcons.For(lead), Scale, new Rect(0.5f - k / 2f, 0.5f - k / 2f + 0.04f, k, k));
+                    }
+                    else HudArt.Portrait(portrait, null, Scale);
+                }
+                else HudArt.Portrait(portrait, HudIcons.Building(Field.BuildingOf(_building).Kind), Scale);
+                inner = new Rect(portrait.xMax + 10f * Scale, inner.y, inner.xMax - portrait.xMax - 10f * Scale, inner.height);
+            }
             if (HasUnits)
             {
                 var groups = Selection.Selected.Where(Field.IsAlive).GroupBy(e => Field.TypeOf(e)?.Name ?? "?")
@@ -663,7 +688,7 @@ namespace PJ1.Presentation
                     : b.Upgrading ? $"체력 {Field.HealthOf(_building):0} / {type.MaxHp:0} · 증설 중 {b.Progress * 100f:0}%"
                     : $"체력 {Field.HealthOf(_building):0} / {type.MaxHp:0}";
                 string queue = Field.QueueLength(_building) > 0
-                    ? $"\n훈련: {UnitCatalog.All[math.max(0, b.Training)].Name} {(b.Training >= 0 ? b.TrainElapsed / EconomyRules.UnitCost(UnitCatalog.All[b.Training]).Seconds * 100f : 0f):0}% · 대기 {Field.QueueLength(_building)}/{EconomyRules.MaxQueue}"
+                    ? $"\n훈련: {(b.Training >= 0 ? Field.QueuedName(_game.PlayerTeam, b.Training) : "-")} {Field.TrainingProgress(_building) * 100f:0}% · 대기 {Field.QueueLength(_building)}/{EconomyRules.MaxQueue}"
                     : "";
                 string title = type.Name;
                 if (b.Kind == BuildingKind.Barracks)
@@ -696,6 +721,38 @@ namespace PJ1.Presentation
         private float _lastSquadKeyTime;
 
         private SquadRoster Roster => Field.SquadsOf(_game.PlayerTeam);
+        private ScoutRoster ScoutRoster => Field.ScoutsOf(_game.PlayerTeam);
+
+        // ── 정찰 칸 (정찰대 편성, 사용자 결정 2026-12-17): ` 로 정찰 칸을 고른 뒤 1~9 로 n정찰대 ──
+        private const float ScoutPickSeconds = 3f;
+        private float _scoutPickUntil = -1f;
+        private int _scoutDigitFrame = -1;
+
+        /// <summary>정찰 칸을 고른 상태 (다음 1~9 가 정찰대 고르기).</summary>
+        public bool ScoutPicking => Time.unscaledTime < _scoutPickUntil;
+
+        /// <summary>정찰 칸을 고른다: 모든 정찰대를 고르고, <see cref="ScoutPickSeconds"/> 초 안의 1~9 는 그 정찰대만 고른다.</summary>
+        public void PickScoutSlot()
+        {
+            if (Selection == null) return;
+            var all = ScoutRoster.Teams.SelectMany(t => t.Units).Where(Field.IsAlive).ToList();
+            if (all.Count > 0) Selection.SetSelection(all);
+            _selectionVersion = Selection.Version;
+            _building = Entity.Null;
+            _scoutPickUntil = Time.unscaledTime + ScoutPickSeconds;
+        }
+
+        /// <summary>n정찰대(0부터)를 고른다 (additive 면 더한다). 없는 번호면 false.</summary>
+        public bool SelectScoutTeam(int index, bool additive)
+        {
+            if (Selection == null || ScoutRoster[index] is not ScoutTeam team) return false;
+            var members = team.Units.Where(Field.IsAlive).ToList();
+            if (members.Count == 0) return false;
+            Selection.SetSelection(additive ? Selection.Selected.Concat(members).Distinct().ToList() : members);
+            _selectionVersion = Selection.Version;
+            return true;
+        }
+
         /// <summary>
         /// 병력은 부대 단위로만 움직인다: 선택이 바뀌면 고른 병력의 부대 전체로 넓힌다. 일꾼은 따로 고를 수 있고,
         /// 부대에 들지 않은 병력(사령부 근처에서 편입을 기다리는 중)은 고를 수 없다.
@@ -706,11 +763,14 @@ namespace PJ1.Presentation
             var roster = Roster;
             var result = new List<Entity>();
             var squads = new HashSet<int>();
+            var scoutRoster = ScoutRoster;
+            var scoutTeams = new HashSet<int>();
             foreach (var u in Selection.Selected)
             {
                 if (!Field.IsAlive(u)) continue;
                 if (IsWorker(u)) result.Add(u);
                 else if (roster.SquadOf(u) is int s && squads.Add(s)) result.AddRange(roster.Squads[s].Units.Where(Field.IsAlive));
+                else if (scoutRoster.TeamOf(u) is ScoutTeam t && scoutTeams.Add(t.Index)) result.AddRange(t.Units.Where(Field.IsAlive));   // 정찰대는 팀째로
             }
             if (!result.SequenceEqual(Selection.Selected)) Selection.SetSelection(result);
             _selectionVersion = Selection.Version;
@@ -737,6 +797,15 @@ namespace PJ1.Presentation
             if (kb == null) return;
             for (int i = 0; i < SquadKeys.Length; i++)
                 if (kb[SquadKeys[i]].wasPressedThisFrame) SelectSquad(i, kb.shiftKey.isPressed);
+            if (kb.backquoteKey.wasPressedThisFrame) PickScoutSlot();
+            else if (ScoutPicking)
+                for (int i = 0; i < ScoutRules.MaxTeams; i++)
+                    if (kb[Key.Digit1 + i].wasPressedThisFrame)
+                    {
+                        SelectScoutTeam(i, kb.shiftKey.isPressed);
+                        _scoutPickUntil = -1f;
+                        _scoutDigitFrame = Time.frameCount;   // 이 프레임의 숫자는 부대 지정(ControlGroups)이 쓰지 않게
+                    }
         }
 
         /// <summary>
@@ -748,7 +817,7 @@ namespace PJ1.Presentation
             var r = SquadBarRect;
             Panel(r);
             var roster = Roster;
-            int cells = roster.Squads.Count + 1;
+            int cells = roster.Squads.Count + 2;
             float pad = 4f * Scale, w = (r.width - pad) / cells, h = r.height - 2f * pad;
             // 고른 유닛 집합·대기 칸은 10프레임마다(고른 유닛이 바뀌면 바로), 부대 체력·교전은 한 프레임에 한 부대씩 돌아가며 다시 센다 — 카드 줄 그리기 1ms 이하
             bool refresh = _cardCache.Begin(Selection != null ? Selection.Version : 0, roster.Squads.Count);
@@ -771,11 +840,13 @@ namespace PJ1.Presentation
             SquadCardView.Draw(wait, _waitCard, Scale);
             Hover(wait, r, new HudTip("대기").Line("어느 부대에도 들지 않은 병사").Line($"{_waitCard.Count}기"));
 
+            DrawScoutCell(new Rect(r.x + pad + w, r.y + pad, w - pad, h), selected);
+
             var em = Field.EntityManager;
             for (int i = 0; i < roster.Squads.Count; i++)
             {
                 var squad = roster.Squads[i];
-                var cell = new Rect(r.x + pad + (i + 1) * w, r.y + pad, w - pad, h);
+                var cell = new Rect(r.x + pad + (i + 2) * w, r.y + pad, w - pad, h);
                 var (health, combat, all) = squad.Count > 0 ? _cardCache.Get(em, i, squad.Units, selected) : (0f, false, false);
                 var card = new SquadCard
                 {
@@ -800,6 +871,22 @@ namespace PJ1.Presentation
         private int _waitFrame;
         private readonly SquadCardCache _cardCache = new();
 
+        /// <summary>정찰 칸: "정찰 `" · 팀당 상한, 정찰대마다 "1보3" (보 = 정찰병, 기 = 기병 정찰대). 누르면 정찰 칸 고르기.</summary>
+        private void DrawScoutCell(Rect cell, HashSet<Entity> selected)
+        {
+            var scouts = ScoutRoster;
+            var teams = scouts.Teams.ToList();
+            bool any = teams.Count > 0 && teams.All(t => t.Units.All(u => !Field.IsAlive(u) || selected.Contains(u)));
+            Card(cell, ScoutPicking ? new Color(0.55f, 0.8f, 0.95f) : any ? new Color(0.98f, 0.78f, 0.3f) : HudArt.Gui(new Color(0.42f, 0.34f, 0.2f)), ScoutPicking || any);
+            float x = cell.x + 5f * Scale, y = cell.y + 2f * Scale, cw = cell.width - 10f * Scale;
+            GUI.Label(new Rect(x, y, cw, 20f * Scale), "<b>정찰 `</b>", _small);
+            GUI.Label(new Rect(x, y, cw, 20f * Scale), $"<color=#c8c0a8>팀당 {scouts.Cap}</color>", _smallRight);
+            string list = teams.Count == 0 ? "<color=#808080>없음</color>"
+                : string.Join(" ", teams.Select(t => $"<color={(t.Mounted ? "#e8c860" : "#e8e8e0")}>{t.Index + 1}{(t.Mounted ? "기" : "보")}{t.Count}</color>"));
+            GUI.Label(new Rect(x, y + 20f * Scale, cw, cell.height - 24f * Scale), list, _tinyWrap);
+            if (GUI.Button(cell, new GUIContent(""), GUIStyle.none)) PickScoutSlot();
+        }
+
         /// <summary>병종별 인원 "창60 검50 궁40" (병종 순서, 보병 흰색·궁병 초록·기병 금색).</summary>
         private static string TypeCounts(Squad squad)
         {
@@ -821,10 +908,12 @@ namespace PJ1.Presentation
             "worker" => "일꾼", _ => key,
         };
 
-        private void Card(Rect r, Color border)
+        /// <summary>정찰 칸 바탕: 부대 카드(SquadCardView)와 같은 나무색·청동 테두리 (선형 색 공간 보정).</summary>
+        private void Card(Rect r, Color border, bool thick)
         {
+            float t = (thick ? 2.5f : 1.2f) * Scale;
             Fill(r, border);
-            Fill(new Rect(r.x + 2f, r.y + 2f, r.width - 4f, r.height - 4f), new Color(0.12f, 0.12f, 0.11f, 0.96f));
+            Fill(new Rect(r.x + t, r.y + t, r.width - 2 * t, r.height - 2 * t), HudArt.Gui(new Color(0.13f, 0.115f, 0.095f, 0.96f)));
         }
 
         private void Fill(Rect r, Color c)
@@ -1008,6 +1097,15 @@ namespace PJ1.Presentation
                 if (b.Kind == BuildingKind.CommandCenter)
                 {
                     list.Add(("일꾼\n(W)", false, () => Train(UnitCatalog.Worker), HudTip.ForUnit(UnitCatalog.Worker, "W")));
+                    var scouts = Field.ScoutsOf(_game.PlayerTeam);
+                    if (scouts.TrainingLevel < ScoutRules.MaxTrainingLevel)
+                    {
+                        int next = scouts.TrainingLevel + 1;
+                        list.Add(($"정찰 훈련 {next}단계\n(E)", Field.ScoutTrainingPending(_game.PlayerTeam), ResearchScoutTraining,
+                            new HudTip($"정찰 훈련 {next}단계", "E").WithCost(ScoutRules.TrainingCost(next))
+                                .Line($"연구 시간 {ScoutRules.TrainingSeconds(next):0}초")
+                                .Line($"정찰대 팀당 인원 {scouts.Cap} → {ScoutRules.CapFor(next)}명 (진영 전체, 사령부가 부서져도 남음)")));
+                    }
                 }
                 else if (b.Kind == BuildingKind.Barracks)
                 {

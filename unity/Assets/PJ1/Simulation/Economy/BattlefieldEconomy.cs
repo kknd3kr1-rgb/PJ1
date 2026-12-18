@@ -536,6 +536,7 @@ namespace PJ1.Simulation
             if (_economies.Count > 0 && TickNumber % EconomyRules.SupplyIntervalTicks == 3)
             {
                 UpdateSquads();
+                UpdateScoutTeams();
                 UpdateSupply(SimTime.TickSeconds * EconomyRules.SupplyIntervalTicks);
             }
         }
@@ -654,9 +655,16 @@ namespace PJ1.Simulation
                 b.Training = queue.Dequeue();
                 b.TrainElapsed = 0f;
             }
-            var type = UnitCatalog.All[b.Training];
             b.TrainElapsed += elapsed;
-            if (b.TrainElapsed < EconomyRules.UnitCost(type).Seconds) return;
+            if (b.TrainElapsed < QueuedSeconds(info.Team, b.Training)) return;
+            if (IsResearch(b.Training))
+            {
+                ScoutsOf(info.Team).TrainingLevel++;   // 정찰 훈련: 팀당 인원 상한이 오른다 (진영 전체, 사령부가 부서져도 남음)
+                b.Training = -1;
+                b.TrainElapsed = 0f;
+                return;
+            }
+            var type = UnitCatalog.All[b.Training];
             var trained = Spawn(type, info.Team, info.Position + new float2(0f, -(b.Radius + 2f)), new float2(0f, -1f));
             EnlistNewUnit(trained, info.Entity);   // 사령부 근처 부대로 자동 편입해 뛰어간다 (부대 단위 운용)
             b.Training = -1;

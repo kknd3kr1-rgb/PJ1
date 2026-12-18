@@ -62,6 +62,11 @@ namespace PJ1.Simulation
         {
             if (TypeOf(unit)?.Id == UnitCatalog.Worker.Id) return null;
             byte team = EntityManager.GetComponentData<Team>(unit).Value;
+            if (IsScoutUnit(unit))
+            {
+                ScoutsOf(team).Enlist(unit);   // 정찰 병종은 부대가 아니라 정찰대로 (정찰대 편성)
+                return null;
+            }
             var roster = SquadsOf(team);
             if (!NearHome(team, PositionOf(unit))) return null;
             var squad = roster.EnlistNew(unit, s => SquadAtHome(team, s), fromBuilding != Entity.Null ? RallySquadOf(fromBuilding) : null);

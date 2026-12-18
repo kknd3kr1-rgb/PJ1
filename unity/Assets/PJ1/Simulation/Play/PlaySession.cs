@@ -13,7 +13,14 @@ namespace PJ1.Simulation
     public sealed class PlaySession : IDisposable
     {
         public const int DefaultMapCells = 512;          // 512칸 × 2m = 1024m
-        public const int DefaultUnitsPerTeam = 2000;
+        /// <summary>
+        /// 본 게임은 시작 군대 없이 사령부·일꾼·정찰대 2팀으로 시작한다 (사용자 결정 2026-12-17 "키워 가는 RTS").
+        /// 0 보다 크면 그만큼 혼성 부대 군대를 더 놓는다 (테스트·전투 연습용).
+        /// </summary>
+        public const int DefaultUnitsPerTeam = 0;
+
+        /// <summary>본 게임 시작 정찰대: 보병 정찰병 3명 1팀, 기병 정찰대 3명 1팀.</summary>
+        public const int StartScoutsPerTeam = 3;
         public const float FormationSpacing = 1.1f;      // 유닛 크기(반지름)에 맞춘 시작 대열 간격
 
         /// <summary>한 프레임에 따라잡는 틱 수 상한 (느린 프레임에서 몰아 돌려 더 느려지지 않게).</summary>
@@ -67,13 +74,13 @@ namespace PJ1.Simulation
         public PlaySession(Options o)
         {
             Teams = math.clamp(o.Teams, 2, 4);
-            UnitsPerTeam = math.max(1, o.UnitsPerTeam);
+            UnitsPerTeam = math.max(0, o.UnitsPerTeam);
             PlayerTeam = o.PlayerTeam;
 
             // 시작 위치: 맵 중심에서 같은 거리의 모서리 방향. 군대 크기에 맞춰 평지 반경과 거리를 정한다
             float half = o.MapCells * 2f / 2f;
             float side = math.ceil(math.sqrt(UnitsPerTeam)) * FormationSpacing;
-            float flatRadius = side * 0.71f + 10f;
+            float flatRadius = math.max(side * 0.71f + 10f, 30f);   // 군대가 없어도 사령부·정찰대·첫 건물 자리
             _startOffset = math.min(half - flatRadius - 8f, math.max(flatRadius + 30f, half * 0.3f));
 
             var flatZones = Enumerable.Range(0, Teams).Select(t => (StartOf(t), flatRadius)).ToArray();
@@ -97,8 +104,9 @@ namespace PJ1.Simulation
                 MapGenerator.ScatterForest(Map, o.Seed, flatZones);
             Battlefield = new Battlefield(Map) { Strategic = StrategicPoints.Find(Map) };
 
-            for (int t = 0; t < Teams; t++)   // 시작 군대는 혼성 부대(F1 부터, 부대당 최대 200기)로 만들어 넣는다 (부대 단위 운용)
+            for (int t = 0; t < Teams; t++)   // 시작 군대(전투 연습·테스트용)는 혼성 부대(F1 부터, 부대당 최대 200기)로 만들어 넣는다 (부대 단위 운용)
             {
+                if (UnitsPerTeam == 0) break;
                 var roster = Battlefield.SquadsOf((byte)t);
                 foreach (var (unit, squad) in SpawnArmy((byte)t))
                     if (squad < roster.Squads.Count) roster.EnlistNew(unit, _ => true, squad);
@@ -110,10 +118,26 @@ namespace PJ1.Simulation
             if (o.Economy)   // 사령부는 군대 대열 뒤쪽 시작 평지 안에 (EconomySetup.cs)
                 for (int t = 0; t < Teams; t++)
                     EconomySetup.StartTeam(Battlefield, (byte)t, EconomySetup.HomeBehind(Map, StartOf(t), -StartOf(t), side / 2f + 8f), -StartOf(t));
+            for (int t = 0; t < Teams; t++) SpawnStartScouts((byte)t);
             for (int t = 0; t < Teams; t++)
                 if (t != PlayerTeam || o.PlayerAi)
                     _ais.Add(new TeamAi(Battlefield, (byte)t) { UseFog = o.RealGame, SeizeStrategicPoints = o.RealGame });
             for (int t = 0; t < Teams; t++) _explorers.Add(new ScoutExplorer(Battlefield, (byte)t));
+        }
+
+        /// <summary>시작 정찰대 2팀 (보병 정찰병 3명 · 기병 정찰대 3명): 시작 지점에서 맵 가운데 쪽으로 조금 나가 선다.</summary>
+        void SpawnStartScouts(byte team)
+        {
+            var center = StartOf(team);
+            var forward = math.normalizesafe(-center, new float2(0, 1));
+            var side = new float2(-forward.y, forward.x);
+            var roster = Battlefield.ScoutsOf(team);
+            foreach (var (type, lane) in new[] { (UnitCatalog.Scout, -1f), (UnitCatalog.ScoutCavalry, 1f) })
+                for (int i = 0; i < StartScoutsPerTeam; i++)
+                {
+                    var p = center + forward * 6f + side * (lane * 5f + (i - 1) * 1.6f);
+                    roster.Enlist(Battlefield.Spawn(type, team, p, forward));
+                }
         }
 
         /// <summary>팀의 시작 지점 (군대 대열 중심).</summary>
@@ -126,15 +150,16 @@ namespace PJ1.Simulation
         };
 
         /// <summary>
-        /// 시작 군대 부대 구성 (혼성, 사용자 요청 2026-12-17). 부대마다 200기, 모든 팀이 같다.
+        /// 시작 군대 부대 구성 (혼성, 사용자 요청 2026-12-17, 전투 연습·테스트용). 부대마다 200기, 모든 팀이 같다.
+        /// 정찰병·기병 정찰대는 부대에 넣지 않는다 (정찰대 편성, 사용자 결정 2026-12-17).
         /// 2,000기면 보병대 4 · 궁병대 2 · 기병대 2 · 유격대 1 · 혼성대 1 (마지막 보병대는 F 칸이 모자라 대기).
         /// </summary>
         public static readonly (string Name, (string Key, int Count)[] Slots)[] StartSquadTemplates =
         {
-            ("보병대", new[] { ("spearman", 60), ("swordsman", 45), ("hammer", 25), ("scout", 10), ("archer", 40), ("crossbow", 20) }),
+            ("보병대", new[] { ("spearman", 65), ("swordsman", 50), ("hammer", 25), ("archer", 40), ("crossbow", 20) }),
             ("궁병대", new[] { ("spearman", 40), ("archer", 60), ("longbow", 60), ("crossbow", 40) }),
             ("기병대", new[] { ("sword_cav", 60), ("lancer", 60), ("heavy_cav", 40), ("horse_archer", 40) }),
-            ("유격대", new[] { ("dagger", 80), ("scout", 40), ("horse_archer", 40), ("scout_cav", 40) }),
+            ("유격대", new[] { ("dagger", 80), ("horse_archer", 50), ("archer", 40), ("crossbow", 30) }),
             ("혼성대", new[] { ("spearman", 40), ("swordsman", 40), ("archer", 40), ("sword_cav", 40), ("lancer", 40) }),
         };
 

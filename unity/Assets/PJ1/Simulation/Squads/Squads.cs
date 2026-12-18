@@ -155,8 +155,8 @@ namespace PJ1.Simulation
         /// <summary>유닛이 든 부대 번호. 미지정이면 null.</summary>
         public int? SquadOf(Entity unit) => _squadOf.TryGetValue(unit, out int s) ? s : (int?)null;
 
-        /// <summary>미지정 유닛 (살아 있는 팀 유닛 중 어느 부대에도 없는 것, 생성 순서).</summary>
-        public IEnumerable<Entity> Unassigned => _field.UnitsOf(Team).Where(u => !_squadOf.ContainsKey(u));
+        /// <summary>미지정 유닛 (살아 있는 팀 유닛 중 어느 부대에도 없는 것, 생성 순서). 정찰 병종은 정찰대에 들므로 뺀다.</summary>
+        public IEnumerable<Entity> Unassigned => _field.UnitsOf(Team).Where(u => !_squadOf.ContainsKey(u) && !_field.IsScoutUnit(u));
 
         public int UnassignedCount => Unassigned.Count();
 
@@ -166,7 +166,7 @@ namespace PJ1.Simulation
         public bool Enlist(Entity unit)
         {
             if (_squadOf.ContainsKey(unit)) return true;
-            if (!_field.IsAlive(unit) || _field.EntityManager.GetComponentData<Team>(unit).Value != Team) return false;
+            if (!_field.IsAlive(unit) || _field.EntityManager.GetComponentData<Team>(unit).Value != Team || _field.IsScoutUnit(unit)) return false;
             string key = KeyOf(unit);
             foreach (var squad in _squads)
                 if (HasRoom(squad, key))
@@ -240,7 +240,7 @@ namespace PJ1.Simulation
         public Squad EnlistNew(Entity unit, Func<Squad, bool> eligible, int? preferred = null)
         {
             if (_squadOf.TryGetValue(unit, out int already)) return _squads[already];
-            if (!_field.IsAlive(unit) || _field.EntityManager.GetComponentData<Team>(unit).Value != Team) return null;
+            if (!_field.IsAlive(unit) || _field.EntityManager.GetComponentData<Team>(unit).Value != Team || _field.IsScoutUnit(unit)) return null;
             string key = KeyOf(unit);
             bool Free(Squad s) => s.Preset == null && s.Count < MaxSquadSize;
             Squad pick = null;

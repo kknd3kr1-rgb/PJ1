@@ -157,9 +157,9 @@ namespace PJ1.Tests
         {
             using var field = NewField();
             var roster = new SquadRoster(field, 0);
-            var member = field.Spawn(UnitCatalog.Scout, 0, new float2(40, 40));    // 혼자 떨어진 부대원
-            var spare = field.Spawn(UnitCatalog.Scout, 0, new float2(-60, -60));   // 미지정으로 남을 유닛
-            roster.SetPreset(0, SquadPreset.Of(new SquadSlot("scout", 1)));
+            var member = field.Spawn(UnitCatalog.Dagger, 0, new float2(40, 40));    // 혼자 떨어진 부대원 (정찰 병종은 부대에 안 듦 → 단검병)
+            var spare = field.Spawn(UnitCatalog.Dagger, 0, new float2(-60, -60));   // 미지정으로 남을 유닛
+            roster.SetPreset(0, SquadPreset.Of(new SquadSlot("dagger", 1)));
             Assert.That(roster.Squads[0].Units, Is.EqualTo(new[] { member }));
 
             // 적 중갑기병 여럿이 부대원을 죽인다

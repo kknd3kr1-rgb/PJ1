@@ -599,5 +599,8 @@ namespace PJ1.Simulation
         NotEnoughFood,
         NotEnoughWood,
         NotEnoughStone,
+
+        /// <summary>연구가 이미 최고 단계이거나 대기열에 들어 있다.</summary>
+        AlreadyResearched,
     }
 }

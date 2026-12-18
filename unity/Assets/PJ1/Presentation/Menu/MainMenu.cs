@@ -34,8 +34,8 @@ namespace PJ1.Presentation
         private readonly List<(Mesh, InstanceData[])> _batches = new();
 
         // 게임 설정
-        private static readonly int[] UnitChoices = { 200, 500, 1000, 2000 };
-        private int _teams = 2, _unitChoice = 3, _seed = 12345;
+        private static readonly int[] UnitChoices = { 0, 200, 500, 1000, 2000 };   // 0 = 본 게임 (사령부·일꾼·정찰대로 시작), 나머지는 전투 연습
+        private int _teams = 2, _unitChoice = 0, _seed = 12345;
 
         // 스킨 화면
         private int _type;
@@ -359,7 +359,7 @@ namespace PJ1.Presentation
             y += 64 * S;
             _teams = Stepper(new Rect(x, y, r.width - 60 * S, rowH), "팀 수", _teams, 2, 4, v => $"{v}팀 (나 + AI {v - 1})");
             y += rowH;
-            _unitChoice = Stepper(new Rect(x, y, r.width - 60 * S, rowH), "팀당 시작 병력", _unitChoice, 0, UnitChoices.Length - 1, v => $"{UnitChoices[v]:N0}기");
+            _unitChoice = Stepper(new Rect(x, y, r.width - 60 * S, rowH), "전투 연습 병력", _unitChoice, 0, UnitChoices.Length - 1, v => v == 0 ? "없음 (본 게임)" : $"{UnitChoices[v]:N0}기");
             y += rowH;
             GUI.Label(new Rect(x, y, 200 * S, rowH), "지도 번호", _label);
             GUI.Label(new Rect(x + 230 * S, y, 120 * S, rowH), _seed.ToString(), new GUIStyle(_label) { alignment = TextAnchor.MiddleCenter });
@@ -480,7 +480,7 @@ namespace PJ1.Presentation
         private void DrawLoading(float w, float h)
         {
             GUI.Label(new Rect(0, h * 0.4f, w, 60 * S), "전장 준비 중…", _big);
-            GUI.Label(new Rect(0, h * 0.4f + 60 * S, w, 30 * S), $"{_teams}팀 · 팀당 {UnitChoices[_unitChoice]:N0}기 · 지도 {_seed}", new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter });
+            GUI.Label(new Rect(0, h * 0.4f + 60 * S, w, 30 * S), $"{_teams}팀 · {(_unitChoice == 0 ? "본 게임" : $"전투 연습 {UnitChoices[_unitChoice]:N0}기")} · 지도 {_seed}", new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter });
             float t = Time.unscaledTime;
             var bar = new Rect(w * 0.35f, h * 0.55f, w * 0.3f, 8 * S);
             Fill(bar, new Color(0, 0, 0, 0.6f));

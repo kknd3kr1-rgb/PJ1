@@ -73,7 +73,9 @@ namespace PJ1.EditorTools
                 Check(picked == mine.Count && selection.Selected.Count == mine.Count, $"드래그 선택: {picked}/{mine.Count}기");
                 Check(selection.Selected.All(e => field.EntityManager.GetComponentData<Team>(e).Value == game.PlayerTeam), "드래그 선택은 내 유닛만");
                 var roster = field.SquadsOf(game.PlayerTeam);   // 부대 단위 운용: 시작 군대는 모두 부대에 든다
-                Check(mine.Where(e => field.TypeOf(e)?.Id != UnitCatalog.Worker.Id).All(e => roster.SquadOf(e).HasValue), $"시작 군대(일꾼 제외)가 모두 부대에 듦 (F1 {roster.Squads[0].Count}기, F2 {roster.Squads[1].Count}기)");
+                Check(mine.Where(e => field.TypeOf(e)?.Id != UnitCatalog.Worker.Id && !field.IsScoutUnit(e)).All(e => roster.SquadOf(e).HasValue), $"시작 군대(일꾼·정찰대 제외)가 모두 부대에 듦 (F1 {roster.Squads[0].Count}기, F2 {roster.Squads[1].Count}기)");
+                Check(mine.Where(field.IsScoutUnit).All(e => !roster.SquadOf(e).HasValue && field.ScoutsOf(game.PlayerTeam).TeamOf(e) != null),
+                    $"정찰병·기병 정찰대는 부대가 아니라 정찰대에 듦 ({mine.Count(field.IsScoutUnit)}기)");
 
                 // 3) 빈 땅 클릭은 선택을 비우고, 유닛 클릭은 그 유닛 하나만
                 var one = mine[mine.Count / 2];
@@ -265,6 +267,24 @@ namespace PJ1.EditorTools
                 Check(SiteOk(best), $"본진 근처 평야 성채 자리 {site} ({best})");
             }
             else Log("  (사령부가 없어 평야 성채 자리 확인은 건너뜀)");
+
+            // 정찰대 편성: 시작 정찰대 2팀 (보병 3·기병 3), ` 로 정찰 칸 → 1·2 로 팀 고르기, 사령부 "정찰 훈련" 연구
+            var scoutRoster = field.ScoutsOf(game.PlayerTeam);
+            var scoutTeams = scoutRoster.Teams.ToList();
+            Check(scoutTeams.Count == 2 && scoutTeams[0].Count == PlaySession.StartScoutsPerTeam && !scoutTeams[0].Mounted
+                  && scoutTeams[1].Count == PlaySession.StartScoutsPerTeam && scoutTeams[1].Mounted && scoutRoster.Cap == ScoutRules.CapFor(0),
+                $"시작 정찰대 {string.Join(", ", scoutTeams.Select(t => $"{t.Name} {(t.Mounted ? "기병" : "보병")} {t.Count}명"))}, 팀당 {scoutRoster.Cap}명");
+            hud.PickScoutSlot();
+            Check(hud.ScoutPicking && selection.Selected.Count == scoutTeams.Sum(t => t.Count), $"` 로 정찰 칸: 정찰대 전부 {selection.Selected.Count}기 선택");
+            Check(hud.DigitKeysTaken, "정찰 칸을 고른 동안 숫자는 정찰대 고르기 (부대 지정이 쓰지 않음)");
+            Check(hud.SelectScoutTeam(1, additive: false) && selection.Selected.All(e => scoutRoster.TeamOf(e)?.Index == 1) && selection.Selected.Count == scoutTeams[1].Count,
+                $"2 로 2정찰대 선택 ({selection.Selected.Count}기)");
+            if (home != Entity.Null)
+            {
+                var research = field.ResearchScoutTraining(home);
+                Check(research == TrainResult.Ok && field.ScoutTrainingPending(game.PlayerTeam) && field.ResearchScoutTraining(home) == TrainResult.AlreadyResearched,
+                    $"사령부 정찰 훈련 1단계 연구 시작 ({research}), 두 번은 안 됨");
+            }
         }
 
         static bool SiteOk(PlaceResult r)

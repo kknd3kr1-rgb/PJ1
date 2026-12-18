@@ -226,6 +226,7 @@ namespace PJ1.Simulation
             }
             bool hasArmy = army >= RecallArmySize;
             var idle = new List<UnitView>();
+            var scoutRoster = _world.ScoutsOf(Team);
 
             foreach (var unit in units)
             {
@@ -237,6 +238,16 @@ namespace PJ1.Simulation
                     int cell = CellOf(unit.Position);
                     cells.TryGetValue(cell, out var e);
                     cells[cell] = (e.Sum + unit.Position, e.Count + 1);
+                }
+                else if (scoutRoster.TeamOf(unit.Entity) is ScoutTeam scoutTeam)
+                {
+                    // 정찰대 편성 (2026-12-17): 정찰대는 팀째로 자동 탐색한다. 본대가 없어도 (본 게임 시작) 정찰은 한다
+                    if (!unit.Strategy.AutoExplore && IsIdle(unit))
+                    {
+                        foreach (var m in scoutTeam.Units)
+                            if (_world.IsAlive(m)) _world.SetAutoExplore(m, true);
+                        ScoutsSent++;
+                    }
                 }
                 else if (unit.Strategy.AutoExplore && !hasArmy)
                 {

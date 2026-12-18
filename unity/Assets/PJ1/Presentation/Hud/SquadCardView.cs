@@ -26,8 +26,8 @@ namespace PJ1.Presentation
     /// </summary>
     public static class SquadCardView
     {
-        static readonly Color Back = new(0.14f, 0.13f, 0.11f, 0.95f), EmptyBack = new(0.12f, 0.12f, 0.11f, 0.75f);
-        static readonly Color Edge = new(0.32f, 0.3f, 0.26f), Gold = new(0.98f, 0.78f, 0.3f), Red = new(0.92f, 0.28f, 0.22f);
+        static readonly Color Back = HudArt.Gui(new Color(0.13f, 0.115f, 0.095f, 0.96f)), EmptyBack = HudArt.Gui(new Color(0.1f, 0.095f, 0.085f, 0.8f));   // 선형 색 공간 보정 (패널 나무색과 맞춤)
+        static readonly Color Edge = HudArt.Gui(new Color(0.42f, 0.34f, 0.2f)), Gold = new(0.98f, 0.78f, 0.3f), Red = new(0.92f, 0.28f, 0.22f);
         static GUIStyle _title, _count, _name, _empty;
         static float _styleScale = -1f;
         static Texture2D _swords;

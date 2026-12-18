@@ -35,6 +35,7 @@ namespace PJ1.Simulation
         readonly int _cols, _rows;
         readonly float[] _lastVisit;
         readonly Dictionary<Entity, Job> _jobs = new Dictionary<Entity, Job>();
+        readonly Dictionary<Entity, List<Entity>> _followers = new Dictionary<Entity, List<Entity>>();   // 정찰대 앞 팀원 → 함께 가는 팀원
         HashSet<int> _danger = new HashSet<int>();
         float _time, _timer;
 
@@ -99,6 +100,25 @@ namespace PJ1.Simulation
             }
 
             foreach (var u in scouts) MarkVisited(u);
+
+            // 정찰대 편성: 같은 정찰대의 탐색 정찰대는 한 덩어리로 움직인다 (번호 순 첫 팀원이 구역을 고르고 나머지는 따라감)
+            var roster = _world.ScoutsOf(Team);
+            var exploring = new HashSet<Entity>(scouts.Select(u => u.Entity));
+            _followers.Clear();
+            var leaders = new List<UnitView>();
+            var seenTeams = new HashSet<int>();
+            foreach (var u in scouts)
+            {
+                var team = roster.TeamOf(u.Entity);
+                if (team == null) { leaders.Add(u); continue; }
+                if (!seenTeams.Add(team.Index)) continue;
+                leaders.Add(u);
+                var group = new List<Entity>();
+                foreach (var m in team.Units)
+                    if (m != u.Entity && exploring.Contains(m)) group.Add(m);
+                _followers[u.Entity] = group;
+            }
+            scouts = leaders;
 
             // 탐색 정찰대를 쫓는 적 정찰대 (유닛 수에 비례하는 한 번 훑기)
             Dictionary<Entity, Entity> chasedBy = null;
@@ -181,7 +201,9 @@ namespace PJ1.Simulation
             float deadline = _time + distance / math.max(u.Stats.MoveSpeed, 0.5f) * 2f + 10f;
             _jobs[u.Entity] = new Job { Region = best, Target = target, Deadline = deadline };
             reserved.Add(best);
-            _world.IssueMove(new[] { u.Entity }, target);
+            var movers = new List<Entity> { u.Entity };
+            if (_followers.TryGetValue(u.Entity, out var group)) movers.AddRange(group);
+            _world.IssueMove(movers, target);
             Trips++;
             return true;
         }

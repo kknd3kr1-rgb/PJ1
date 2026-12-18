@@ -1,0 +1,219 @@
+using System.Collections.Generic;
+using System.Linq;
+using Unity.Entities;
+using Unity.Mathematics;
+
+namespace PJ1.Simulation
+{
+    /// <summary>
+    /// 정찰대 편성 규칙 (사용자 결정 2026-12-17, docs/game-design.md 7장 "정찰대 편성"). 수치는 임시값.
+    /// 정찰병·기병 정찰대는 일반 부대에 들지 않고 정찰 칸의 1~9정찰대로 묶인다. 팀마다 한 종류만.
+    /// </summary>
+    public static class ScoutRules
+    {
+        /// <summary>정찰대 수 (1정찰대 ~ 9정찰대).</summary>
+        public const int MaxTeams = 9;
+
+        /// <summary>"정찰 훈련" 단계(0~3)별 팀당 인원 상한.</summary>
+        public static readonly int[] TeamCaps = { 3, 5, 7, 10 };
+
+        public static int MaxTrainingLevel => TeamCaps.Length - 1;
+
+        /// <summary>단계별 팀당 인원 상한 (0 = 연구 전).</summary>
+        public static int CapFor(int level) => TeamCaps[math.clamp(level, 0, MaxTrainingLevel)];
+
+        /// <summary>이 단계(1~3)로 올리는 연구 비용 (식량/나무/돌, 임시값).</summary>
+        public static Cost TrainingCost(int level) => level switch
+        {
+            1 => new Cost(150f, 50f, 0f),
+            2 => new Cost(300f, 100f, 50f),
+            _ => new Cost(500f, 150f, 100f),
+        };
+
+        /// <summary>이 단계(1~3)로 올리는 연구 시간 (초, 임시값).</summary>
+        public static float TrainingSeconds(int level) => level switch { 1 => 60f, 2 => 90f, _ => 120f };
+
+        /// <summary>정찰대에 드는 병종인지 (정찰병·기병 정찰대).</summary>
+        public static bool IsScoutType(int typeId) => typeId == UnitCatalog.Scout.Id || typeId == UnitCatalog.ScoutCavalry.Id;
+    }
+
+    /// <summary>정찰대 하나 (n정찰대). 한 종류(정찰병 또는 기병 정찰대)만 든다.</summary>
+    public sealed class ScoutTeam
+    {
+        internal readonly List<Entity> Members = new List<Entity>();
+
+        internal ScoutTeam(int index, int typeId)
+        {
+            Index = index;
+            TypeId = typeId;
+        }
+
+        /// <summary>0 부터 (화면의 1정찰대가 0).</summary>
+        public int Index { get; }
+
+        /// <summary>이 팀의 병종 번호 (<see cref="UnitCatalog.Scout"/> 또는 <see cref="UnitCatalog.ScoutCavalry"/>).</summary>
+        public int TypeId { get; }
+
+        public bool Mounted => TypeId == UnitCatalog.ScoutCavalry.Id;
+
+        public IReadOnlyList<Entity> Units => Members;
+
+        public int Count => Members.Count;
+
+        /// <summary>"1정찰대" 처럼.</summary>
+        public string Name => $"{Index + 1}정찰대";
+    }
+
+    /// <summary>한 진영의 정찰대 목록. 새 정찰 병종은 같은 종류 팀 빈자리에 차례로, 없으면 빈 번호에 새 팀을 만든다.</summary>
+    public sealed class ScoutRoster
+    {
+        readonly Battlefield _field;
+        readonly ScoutTeam[] _teams = new ScoutTeam[ScoutRules.MaxTeams];
+        readonly Dictionary<Entity, int> _teamOf = new Dictionary<Entity, int>();
+
+        internal ScoutRoster(Battlefield field, byte team)
+        {
+            _field = field;
+            Team = team;
+        }
+
+        public byte Team { get; }
+
+        /// <summary>"정찰 훈련" 연구 단계 (0~3). 내려가지 않는다 (사령부가 부서져도 남음).</summary>
+        public int TrainingLevel { get; internal set; }
+
+        /// <summary>지금 팀당 인원 상한.</summary>
+        public int Cap => ScoutRules.CapFor(TrainingLevel);
+
+        /// <summary>번호 순 정찰대 (빈 번호는 빠짐).</summary>
+        public IEnumerable<ScoutTeam> Teams => _teams.Where(t => t != null);
+
+        /// <summary>번호(0~8)의 정찰대, 없으면 null.</summary>
+        public ScoutTeam this[int index] => index >= 0 && index < _teams.Length ? _teams[index] : null;
+
+        /// <summary>유닛이 든 정찰대, 없으면 null.</summary>
+        public ScoutTeam TeamOf(Entity unit) => _teamOf.TryGetValue(unit, out int i) ? _teams[i] : null;
+
+        /// <summary>정찰대에 들지 못한 정찰 병종 (9팀이 모두 찼을 때).</summary>
+        public IEnumerable<Entity> Unassigned
+            => _field.UnitsOf(Team).Where(u => !_teamOf.ContainsKey(u) && _field.TypeOf(u) is UnitType t && ScoutRules.IsScoutType(t.Id));
+
+        /// <summary>정찰 병종을 같은 종류 팀 빈자리(앞 번호부터)에, 없으면 빈 번호에 새 팀으로 넣는다. 넣은 팀, 못 넣으면 null.</summary>
+        public ScoutTeam Enlist(Entity unit)
+        {
+            if (_teamOf.TryGetValue(unit, out int already)) return _teams[already];
+            if (!_field.IsAlive(unit) || _field.TeamOf(unit) != Team || _field.TypeOf(unit) is not UnitType type || !ScoutRules.IsScoutType(type.Id)) return null;
+            var pick = _teams.FirstOrDefault(t => t != null && t.TypeId == type.Id && t.Count < Cap);
+            if (pick == null)
+            {
+                int free = System.Array.IndexOf(_teams, null);
+                if (free < 0) return null;
+                _teams[free] = pick = new ScoutTeam(free, type.Id);
+            }
+            pick.Members.Add(unit);
+            _teamOf[unit] = pick.Index;
+            return pick;
+        }
+
+        /// <summary>죽은 팀원을 빼고, 빈 팀은 지운다 (번호는 다시 쓸 수 있게).</summary>
+        internal void RemoveDead()
+        {
+            for (int i = 0; i < _teams.Length; i++)
+            {
+                var t = _teams[i];
+                if (t == null) continue;
+                for (int k = t.Members.Count - 1; k >= 0; k--)
+                    if (!_field.IsAlive(t.Members[k]))
+                    {
+                        _teamOf.Remove(t.Members[k]);
+                        t.Members.RemoveAt(k);
+                    }
+                if (t.Count == 0) _teams[i] = null;
+            }
+        }
+    }
+
+    /// <summary>정찰대 목록과 "정찰 훈련" 연구 (사령부 대기열에서).</summary>
+    public sealed partial class Battlefield
+    {
+        readonly Dictionary<byte, ScoutRoster> _scoutRosters = new Dictionary<byte, ScoutRoster>();
+
+        /// <summary>훈련 대기열에서 "정찰 훈련" 연구를 나타내는 번호 (병종 번호와 겹치지 않게).</summary>
+        public const int ScoutTrainingResearchId = 1000;
+
+        /// <summary>대기열 번호가 연구인지.</summary>
+        public static bool IsResearch(int queued) => queued >= ScoutTrainingResearchId;
+
+        /// <summary>진영의 정찰대 목록 (처음 부르면 만든다).</summary>
+        public ScoutRoster ScoutsOf(byte team)
+        {
+            if (!_scoutRosters.TryGetValue(team, out var roster)) _scoutRosters[team] = roster = new ScoutRoster(this, team);
+            return roster;
+        }
+
+        /// <summary>정찰대에 드는 유닛인지 (정찰병·기병 정찰대).</summary>
+        public bool IsScoutUnit(Entity unit) => TypeOf(unit) is UnitType t && ScoutRules.IsScoutType(t.Id);
+
+        /// <summary>대기열에 들었거나 연구 중인 "정찰 훈련" 이 있는지 (진영 전체에 한 번만).</summary>
+        public bool ScoutTrainingPending(byte team)
+        {
+            foreach (var b in BuildingsOf(team))
+            {
+                if (BuildingOf(b).Training == ScoutTrainingResearchId) return true;
+                if (_trainQueues.TryGetValue(b, out var q) && q.Contains(ScoutTrainingResearchId)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>"정찰 훈련" 다음 단계를 사령부 대기열에 넣는다 (비용 선불). 다 되면 팀당 상한이 오른다.</summary>
+        public TrainResult ResearchScoutTraining(Entity commandCenter)
+        {
+            if (!IsBuilding(commandCenter)) return TrainResult.NotABuilding;
+            var b = BuildingOf(commandCenter);
+            if (b.Kind != BuildingKind.CommandCenter) return TrainResult.WrongBuilding;
+            if (!b.Complete) return TrainResult.NotComplete;
+            byte team = TeamOf(commandCenter);
+            var roster = ScoutsOf(team);
+            if (roster.TrainingLevel >= ScoutRules.MaxTrainingLevel || ScoutTrainingPending(team)) return TrainResult.AlreadyResearched;
+            if (QueueLength(commandCenter) >= EconomyRules.MaxQueue) return TrainResult.QueueFull;
+            var economy = EconomyOf(team);
+            if (economy == null) return TrainResult.NotEnoughFood;
+            var cost = ScoutRules.TrainingCost(roster.TrainingLevel + 1);
+            switch (economy.Lacks(cost))
+            {
+                case Shortage.Food: return TrainResult.NotEnoughFood;
+                case Shortage.Wood: return TrainResult.NotEnoughWood;
+                case Shortage.Stone: return TrainResult.NotEnoughStone;
+            }
+            economy.Pay(cost);
+            if (!_trainQueues.TryGetValue(commandCenter, out var queue)) _trainQueues[commandCenter] = queue = new Queue<int>();
+            queue.Enqueue(ScoutTrainingResearchId);
+            return TrainResult.Ok;
+        }
+
+        /// <summary>대기열 항목의 걸리는 시간 (병력 훈련 또는 연구).</summary>
+        float QueuedSeconds(byte team, int queued)
+            => IsResearch(queued) ? ScoutRules.TrainingSeconds(ScoutsOf(team).TrainingLevel + 1) : EconomyRules.UnitCost(UnitCatalog.All[queued]).Seconds;
+
+        /// <summary>대기열 맨 앞 항목의 진행 0~1 (화면 표시용).</summary>
+        public float TrainingProgress(Entity building)
+        {
+            var b = BuildingOf(building);
+            return b.Training < 0 ? 0f : math.saturate(b.TrainElapsed / QueuedSeconds(TeamOf(building), b.Training));
+        }
+
+        /// <summary>대기열 항목의 이름 (병종 이름 또는 "정찰 훈련 n단계").</summary>
+        public string QueuedName(byte team, int queued)
+            => IsResearch(queued) ? $"정찰 훈련 {ScoutsOf(team).TrainingLevel + 1}단계" : UnitCatalog.All[queued].Name;
+
+        /// <summary>정찰 팀원 정리와, 팀에 못 든 정찰 병종 편입 (보급 판정과 같은 주기).</summary>
+        void UpdateScoutTeams()
+        {
+            foreach (var roster in _scoutRosters.Values)
+            {
+                roster.RemoveDead();
+                foreach (var unit in roster.Unassigned.ToList()) roster.Enlist(unit);
+            }
+        }
+    }
+}

@@ -15,7 +15,7 @@ namespace PJ1.EditorTools
     {
         public static void Run()
         {
-            using (var session = new PlaySession(new PlaySession.Options()))
+            using (var session = new PlaySession(new PlaySession.Options { UnitsPerTeam = 2000 }))
             {
                 var field = session.Battlefield;
                 var watch = Stopwatch.StartNew();
