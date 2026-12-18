@@ -17,7 +17,10 @@ namespace PJ1.Presentation
         private PlayGame _game;
         private InstanceBatch[] _batches;
         private NativeArray<InstanceData>[] _instances;
-        private int _foundation, _frame, _roadStakes, _roadMound, _post, _gate;
+        private int _foundation, _frame, _roadStakes, _roadMound, _post, _gate, _smoke;
+
+        /// <summary>피해 표시 (docs/building-design.md 4장): 체력이 이 비율 아래면 그을림, 다음 비율 아래면 연기 기둥.</summary>
+        public const float ScorchBelow = 0.66f, SmokeBelow = 0.33f;   // 기획 기준 (graphics-plan): 그을림 66%·연기 33% 아래
 
         /// <summary>짓는 중 단계 경계 (진행 비율): 기초만 → 뼈대 → 완성 모양.</summary>
         public const float FrameAt = 0.35f, ShellAt = 0.75f;
@@ -28,13 +31,13 @@ namespace PJ1.Presentation
             var material = new Material(Resources.Load<Shader>("PJ1/Instanced")) { name = "PJ1 Buildings" };
             material.SetFloat("_WalkFreq", 0f);
             // 종류마다 하나 + 산성 2단계 이상은 반경이 달라 단계마다 하나 더
-            int kinds = BuildingCatalog.All.Count, batches = kinds + EconomyRules.MaxFortressLevel - 1 + 6;   // + 기초·뼈대·길 말뚝·길 흙더미·목책 기둥·성문
-            _foundation = batches - 6; _frame = batches - 5; _roadStakes = batches - 4; _roadMound = batches - 3; _post = batches - 2; _gate = batches - 1;
+            int kinds = BuildingCatalog.All.Count, batches = kinds + EconomyRules.MaxFortressLevel - 1 + 7;   // + 기초·뼈대·길 말뚝·길 흙더미·목책 기둥·성문·연기
+            _foundation = batches - 7; _frame = batches - 6; _roadStakes = batches - 5; _roadMound = batches - 4; _post = batches - 3; _gate = batches - 2; _smoke = batches - 1;
             _batches = new InstanceBatch[batches];
             _instances = new NativeArray<InstanceData>[batches];
             for (int k = 0; k < batches; k++)
             {
-                var mesh = k == _post ? PostMesh() : k == _gate ? GateMesh() : k == _foundation ? FoundationMesh() : k == _frame ? FrameMesh() : k == _roadStakes ? RoadStakesMesh() : k == _roadMound ? RoadMoundMesh()
+                var mesh = k == _smoke ? SmokeMesh() : k == _post ? PostMesh() : k == _gate ? GateMesh() : k == _foundation ? FoundationMesh() : k == _frame ? FrameMesh() : k == _roadStakes ? RoadStakesMesh() : k == _roadMound ? RoadMoundMesh()
                     : k < kinds ? BuildMesh((BuildingKind)k) : FortressMesh(k - kinds + 2);
                 _batches[k] = new InstanceBatch(mesh, material);
                 _instances[k] = new NativeArray<InstanceData>(64, Allocator.Persistent);
@@ -68,7 +71,11 @@ namespace PJ1.Presentation
                 {
                     var c = b.Complete ? teamC : Color.Lerp(teamC, Color.gray, 0.3f) * 0.9f;
                     c = c.linear;
-                    Add(k, counts, new float4(p.x, y, p.y, 0f), new float4(c.r, c.g, c.b, 1f));
+                    // 피해: 66% 아래 그을림 (0.35 → 다 부서질 때 1), 33% 아래 연기 기둥
+                    float hp = math.saturate(field.HealthOf(e) / math.max(1f, BuildingCatalog.Of(b.Kind).MaxHp));
+                    float scorch = b.Complete && hp < ScorchBelow ? 0.35f + 0.65f * (ScorchBelow - hp) / ScorchBelow : 0f;
+                    Add(k, counts, new float4(p.x, y, p.y, 0f), new float4(c.r, c.g, c.b, 1f), scorch);
+                    if (b.Complete && hp < SmokeBelow) Smoke(p, y, b, counts);
                     if (EconomyRules.IsFort(b.Kind)) Palisade(p, b.Radius, new float4(c.r, c.g, c.b, 1f), counts, ref min, ref max);
                 }
                 min = math.min(min, p);
@@ -166,7 +173,43 @@ namespace PJ1.Presentation
             return k.ToMesh("PalisadeGate");
         }
 
-        private void Add(int k, int[] counts, float4 posYaw, float4 color)
+        /// <summary>
+        /// 연기 기둥: 지붕 위에서 피어올라 커지며 올라가는 연기 덩이 넷 (매 프레임 시간으로 자리만 바꾼다, 그리기 호출 하나).
+        /// </summary>
+        private void Smoke(float2 p, float ground, Building b, int[] counts)
+        {
+            // 건물마다 연기가 나는 지붕 자리·높이 (BuildMesh 모양에 맞춤)
+            float2 at = p; float top;
+            switch (b.Kind)
+            {
+                case BuildingKind.CommandCenter: at += new float2(0, 1.0f); top = 6.0f; break;
+                case BuildingKind.Barracks: at += new float2(1.5f, 1.4f); top = 3.6f; break;
+                case BuildingKind.Storehouse: at += new float2(0.4f, 0.6f); top = 4.0f; break;
+                case BuildingKind.Farm: at += new float2(-1.7f, 2.3f); top = 2.0f; break;
+                case BuildingKind.PlainFort: at += new float2(8.1f, 8.1f); top = 3.0f; break;
+                default: top = 6.5f + 1.8f * (b.Level - 1); break;   // 산성 망루
+            }
+            float t = Time.time * 0.45f + (math.abs(p.x * 0.37f + p.y * 0.71f) % 1f);   // 건물마다 어긋나게
+            for (int i = 0; i < 4; i++)
+            {
+                float u = math.frac(t + i * 0.25f);                    // 0 = 지붕, 1 = 꼭대기 (흩어짐)
+                float size = math.lerp(0.7f, 2.2f, u) * (1f - math.smoothstep(0.75f, 1f, u));
+                var drift = new float2(math.sin(i * 2.1f + t * 1.3f), math.cos(i * 1.7f)) * u * 1.2f + new float2(0.6f, 0.3f) * u * 2f;   // 바람에 기운다
+                var q = at + drift;
+                Add(_smoke, counts, new float4(q.x, ground + top + u * 6f, q.y, i * 1.3f + t), new float4(1f, 1f, 1f, size));
+            }
+        }
+
+        /// <summary>연기 덩이 (반지름 1m, 어두운 회색).</summary>
+        private static Mesh SmokeMesh()
+        {
+            var k = new MeshKit();
+            k.Blob(Vector3.zero, 1f, new Color(0.3f, 0.29f, 0.28f), 7, 4);
+            k.Blob(new Vector3(0.45f, 0.25f, 0.2f), 0.65f, new Color(0.38f, 0.37f, 0.36f), 6, 3);
+            return k.ToMesh("Smoke");
+        }
+
+        private void Add(int k, int[] counts, float4 posYaw, float4 color, float scorch = 0f)
         {
             if (counts[k] == _instances[k].Length)
             {
@@ -175,7 +218,7 @@ namespace PJ1.Presentation
                 _instances[k].Dispose();
                 _instances[k] = bigger;
             }
-            _instances[k][counts[k]++] = new InstanceData { PosYaw = posYaw, Color = color, Anim = new float4(0f, 1f, 0f, 0f) };
+            _instances[k][counts[k]++] = new InstanceData { PosYaw = posYaw, Color = color, Anim = new float4(0f, 1f, 0f, scorch) };
         }
 
         // ── 짓는 중 모양 (반경 1 기준, 개체 크기 배율 = 건물 반경) ──

@@ -87,7 +87,13 @@ namespace PJ1.EditorTools
             // 1-3) 건물 6종 나란히 (docs/building-design.md 5장: 줌 22·60 에서 윤곽만으로 구분되는지)
             var row = start + new float2(-20f, 40f);
             var kinds = new[] { (BuildingKind.CommandCenter, 0f), (BuildingKind.Barracks, 14f), (BuildingKind.Storehouse, 26f), (BuildingKind.Farm, 36f), (BuildingKind.Fortress, 56f), (BuildingKind.PlainFort, 86f) };
-            foreach (var (kind, x) in kinds) field.SpawnBuilding(kind, game.PlayerTeam, row + new float2(x, 0f));
+            foreach (var (kind, x) in kinds)
+            {
+                var be = field.SpawnBuilding(kind, game.PlayerTeam, row + new float2(x, 0f));
+                // 피해 표시 확인: 사령부 50%(그을림), 병영·산성 20%(그을림 + 연기), 저장소 40%
+                float hp = kind switch { BuildingKind.CommandCenter => 0.5f, BuildingKind.Barracks => 0.2f, BuildingKind.Fortress => 0.2f, BuildingKind.Storehouse => 0.4f, _ => 1f };
+                em.SetComponentData(be, new Health { Value = BuildingCatalog.Of(kind).MaxHp * hp });
+            }
             rts.CenterOn(row + new float2(20f, 0f));
             cam.orthographicSize = 22f;
             Shot(cam, target, root, units, buildings, Path.Combine(dir, "economy_lineup_22.png"));

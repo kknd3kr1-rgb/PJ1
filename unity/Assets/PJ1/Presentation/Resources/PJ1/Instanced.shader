@@ -28,14 +28,14 @@ Shader "PJ1/Instanced"
             {
                 float4 posYaw;   // xyz = 발밑 월드 위치, w = 바라보는 방향 (라디안, +Z 기준 시계 반대)
                 float4 color;    // rgb = 팀 색 (선형), a = 크기 배율
-                float4 anim;     // x = 걷기 세기 0~1, y = 공격 진행 0~1 (1 이상 = 공격 아님), z = 걷기 위상, w = 은신·흐림 등 예비
+                float4 anim;     // x = 걷기 세기 0~1, y = 공격 진행 0~1 (1 이상 = 공격 아님), z = 걷기 위상, w = 그을림 0~1 (건물 피해, 0 = 없음)
             };
             StructuredBuffer<Inst> _Instances;
             int _InstanceOffset;   // 여러 메시가 버퍼 하나를 나눠 쓸 때 이 메시의 시작 위치 (없으면 0)
             float _HipY, _ShoulderY, _WalkFreq, _MountLift, _HorseHipY;
 
             struct Attributes { float4 positionOS : POSITION; float4 color : COLOR; float2 part : TEXCOORD0; uint id : SV_InstanceID; };
-            struct Varyings { float4 positionCS : SV_POSITION; float4 color : COLOR; float fog : TEXCOORD0; };
+            struct Varyings { float4 positionCS : SV_POSITION; float4 color : COLOR; float fog : TEXCOORD0; float4 scorch : TEXCOORD1; };   // scorch.xyz = 월드 위치, w = 그을림
 
             float3 RotX(float3 p, float pivotY, float ang)
             {
@@ -72,13 +72,26 @@ Shader "PJ1/Instanced"
                 Varyings o;
                 o.positionCS = TransformWorldToHClip(world);
                 o.color = float4(lerp(v.color.rgb, v.color.rgb * inst.color.rgb * 1.3, v.part.y), 1);
+                o.scorch = float4(world, inst.anim.w);   // 그을림은 픽셀마다 (지붕처럼 넓은 면에도 얼룩이 보이게)
                 o.fog = SoftFogLod(inst.posYaw.xz, 0);   // 개체 하나는 발밑 안개 하나로 (반쯤 잘려 보이지 않게)
                 return o;
             }
 
             half4 frag(Varyings i) : SV_Target
             {
-                return half4(ApplyFog(i.color.rgb, i.fog), 1);
+                float3 c = i.color.rgb;
+                // 그을림 (건물 피해): 자리마다 다른 얼룩이 그을림 값만큼 번져 검게 타고, 가장자리는 갈색으로 눌는다
+                if (i.scorch.w > 0.0)
+                {
+                    float3 w = i.scorch.xyz;
+                    float stain = vnoise(w.xz * 0.9 + w.y * 1.3) * 0.65 + vnoise(w.xz * 2.7 - w.y * 2.1) * 0.35;
+                    float level = i.scorch.w * 0.8;
+                    float burnt = smoothstep(stain - 0.03, stain + 0.03, level);
+                    float edge = smoothstep(stain - 0.12, stain - 0.03, level) - burnt;
+                    c = lerp(c, c * float3(0.62, 0.42, 0.26), edge * 0.8);
+                    c = lerp(c, float3(0.035, 0.03, 0.03), burnt * 0.9);
+                }
+                return half4(ApplyFog(c, i.fog), 1);
             }
             ENDHLSL
         }
