@@ -421,9 +421,12 @@ namespace PJ1.Simulation
             return cells;
         }
 
-        /// <summary>평지 건물을 세울 수 있는 지형 (들판·길·계곡). 산·숲·절벽·협곡 위는 안 된다 (산성은 <see cref="MountainBuildable"/>).</summary>
+        /// <summary>
+        /// 평지 건물을 세울 수 있는 지형: 풀밭(들판)과 흙바닥(흙길)만 (사용자 결정 2026-12-18). 돌길·계곡·숲·산·절벽·협곡 위는 안 된다
+        /// (산성은 <see cref="MountainBuildable"/>). 다른 건물과의 겹침은 따로 본다.
+        /// </summary>
         public static bool Buildable(TerrainType type)
-            => type == TerrainType.Field || type == TerrainType.DirtRoad || type == TerrainType.PavedRoad || type == TerrainType.Valley;
+            => type == TerrainType.Field || type == TerrainType.DirtRoad;
     }
 
     /// <summary>건물 엔티티의 상태 (Position·Team·Health 와 함께). 유닛 쿼리(UnitCore)에는 잡히지 않는다.</summary>
@@ -542,7 +545,7 @@ namespace PJ1.Simulation
         /// <summary>자리 일부가 이 팀이 아직 탐색하지 않은 곳이다.</summary>
         Unexplored,
 
-        /// <summary>자리 일부가 맵 밖이거나 지을 수 없는 지형(산·숲·절벽·협곡)이다.</summary>
+        /// <summary>자리 일부가 맵 밖이거나 지을 수 없는 지형(풀밭·흙바닥이 아닌 곳: 돌길·계곡·숲·산·절벽·협곡)이다.</summary>
         BadTerrain,
 
         /// <summary>산성: 한가운데가 산 <see cref="BuildingType.MinMountainLevel"/> 단계보다 낮거나 둘레가 산이 아니다.</summary>

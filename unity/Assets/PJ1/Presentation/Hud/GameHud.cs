@@ -465,7 +465,7 @@ namespace PJ1.Presentation
             PlaceResult.Ok => "가능",
             PlaceResult.NoEconomy => "경제가 없음",
             PlaceResult.Unexplored => "탐색하지 않은 곳",
-            PlaceResult.BadTerrain => "지을 수 없는 지형",
+            PlaceResult.BadTerrain => "지을 수 없는 지형 (풀밭·흙바닥만)",
             PlaceResult.NotHighEnough => $"산 {BuildingCatalog.Fortress.MinMountainLevel}단계 이상 꼭대기에만 (둘레는 {BuildingCatalog.Fortress.MinMountainLevel - 1}단계까지)",
             PlaceResult.Overlap => "다른 건물과 겹침",
             PlaceResult.NotEnoughFood => "식량이 모자람",
