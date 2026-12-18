@@ -179,6 +179,7 @@ namespace PJ1.Presentation
                     _center[y * w + x] = HeightOf(Map, x, y);
                     _cellColor[y * w + x] = ColorOf(Map, x, y).linear;   // 정점 색은 선형으로 (안 하면 하얗게 바랜다)
                 }
+            CarveCanyons();
 
             if (_corner.IsCreated) _corner.Dispose();
             _corner = new NativeArray<float>((w + 1) * (h + 1), Allocator.Persistent);
@@ -201,13 +202,16 @@ namespace PJ1.Presentation
                     _cornerColor[cy * (w + 1) + cx] = new Color(r / n, g / n, b / n, 1f);
                 }
 
-            // 칸 중심을 주변 모서리 쪽으로 절반 끌어내려 칸마다 생기는 마름모 굴곡을 줄인다 (화면 표현만)
+            SmoothCanyonCorners();
+
+            // 칸 중심을 주변 모서리 쪽으로 절반 끌어내려 칸마다 생기는 마름모 굴곡을 줄인다 (화면 표현만).
+            // 협곡 둘레 칸은 중심을 모서리 평균에 딱 맞춘다 (한 칸짜리 깊은 홈이 피라미드 모양으로 파이지 않게)
             var smoothed = new float[w * h];
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                 {
                     float around = (Corner(x, y) + Corner(x + 1, y) + Corner(x, y + 1) + Corner(x + 1, y + 1)) * 0.25f;
-                    smoothed[y * w + x] = (_center[y * w + x] + around) * 0.5f;
+                    smoothed[y * w + x] = NearCanyon(x, y) ? around : (_center[y * w + x] + around) * 0.5f;
                 }
             _center = smoothed;
 
@@ -221,6 +225,101 @@ namespace PJ1.Presentation
                     float dz = (Corner(cx, z1) - Corner(cx, z0)) / ((z1 - z0) * cs);
                     _cornerNormal[cz * (w + 1) + cx] = new Vector3(-dx, 1f, -dz).normalized;
                 }
+        }
+
+        /// <summary>
+        /// 협곡을 이어진 홈으로 (화면 높이만): 협곡은 1~2칸 실이 대각선 계단처럼 이어지고 사이에 산 칸이 끼어 있다.
+        /// 협곡 칸 비율을 5×5 로 흐린 값으로 깊이를 정해, 둘레 땅 높이에서 협곡 바닥까지 부드럽게 판다 (산 사이 끼인 칸도 함께 파여 홈이 끊기지 않게).
+        /// </summary>
+        private void CarveCanyons()
+        {
+            int w = Map.Width, h = Map.Height;
+            const float Floor = -1.2f;
+            float[] k = { 1, 4, 6, 4, 1 };
+            var carved = new List<(int I, float H)>();
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    if (!NearCanyon(x, y) && !NearCanyon2(x, y)) continue;
+                    float mask = 0, wsum = 0, ground = 0, gw = 0;
+                    for (int dy = -2; dy <= 2; dy++)
+                        for (int dx = -2; dx <= 2; dx++)
+                        {
+                            int xx = x + dx, yy = y + dy;
+                            if (!Map.InBounds(xx, yy)) continue;
+                            float wt = k[dx + 2] * k[dy + 2];
+                            bool c = Map[xx, yy] == TerrainType.Canyon;
+                            mask += c ? wt : 0f; wsum += wt;
+                            if (!c) { ground += HeightOf(Map, xx, yy) * wt; gw += wt; }
+                        }
+                    mask /= wsum;
+                    float baseH = gw > 0 ? ground / gw : 0f;   // 둘레 땅 높이 (협곡 칸 자기 높이 대신)
+                    float depth = math.smoothstep(0.12f, 0.42f, mask);
+                    if (Map[x, y] == TerrainType.Canyon) depth = math.max(depth, 0.75f);
+                    carved.Add((y * w + x, math.lerp(baseH, Floor, depth)));
+                }
+            foreach (var (i, hgt) in carved) _center[i] = Map[i % w, i / w] == TerrainType.Canyon ? hgt : math.min(_center[i], hgt);
+        }
+
+        private bool NearCanyon2(int x, int y)
+        {
+            for (int yy = y - 2; yy <= y + 2; yy++)
+                for (int xx = x - 2; xx <= x + 2; xx++)
+                    if (Map.InBounds(xx, yy) && Map[xx, yy] == TerrainType.Canyon) return true;
+            return false;
+        }
+
+        /// <summary>칸 (x, y) 둘레 3×3 에 협곡 칸이 있는지.</summary>
+        private bool NearCanyon(int x, int y)
+        {
+            for (int yy = y - 1; yy <= y + 1; yy++)
+                for (int xx = x - 1; xx <= x + 1; xx++)
+                    if (Map.InBounds(xx, yy) && Map[xx, yy] == TerrainType.Canyon) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// 협곡 벽 다듬기 (화면 높이만, 유닛 발 높이도 같은 모서리 높이를 쓰므로 함께 맞는다):
+        /// 협곡 칸에 닿은 모서리를 이웃 모서리 평균 쪽으로 몇 번 끌어 지그재그 계단 벽을 고른 비탈로.
+        /// 협곡 칸 네 모서리가 모두 협곡인 바닥은 그대로 깊이를 지킨다.
+        /// </summary>
+        private void SmoothCanyonCorners()
+        {
+            int w = Map.Width, h = Map.Height, w1 = w + 1;
+            var touch = new List<int>();
+            for (int cy = 0; cy <= h; cy++)
+                for (int cx = 0; cx <= w; cx++)
+                {
+                    int canyon = 0, cells = 0;
+                    for (int y = cy - 1; y <= cy; y++)
+                        for (int x = cx - 1; x <= cx; x++)
+                        {
+                            if (!Map.InBounds(x, y)) continue;
+                            cells++;
+                            if (Map[x, y] == TerrainType.Canyon) canyon++;
+                        }
+                    if (canyon > 0 && canyon < cells) touch.Add(cy * w1 + cx);   // 협곡 가장자리 모서리
+                }
+            if (touch.Count == 0) return;
+            var next = new float[touch.Count];
+            for (int pass = 0; pass < 3; pass++)
+            {
+                for (int k = 0; k < touch.Count; k++)
+                {
+                    int i = touch[k], cx = i % w1, cy = i / w1;
+                    float sum = 0; int m = 0;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                        {
+                            int x = cx + dx, y = cy + dy;
+                            if (x < 0 || y < 0 || x > w || y > h) continue;
+                            float wgt = dx == 0 && dy == 0 ? 2f : 1f;
+                            sum += _corner[y * w1 + x] * wgt; m += (int)wgt;
+                        }
+                    next[k] = sum / m;
+                }
+                for (int k = 0; k < touch.Count; k++) _corner[touch[k]] = next[k];
+            }
         }
 
         /// <summary>칸 하나 = 한 픽셀 색 텍스처 (sRGB 색, 알파 = 얼룩 세기). 길 칸은 주변 땅 색 (길은 길 텍스처가 따로 그린다).</summary>

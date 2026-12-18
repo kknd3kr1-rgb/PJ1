@@ -64,9 +64,12 @@ Shader "PJ1/Terrain"
                 if (fn.y < 0.0) fn = -fn;
                 // 빛은 부드러운 정점 법선 위주 (가파른 곳만 각진 면을 조금 섞는다: 삼각형 무늬가 두드러지지 않게)
                 float3 ns = normalize(i.worldNrm);
-                float3 n = normalize(lerp(ns, fn, smoothstep(0.7, 0.45, fn.y) * 0.35));
                 float2 q = i.worldPos.xz;
                 float2 uv = (q + _MapHalf.xy) / (_MapHalf.xy * 2.0);
+                // 협곡 둘레는 각진 면을 섞지 않는다 (좁은 홈의 삼각형이 지그재그로 드러나지 않게)
+                float canyonAround = SAMPLE_TEXTURE2D(_TypeTex, sampler_TypeTex, uv).g;
+                float facet = 1.0 - smoothstep(0.0, 0.06, canyonAround);
+                float3 n = normalize(lerp(ns, fn, smoothstep(0.7, 0.45, fn.y) * 0.35 * facet));
 
                 float m = fbm(q * 0.3);                     // 풀빛 얼룩
                 float d = fbm(q * 0.09 + float2(7.0, 3.0)); // 흙 자국
@@ -82,7 +85,7 @@ Shader "PJ1/Terrain"
                 c *= lerp(float3(1, 1, 1), grass, detail);                                         // 풀밭 붓질 무늬
                 c = lerp(c, _DirtCol.rgb * lerp(1.0, dirtT, 0.6), smoothstep(0.66, 0.82, d) * detail * 0.5);
                 // 비탈은 바위, 가파를수록 어두운 바위 (흙 갈라짐 무늬를 빌려 쓴다). 경계는 부드럽게 섞는다
-                float slope = max(1.0 - ns.y, (1.0 - fn.y) * 0.8);
+                float slope = max(1.0 - ns.y, (1.0 - fn.y) * 0.8 * facet);
                 float rock = smoothstep(0.1, 0.32, slope + (vnoise(q * 0.6) - 0.5) * 0.08);
                 float darkRock = smoothstep(0.3, 0.65, slope) * 0.6;
                 c = lerp(c, lerp(_RockCol.rgb, _RockDark.rgb, darkRock) * lerp(1.0, dirtT, 0.5), rock);
@@ -94,7 +97,14 @@ Shader "PJ1/Terrain"
 
                 // 협곡: 깊은 그늘 + 어두운 바위빛
                 float2 tm = SAMPLE_TEXTURE2D(_TypeTex, sampler_TypeTex, uv + warp * 0.6).rg;
-                c = lerp(c, c * float3(0.55, 0.56, 0.64), smoothstep(0.2, 0.8, tm.g) * 0.85);
+                // 협곡 벽: 메시를 고르게 다듬은 대신 바위빛·가로 바위 결을 칸 비율로 칠하고, 깊을수록 어둡게
+                float cw = smoothstep(0.08, 0.55, tm.g);
+                float wallSlope = smoothstep(0.02, 0.2, 1.0 - ns.y);
+                float3 cliffRock = lerp(_RockCol.rgb, _RockDark.rgb, 0.35 + 0.4 * wallSlope) * lerp(1.0, dirtT, 0.45);
+                cliffRock *= 0.84 + 0.16 * sin(i.worldPos.y * 7.0 + vnoise(q * 0.5) * 3.0);
+                c = lerp(c, cliffRock, cw * (0.45 + 0.55 * wallSlope));
+                float deep = smoothstep(-0.1, -0.9, i.worldPos.y) * cw;
+                c = lerp(c, c * float3(0.55, 0.56, 0.64), deep * 0.8 + cw * 0.15);
 
                 // 길: 4배 해상도로 흐린 길 표시를 잡음 섞인 문턱으로 잘라 가장자리를 둥글게
                 float2 road = SAMPLE_TEXTURE2D(_RoadTex, sampler_RoadTex, uv + warp * 0.35).rg;
