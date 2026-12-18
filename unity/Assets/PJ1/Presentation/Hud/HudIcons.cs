@@ -45,6 +45,205 @@ namespace PJ1.Presentation
             return tex;
         }
 
+        // ---------------- 명령·건물 아이콘 (graphics-plan 5단계: 글자 버튼을 아이콘으로) ----------------
+
+        private static readonly Dictionary<string, Texture2D> _commands = new();
+
+        public static Texture2D AttackMove => Command("attack", DrawAttackMove);
+        public static Texture2D Stop => Command("stop", DrawStop);
+        public static Texture2D DirtRoad => Command("dirtroad", () => DrawRoad(false));
+        public static Texture2D PavedRoad => Command("pavedroad", () => DrawRoad(true));
+        public static Texture2D Upgrade => Command("upgrade", DrawUpgrade);
+        public static Texture2D Rally => Command("rally", DrawRally);
+        public static Texture2D Building(BuildingKind kind) => Command("b" + (int)kind, () => DrawBuilding(kind));
+
+        private static Texture2D Command(string key, Func<Texture2D> draw)
+        {
+            if (_commands.TryGetValue(key, out var t) && t != null) return t;
+            return _commands[key] = draw();
+        }
+
+        /// <summary>
+        /// 명령 패널 버튼 글자로 아이콘을 고른다 (공격 이동·정지·흙길·돌길·증설·편입 부대·건물 이름·병종 이름). 모르는 글자면 null.
+        /// 병종은 내 스킨 3D 모델 아이콘(<see cref="UnitIcons"/>)을 쓴다.
+        /// </summary>
+        public static Texture ForPanelLabel(string label)
+        {
+            if (string.IsNullOrEmpty(label)) return null;
+            string head = label.Split('\n')[0].Trim();
+            if (head.StartsWith("공격 이동")) return AttackMove;
+            if (head.StartsWith("정지")) return Stop;
+            if (head.StartsWith("흙길")) return DirtRoad;
+            if (head.StartsWith("돌길")) return PavedRoad;
+            if (head.StartsWith("증설")) return Upgrade;
+            if (head.StartsWith("편입 부대")) return Rally;
+            foreach (var b in BuildingCatalog.All)
+                if (head == b.Name) return Building(b.Kind);
+            foreach (var t in UnitCatalog.All)
+                if (head == t.Name) return UnitIcons.For(t);
+            return null;
+        }
+
+        /// <summary>공격 이동: 비스듬한 칼 + 앞으로 가는 화살표.</summary>
+        private static Texture2D DrawAttackMove()
+        {
+            var c = new Canvas();
+            var blade = new Color(0.85f, 0.87f, 0.9f);
+            var hilt = new Color(0.55f, 0.38f, 0.2f);
+            var red = new Color(0.9f, 0.3f, 0.25f);
+            c.Shape(p => Sdf.Segment(p, new float2(14, 14), new float2(42, 50)) - 3.2f, blade);
+            c.Shape(p => Sdf.Segment(p, new float2(10, 24), new float2(24, 10)) - 2.4f, hilt);   // 가로막이
+            c.Shape(p => Sdf.Segment(p, new float2(8, 8), new float2(14, 14)) - 2.6f, hilt);
+            c.Shape(p => Sdf.Segment(p, new float2(30, 16), new float2(50, 16)) - 2.6f, red);
+            float2[] head = { new(58, 16), new(48, 25), new(48, 7) };
+            c.Shape(p => Sdf.Polygon(p, head), red);
+            return c.ToTexture("PJ1 Icon AttackMove");
+        }
+
+        /// <summary>정지: 빨간 팔각형 안 흰 가로 막대.</summary>
+        private static Texture2D DrawStop()
+        {
+            var c = new Canvas();
+            var oct = new float2[8];
+            for (int i = 0; i < 8; i++)
+            {
+                float a = math.PI * 2f * (i + 0.5f) / 8f;
+                oct[i] = new float2(32 + math.cos(a) * 26f, 32 + math.sin(a) * 26f);
+            }
+            c.Shape(p => Sdf.Polygon(p, oct), new Color(0.82f, 0.2f, 0.18f));
+            c.Shape(p => Sdf.Box(p, new float2(32, 32), new float2(15, 4.5f)), new Color(0.97f, 0.95f, 0.92f), outline: false);
+            return c.ToTexture("PJ1 Icon Stop");
+        }
+
+        /// <summary>길: 멀어지며 좁아지는 길 (흙길 = 갈색 바퀴 자국, 돌길 = 회색 포장돌).</summary>
+        private static Texture2D DrawRoad(bool paved)
+        {
+            var c = new Canvas();
+            var grass = new Color(0.45f, 0.62f, 0.3f);
+            c.Shape(p => Sdf.Box(p, new float2(32, 30), new float2(27, 22)), grass);
+            float2[] road = { new(14, 8), new(50, 8), new(38, 52), new(26, 52) };
+            c.Shape(p => Sdf.Polygon(p, road), paved ? new Color(0.72f, 0.7f, 0.66f) : new Color(0.7f, 0.55f, 0.35f));
+            if (paved)
+                for (int row = 0; row < 4; row++)   // 포장돌 줄눈
+                {
+                    float y = 14 + row * 10, half = 16 - row * 3f;
+                    c.Shape(p => Sdf.Segment(p, new float2(32 - half, y), new float2(32 + half, y)) - 0.7f, new Color(0.45f, 0.43f, 0.4f), outline: false);
+                }
+            else
+                foreach (float s in new[] { -1f, 1f })   // 바퀴 자국
+                    c.Shape(p => Sdf.Segment(p, new float2(32 + s * 9, 10), new float2(32 + s * 3, 50)) - 1.1f, new Color(0.52f, 0.38f, 0.22f), outline: false);
+            return c.ToTexture(paved ? "PJ1 Icon PavedRoad" : "PJ1 Icon DirtRoad");
+        }
+
+        /// <summary>증설: 목책 위 초록 위 화살표.</summary>
+        private static Texture2D DrawUpgrade()
+        {
+            var c = new Canvas();
+            var wood = new Color(0.6f, 0.43f, 0.26f);
+            for (int i = 0; i < 6; i++)
+            {
+                float x = 9 + i * 9.2f;
+                c.Shape(p => Sdf.Segment(p, new float2(x, 6), new float2(x, 26)) - 3.2f, wood);
+                float2[] tip = { new(x - 3.6f, 26), new(x + 3.6f, 26), new(x, 32) };
+                c.Shape(p => Sdf.Polygon(p, tip), wood);
+            }
+            var green = new Color(0.35f, 0.85f, 0.35f);
+            c.Shape(p => Sdf.Box(p, new float2(32, 40), new float2(5, 9)), green);
+            float2[] head = { new(32, 60), new(18, 46), new(46, 46) };
+            c.Shape(p => Sdf.Polygon(p, head), green);
+            return c.ToTexture("PJ1 Icon Upgrade");
+        }
+
+        /// <summary>편입 부대: 깃대와 파란 깃발 + 아래 모이는 점 셋.</summary>
+        private static Texture2D DrawRally()
+        {
+            var c = new Canvas();
+            c.Shape(p => Sdf.Segment(p, new float2(22, 14), new float2(22, 58)) - 1.8f, new Color(0.45f, 0.32f, 0.2f));
+            float2[] flag = { new(23, 58), new(23, 40), new(50, 49) };
+            c.Shape(p => Sdf.Polygon(p, flag), new Color(0.25f, 0.5f, 0.95f));
+            foreach (float x in new[] { 14f, 30f, 46f })
+                c.Shape(p => Sdf.Circle(p, new float2(x, 9), 5f), new Color(0.92f, 0.9f, 0.85f));
+            return c.ToTexture("PJ1 Icon Rally");
+        }
+
+        /// <summary>
+        /// 동아시아 기와지붕 앞모습: 처마 x0~x1 (높이 y), 양 끝이 들린 휜 처마, 위로 높이 h 의 경사면과 검은 용마루.
+        /// </summary>
+        private static void TileRoof(Canvas c, float x0, float x1, float y, float h, Color col)
+        {
+            float w = x1 - x0, inset = w * 0.22f, lift = h * 0.35f, over = w * 0.08f;
+            float2[] roof = { new(x0 - over, y + lift), new(x0 + w * 0.12f, y), new(x1 - w * 0.12f, y), new(x1 + over, y + lift), new(x1 - inset, y + h), new(x0 + inset, y + h) };
+            c.Shape(p => Sdf.Polygon(p, roof), col);
+            c.Shape(p => Sdf.Segment(p, new float2(x0 + inset, y + h), new float2(x1 - inset, y + h)) - 1.4f, new Color(0.22f, 0.22f, 0.25f), outline: false);   // 용마루
+        }
+
+        /// <summary>건물 아이콘 (동아시아 목조·석축 양식, BuildingRenderer 와 같은 인상): 기와 지붕은 파란 팀 색.</summary>
+        private static Texture2D DrawBuilding(BuildingKind kind)
+        {
+            var c = new Canvas();
+            var granite = new Color(0.74f, 0.72f, 0.67f);
+            var plaster = new Color(0.92f, 0.88f, 0.76f);
+            var lacquer = new Color(0.68f, 0.24f, 0.18f);
+            var wood = new Color(0.55f, 0.38f, 0.22f);
+            var roof = new Color(0.25f, 0.42f, 0.88f);
+            var door = new Color(0.35f, 0.24f, 0.14f);
+            switch (kind)
+            {
+                case BuildingKind.CommandCenter:
+                    c.Shape(p => Sdf.Box(p, new float2(32, 9), new float2(28, 6)), granite);                       // 석축 기단
+                    c.Shape(p => Sdf.Box(p, new float2(32, 22), new float2(17, 8)), plaster);                      // 1층
+                    foreach (float x in new[] { 17f, 27f, 37f, 47f }) c.Shape(p => Sdf.Segment(p, new float2(x, 15), new float2(x, 29)) - 1.3f, lacquer, outline: false);
+                    TileRoof(c, 9, 55, 30, 8, roof);                                                               // 아래 처마
+                    c.Shape(p => Sdf.Box(p, new float2(32, 41), new float2(10, 4)), plaster);                     // 2층
+                    TileRoof(c, 15, 49, 44, 13, roof);                                                             // 팔작지붕
+                    break;
+                case BuildingKind.Barracks:
+                    c.Shape(p => Sdf.Box(p, new float2(32, 9), new float2(28, 4)), granite);
+                    c.Shape(p => Sdf.Box(p, new float2(32, 21), new float2(24, 9)), plaster);
+                    for (int i = 0; i < 6; i++) { float x = 9 + i * 9.2f; c.Shape(p => Sdf.Segment(p, new float2(x, 13), new float2(x, 30)) - 1.3f, lacquer, outline: false); }
+                    c.Shape(p => Sdf.Box(p, new float2(32, 19), new float2(4, 6)), door);
+                    TileRoof(c, 2, 62, 30, 16, roof);
+                    break;
+                case BuildingKind.Farm:
+                    c.Shape(p => Sdf.Box(p, new float2(32, 18), new float2(27, 13)), new Color(0.5f, 0.36f, 0.22f));
+                    for (int i = 0; i < 5; i++) { float x = 10 + i * 11; c.Shape(p => Sdf.Segment(p, new float2(x, 8), new float2(x + 4, 28)) - 2f, new Color(0.9f, 0.76f, 0.34f)); }
+                    c.Shape(p => Sdf.Ellipse(p, new float2(47, 40), 0f, 12f, 8f), new Color(0.82f, 0.68f, 0.36f));   // 초가지붕
+                    c.Shape(p => Sdf.Box(p, new float2(47, 32), new float2(7, 4)), wood);
+                    break;
+                case BuildingKind.Storehouse:
+                    foreach (float x in new[] { 16f, 32f, 48f }) c.Shape(p => Sdf.Segment(p, new float2(x, 4), new float2(x, 18)) - 1.8f, wood);   // 높은 기둥
+                    c.Shape(p => Sdf.Box(p, new float2(32, 27), new float2(20, 9)), wood);
+                    for (int i = 0; i < 4; i++) { float x = 18 + i * 9.3f; c.Shape(p => Sdf.Segment(p, new float2(x, 19), new float2(x, 35)) - 0.6f, new Color(0.35f, 0.24f, 0.14f), outline: false); }
+                    TileRoof(c, 6, 58, 36, 16, roof);
+                    break;
+                default:   // 산성·평야 성채: 석축 위 목책 + (산성) 누각 망루 / (평야 성채) 곡식 단
+                    c.Shape(p => Sdf.Box(p, new float2(32, 6), new float2(30, 4)), granite);
+                    for (int i = 0; i < 7; i++)
+                    {
+                        float x = 6 + i * 8.6f;
+                        c.Shape(p => Sdf.Segment(p, new float2(x, 10), new float2(x, 26)) - 3f, wood);
+                        float2[] tip = { new(x - 3.4f, 26), new(x + 3.4f, 26), new(x, 31) };
+                        c.Shape(p => Sdf.Polygon(p, tip), wood);
+                    }
+                    if (kind == BuildingKind.Fortress)
+                    {
+                        foreach (float x in new[] { 24f, 40f }) c.Shape(p => Sdf.Segment(p, new float2(x, 22), new float2(x, 48)) - 1.6f, lacquer);
+                        c.Shape(p => Sdf.Box(p, new float2(32, 46), new float2(11, 2.2f)), wood);
+                        TileRoof(c, 16, 48, 49, 12, roof);
+                    }
+                    else
+                    {
+                        foreach (float x in new[] { 22f, 42f })
+                        {
+                            float2[] sheaf = { new(x - 7, 30), new(x + 7, 30), new(x + 3, 50), new(x - 3, 50) };
+                            c.Shape(p => Sdf.Polygon(p, sheaf), new Color(0.92f, 0.77f, 0.34f));
+                        }
+                    }
+                    break;
+            }
+            return c.ToTexture("PJ1 Icon Building " + kind);
+        }
+
         /// <summary>칸 오른쪽 위 모서리에 자동 사용 표시를 그린다 (칸 크기의 40%).</summary>
         public static void DrawAutoMark(Rect cell)
         {

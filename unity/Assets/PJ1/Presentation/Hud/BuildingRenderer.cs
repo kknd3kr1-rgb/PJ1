@@ -54,7 +54,7 @@ namespace PJ1.Presentation
                 byte team = field.TeamOf(e);
                 var p = field.PositionOf(e);
                 if (team != _game.PlayerTeam && !vision.IsVisible(p)) continue;
-                int k = EconomyRules.IsFort(b.Kind) && b.Level >= 2 ? BuildingCatalog.All.Count + b.Level - 2 : (int)b.Kind;
+                int k = b.Kind == BuildingKind.Fortress && b.Level >= 2 ? BuildingCatalog.All.Count + b.Level - 2 : (int)b.Kind;   // 평야 성채는 단계와 상관없이 곡식 창고 하나 (목책은 반경을 따라 커진다)
                 var teamC = (Color)UnitRenderer.TeamColors[math.min(team, UnitRenderer.TeamColors.Length - 1)];
                 var tc = teamC.linear;
                 float y = _game.HeightAt(p);
@@ -69,7 +69,7 @@ namespace PJ1.Presentation
                     var c = b.Complete ? teamC : Color.Lerp(teamC, Color.gray, 0.3f) * 0.9f;
                     c = c.linear;
                     Add(k, counts, new float4(p.x, y, p.y, 0f), new float4(c.r, c.g, c.b, 1f));
-                    if (EconomyRules.IsFort(b.Kind)) Palisade(p, b.Radius, counts, ref min, ref max);
+                    if (EconomyRules.IsFort(b.Kind)) Palisade(p, b.Radius, new float4(c.r, c.g, c.b, 1f), counts, ref min, ref max);
                 }
                 min = math.min(min, p);
                 max = math.max(max, p);
@@ -105,10 +105,10 @@ namespace PJ1.Presentation
         }
 
         /// <summary>
-        /// 산성 목책: 기둥마다 그 자리 땅 높이에 세운다 (산비탈에서 한 메시로 세우면 높은 쪽 기둥이 땅에 묻힌다).
+        /// 산성 목책 (석축 위 목책): 기둥마다 그 자리 땅 높이에 세운다 (산비탈에서 한 메시로 세우면 높은 쪽 기둥이 땅에 묻힌다).
         /// 동서남북 성문 자리(시뮬레이션 성문 2~3칸)는 비우고 성문 기둥·가로대를 세운다.
         /// </summary>
-        private void Palisade(float2 center, float r, int[] counts, ref float2 min, ref float2 max)
+        private void Palisade(float2 center, float r, float4 team, int[] counts, ref float2 min, ref float2 max)
         {
             int posts = (int)(r * 7.2f);   // 기둥 간격 약 0.87m
             for (int i = 0; i < posts; i++)
@@ -124,7 +124,7 @@ namespace PJ1.Presentation
             {
                 float yaw = g * math.PI * 0.5f;
                 var w = center + Rotate(new float2(0f, -r), yaw);
-                Add(_gate, counts, new float4(w.x, _game.HeightAt(w), w.y, yaw), new float4(1f, 1f, 1f, 1f));
+                Add(_gate, counts, new float4(w.x, _game.HeightAt(w), w.y, yaw), team);   // 누각 성문 지붕은 팀 색
             }
             min = math.min(min, center - r); max = math.max(max, center + r);
         }
@@ -136,26 +136,33 @@ namespace PJ1.Presentation
             return new float2(v.x * c + v.y * s, -v.x * s + v.y * c);
         }
 
-        /// <summary>목책 기둥 하나 (땅속 1.5m 부터, 뾰족한 끝).</summary>
+        /// <summary>목책 기둥 하나: 석축 덩이(땅속부터 0.6m 위까지) 위에 뾰족한 나무 기둥.</summary>
         private static Mesh PostMesh()
         {
             var k = new MeshKit();
             var wood = new Color(0.52f, 0.38f, 0.24f);
-            k.Bar(Vector3.down * 1.5f, Vector3.up * 2.6f, 0.45f, wood);
-            k.Bar(Vector3.up * 2.6f, Vector3.up * 3.1f, 0.2f, wood * 0.75f);
+            Box(k, new Vector3(0, -0.4f, 0), new Vector3(0.95f, 2.0f, 1.1f), GraniteCol);   // 석축 (땅 위 0.6m)
+            Box(k, new Vector3(0, 0.62f, 0), new Vector3(1.0f, 0.06f, 1.15f), StoneDark);   // 석축 윗돌
+            k.Bar(Vector3.up * 0.5f, Vector3.up * 2.9f, 0.42f, wood);
+            k.Bar(Vector3.up * 2.9f, Vector3.up * 3.4f, 0.2f, wood * 0.75f);
             return k.ToMesh("PalisadePost");
         }
 
-        /// <summary>성문: 굵은 기둥 둘과 위 가로대 (가운데가 원점, 폭 4.8m, +X 방향으로 벌어짐).</summary>
+        /// <summary>성문 (누각 성문): 석축 문기둥 둘 위에 붉은 기둥 누각과 팀 색 기와 지붕 (가운데가 원점, 폭 4.8m, +X 방향으로 벌어짐).</summary>
         private static Mesh GateMesh()
         {
             var k = new MeshKit();
-            var wood = new Color(0.52f, 0.38f, 0.24f);
-            var dark = wood * 0.75f; dark.a = 1f;
             var gl = new Vector3(-2.4f, 0f, 0f); var gr = new Vector3(2.4f, 0f, 0f);
-            k.Bar(gl + Vector3.down * 1.5f, gl + Vector3.up * 3.4f, 0.6f, dark);
-            k.Bar(gr + Vector3.down * 1.5f, gr + Vector3.up * 3.4f, 0.6f, dark);
-            k.Bar(gl + Vector3.up * 3.2f, gr + Vector3.up * 3.2f, 0.5f, wood);
+            foreach (var g in new[] { gl, gr })
+            {
+                Box(k, g + new Vector3(0, 0.2f, 0), new Vector3(1.4f, 3.4f, 1.6f), GraniteCol);   // 석축 문기둥
+                k.Bar(g + Vector3.up * 1.9f, g + Vector3.up * 4.3f, 0.34f, LacquerCol);           // 붉은 누각 기둥
+            }
+            Box(k, new Vector3(0, 4.35f, 0), new Vector3(6.2f, 0.35f, 1.4f), TimberDark);       // 누각 바닥
+            Box(k, new Vector3(0, 4.75f, 0), new Vector3(6.0f, 0.12f, 1.3f), GreenTrim);        // 단청 띠
+            k.TeamTint = true;
+            HipRoof(k, new Vector3(0, 4.9f, 0), 3.6f, 1.35f, 1.1f, 0.6f, 0.35f);              // 팀 색 기와 지붕
+            k.TeamTint = false;
             return k.ToMesh("PalisadeGate");
         }
 
@@ -266,11 +273,17 @@ namespace PJ1.Presentation
         private static readonly Color SoilCol = new(0.45f, 0.33f, 0.2f);
         private static readonly Color WheatCol = new(0.85f, 0.72f, 0.33f);
         private static readonly Color CourtCol = new(0.62f, 0.52f, 0.38f);
+        // 동아시아 양식 (사용자 결정 2026-12-18, docs/building-design.md A안): 석축·붉은 기둥·단청 띠·기와 지붕
+        private static readonly Color GraniteCol = new(0.7f, 0.68f, 0.63f);    // 석축 (화강암)
+        private static readonly Color LacquerCol = new(0.6f, 0.22f, 0.16f);    // 붉은 칠 기둥
+        private static readonly Color GreenTrim = new(0.24f, 0.5f, 0.44f);     // 처마 밑 단청 띠
+        private static readonly Color RidgeCol = new(0.26f, 0.26f, 0.28f);     // 용마루·지붕 끝 검은 기와
+        private static readonly Color TileTeam = new(0.54f, 0.54f, 0.56f);     // 팀 색으로 물드는 기와 (유닛보다 어둡게)
 
         /// <summary>
-        /// 종류별 모양 (클래식 쿼터뷰 RTS 풍 로우폴리): 벽·목재는 고정 색, 지붕·깃발은 팀 색으로 물든다. 크기는 건물 반경에 맞춘다.
-        /// 사령부 = 돌 성벽·모서리 탑 넷·가운데 본채, 병영 = 목조 회벽 긴 집·박공지붕·앞마당 울타리와 무기 걸이,
-        /// 밭 = 고랑과 밀 이랑 + 작은 초가 헛간, 저장소 = 기둥 위 곡물 창고·통과 자루.
+        /// 종류별 모양 (동아시아 목조·석축 양식 로우폴리, docs/building-design.md): 석축·나무·회벽은 고정 색, 기와 지붕·깃발은 팀 색으로 물든다. 크기는 건물 반경에 맞춘다.
+        /// 사령부 = 석축 담장·솟을대문·모서리 누각 넷·석축 기단 위 2층 본채(겹처마), 병영 = 긴 맞배지붕 막사·앞마당 울타리·창 걸이·짚 과녁,
+        /// 밭 = 이랑 + 초가 헛간, 저장소 = 높은 기둥 위 곡식 창고(팔작지붕)·자루 더미.
         /// </summary>
         private static Mesh BuildMesh(BuildingKind kind)
         {
@@ -281,88 +294,109 @@ namespace PJ1.Presentation
                 case BuildingKind.CommandCenter: CommandCenter(k, r); break;
                 case BuildingKind.Barracks: Barracks(k, r); break;
                 case BuildingKind.Farm: Farm(k, r); break;
-                case BuildingKind.Fortress:
-                case BuildingKind.PlainFort: return FortressMesh(1);   // 평야 성채 모양은 그래픽 세션이 따로 (지금은 산성과 같음)
+                case BuildingKind.Fortress: return FortressMesh(1);
+                case BuildingKind.PlainFort: PlainFortGranary(k); break;
                 default: Storehouse(k, r); break;
             }
             return k.ToMesh("Building_" + kind);
         }
 
-        /// <summary>사령부: 네모 돌 성벽(앞쪽 성문) + 모서리 둥근 탑 4개(팀 색 원뿔 지붕) + 가운데 2층 본채(팀 색 지붕) + 깃발.</summary>
+        /// <summary>사령부 (관아·본영): 석축 담장과 솟을대문, 모서리 누각 넷, 석축 기단 위 2층 본채(겹처마·팔작지붕), 마당 큰 깃발.</summary>
         private static void CommandCenter(MeshKit k, float r)
         {
-            float h = r * 0.82f;                    // 성벽 반 변
-            const float wallH = 2.2f, wallT = 0.55f, gate = 1.4f;
+            float h = r * 0.82f;                    // 담장 반 변
+            const float wallH = 1.7f, wallT = 0.6f, gate = 1.3f;
             Box(k, new Vector3(0, 0.03f, 0), new Vector3(h * 2f, 0.06f, h * 2f), CourtCol);   // 안마당 흙
-            // 성벽 네 변 (앞쪽은 성문 자리를 비운다) + 흉벽 톱니
+            // 석축 담장 네 변 (앞쪽은 대문 자리를 비운다) + 검은 기와 담 머리
             for (int side = 0; side < 4; side++)
             {
                 var rot = Quaternion.Euler(0, 90f * side, 0);
                 if (side == 0)
                 {
                     float seg = h - gate;
-                    foreach (float sx in new[] { -1f, 1f })
-                        Wall(k, rot, new Vector3(sx * (gate + seg * 0.5f), 0, -h), seg, wallH, wallT);
-                    Box(k, rot * new Vector3(0, wallH + 0.25f, -h), new Vector3(gate * 2f + 0.6f, 0.5f, wallT + 0.1f), StoneDark);   // 성문 위 상인방
-                    Box(k, rot * new Vector3(0, wallH * 0.5f, -h + 0.05f), new Vector3(gate * 2f - 0.2f, wallH, 0.15f), TimberDark);   // 나무 문
+                    foreach (float sx in new[] { -1f, 1f }) StoneWall(k, rot, new Vector3(sx * (gate + seg * 0.5f), 0, -h), seg, wallH, wallT);
                 }
-                else Wall(k, rot, new Vector3(0, 0, -h), h * 2f, wallH, wallT);
+                else StoneWall(k, rot, new Vector3(0, 0, -h), h * 2f, wallH, wallT);
             }
-            // 모서리 탑
+            // 솟을대문: 붉은 기둥 넷 + 나무 문 + 팀 색 기와 지붕 (담보다 높게)
+            foreach (float sx in new[] { -gate, gate })
+                foreach (float sz in new[] { -h - 0.4f, -h + 0.4f })
+                    k.Bar(new Vector3(sx, 0, sz), new Vector3(sx, 2.6f, sz), 0.24f, LacquerCol);
+            Box(k, new Vector3(0, 1.1f, -h), new Vector3(gate * 2f - 0.2f, 2.2f, 0.12f), TimberDark);
+            Box(k, new Vector3(0, 2.6f, -h), new Vector3(gate * 2f + 0.5f, 0.2f, 1.1f), GreenTrim);
+            k.TeamTint = true; HipRoof(k, new Vector3(0, 2.7f, -h), gate + 0.9f, 0.95f, 0.9f, 0.55f, 0.3f); k.TeamTint = false;
+            // 모서리 누각: 석축 받침 + 붉은 기둥 + 팀 색 모임지붕
             foreach (var c in new[] { new Vector3(-h, 0, -h), new Vector3(h, 0, -h), new Vector3(h, 0, h), new Vector3(-h, 0, h) })
             {
-                Prism(k, c, 8, 1.05f, 0f, 3.3f, StoneCol);
-                Prism(k, c, 8, 1.2f, 3.3f, 3.6f, StoneDark);
-                k.TeamTint = true; Cone(k, c, 8, 1.3f, 3.6f, 5.4f, Color.white); k.TeamTint = false;
+                Box(k, c + new Vector3(0, 1.0f, 0), new Vector3(2.0f, 2.0f, 2.0f), GraniteCol);
+                foreach (var o in new[] { new Vector3(-0.75f, 0, -0.75f), new Vector3(0.75f, 0, -0.75f), new Vector3(0.75f, 0, 0.75f), new Vector3(-0.75f, 0, 0.75f) })
+                    k.Bar(c + o + Vector3.up * 2.0f, c + o + Vector3.up * 3.5f, 0.18f, LacquerCol);
+                Box(k, c + new Vector3(0, 3.45f, 0), new Vector3(1.8f, 0.14f, 1.8f), GreenTrim);
+                k.TeamTint = true; HipRoof(k, c + new Vector3(0, 3.5f, 0), 1.45f, 1.45f, 1.3f, 0f, 0.35f); k.TeamTint = false;
             }
-            // 본채: 돌 1층 + 회벽 2층 + 팀 색 박공지붕
-            var keep = new Vector3(0, 0, h * 0.2f);
-            Box(k, keep + new Vector3(0, 1.4f, 0), new Vector3(4.6f, 2.8f, 3.8f), StoneCol);
-            Box(k, keep + new Vector3(0, 3.6f, 0), new Vector3(4.2f, 1.6f, 3.4f), PlasterCol);
-            Timbers(k, keep + new Vector3(0, 2.8f, 0), 4.2f, 3.4f, 1.6f);
-            k.TeamTint = true; Gable(k, keep + new Vector3(0, 4.4f, 0), 4.8f, 4.0f, 1.9f, Color.white); k.TeamTint = false;
-            // 깃대와 깃발
-            var pole = keep + new Vector3(1.6f, 0, 0);
-            k.Bar(pole + Vector3.up * 5.5f, pole + Vector3.up * 8.2f, 0.12f, TimberDark);
+            // 본채: 높은 석축 기단 + 붉은 기둥 회벽 1층 + 겹처마 + 2층 + 팔작지붕 (가장 높다)
+            var keep = new Vector3(0, 0, h * 0.18f);
+            Box(k, keep + new Vector3(0, 0.5f, 0), new Vector3(6.2f, 1.0f, 4.6f), GraniteCol);
+            Box(k, keep + new Vector3(0, 0.12f, -2.6f), new Vector3(1.6f, 0.24f, 0.8f), GraniteCol);   // 돌계단
+            Hall(k, keep + new Vector3(0, 1.0f, 0), 5.0f, 3.4f, 2.0f);
+            k.TeamTint = true; HipRoof(k, keep + new Vector3(0, 3.05f, 0), 3.4f, 2.5f, 0.75f, 0.8f, 0.3f); k.TeamTint = false;   // 아래 처마
+            Hall(k, keep + new Vector3(0, 3.5f, 0), 3.6f, 2.3f, 1.3f);
+            k.TeamTint = true; HipRoof(k, keep + new Vector3(0, 4.85f, 0), 2.9f, 2.0f, 1.6f, 0.5f, 0.45f); k.TeamTint = false;   // 위 팔작지붕
+            // 깃대와 큰 깃발 (마당)
+            var pole = new Vector3(-h * 0.55f, 0, -h * 0.45f);
+            k.Bar(pole, pole + Vector3.up * 7.5f, 0.14f, TimberDark);
             k.TeamTint = true;
-            Flag(k, pole + Vector3.up * 8.1f, 1.5f, 0.9f);
+            Flag(k, pole + Vector3.up * 7.4f, 1.8f, 1.1f);
             k.TeamTint = false;
         }
 
-        /// <summary>병영: 돌 기초 위 목조 회벽 긴 집(팀 색 박공지붕·굴뚝) + 앞마당 울타리와 창 걸이.</summary>
+        /// <summary>병영 (군영 막사): 낮은 석축 위 붉은 기둥 회벽 긴 집과 팀 색 기와 맞배지붕, 앞마당 대나무 울타리·창 걸이·짚 과녁·입구 깃발.</summary>
         private static void Barracks(MeshKit k, float r)
         {
-            float len = r * 1.5f, dep = r * 0.8f;
-            var hall = new Vector3(0, 0, r * 0.25f);
-            Box(k, hall + new Vector3(0, 0.2f, 0), new Vector3(len + 0.4f, 0.4f, dep + 0.4f), StoneDark);
-            Box(k, hall + new Vector3(0, 1.45f, 0), new Vector3(len, 2.1f, dep), PlasterCol);
-            Timbers(k, hall + new Vector3(0, 0.4f, 0), len, dep, 2.1f);
-            Box(k, hall + new Vector3(0, 0.95f, -dep * 0.5f - 0.03f), new Vector3(1.1f, 1.5f, 0.1f), TimberDark);   // 앞문
-            k.TeamTint = true; Gable(k, hall + new Vector3(0, 2.5f, 0), len + 0.7f, dep + 1.0f, 1.8f, Color.white); k.TeamTint = false;
-            Box(k, hall + new Vector3(len * 0.32f, 3.6f, dep * 0.2f), new Vector3(0.5f, 1.4f, 0.5f), StoneDark);   // 굴뚝
-            // 앞마당: 낮은 울타리 (앞쪽 가운데 열림) + 창 걸이
+            float len = r * 1.5f, dep = r * 0.7f;
+            var hall = new Vector3(0, 0, r * 0.28f);
+            Box(k, hall + new Vector3(0, 0.25f, 0), new Vector3(len + 0.8f, 0.5f, dep + 0.9f), GraniteCol);   // 낮은 석축 기단
+            Hall(k, hall + new Vector3(0, 0.5f, 0), len, dep, 2.0f);
+            // 긴 맞배지붕 (팀 색 기와, 처마 끝 살짝 들림) + 검은 용마루
+            k.TeamTint = true; HipRoof(k, hall + new Vector3(0, 2.5f, 0), len * 0.5f + 0.7f, dep * 0.5f + 0.8f, 1.5f, 1f, 0.2f); k.TeamTint = false;
+            // 앞마당: 대나무 울타리 (앞쪽 가운데 열림)
             float fz = -r * 0.85f, fx = r * 0.85f;
-            for (int i = 0; i <= 8; i++)
+            var bamboo = new Color(0.62f, 0.62f, 0.38f);
+            for (int i = 0; i <= 10; i++)
             {
-                float x = -fx + i * fx * 2f / 8f;
+                float x = -fx + i * fx * 2f / 10f;
                 if (math.abs(x) < 1f) continue;
-                k.Bar(new Vector3(x, 0, fz), new Vector3(x, 0.8f, fz), 0.14f, TimberCol);
+                k.Bar(new Vector3(x, 0, fz), new Vector3(x, 0.9f, fz), 0.1f, bamboo);
             }
-            k.Bar(new Vector3(-fx, 0.6f, fz), new Vector3(-1f, 0.6f, fz), 0.1f, TimberCol);
-            k.Bar(new Vector3(1f, 0.6f, fz), new Vector3(fx, 0.6f, fz), 0.1f, TimberCol);
-            k.Bar(new Vector3(-fx, 0.6f, fz), new Vector3(-fx, 0.6f, hall.z - dep * 0.5f), 0.1f, TimberCol);
-            k.Bar(new Vector3(fx, 0.6f, fz), new Vector3(fx, 0.6f, hall.z - dep * 0.5f), 0.1f, TimberCol);
+            k.Bar(new Vector3(-fx, 0.7f, fz), new Vector3(-1f, 0.7f, fz), 0.08f, bamboo);
+            k.Bar(new Vector3(1f, 0.7f, fz), new Vector3(fx, 0.7f, fz), 0.08f, bamboo);
+            k.Bar(new Vector3(-fx, 0.7f, fz), new Vector3(-fx, 0.7f, hall.z - dep * 0.5f - 0.4f), 0.08f, bamboo);
+            k.Bar(new Vector3(fx, 0.7f, fz), new Vector3(fx, 0.7f, hall.z - dep * 0.5f - 0.4f), 0.08f, bamboo);
+            // 창 걸이 (붉은 틀)
             var rack = new Vector3(-r * 0.45f, 0, fz * 0.45f);
-            k.Bar(rack + new Vector3(-0.9f, 1.1f, 0), rack + new Vector3(0.9f, 1.1f, 0), 0.1f, TimberDark);
+            k.Bar(rack + new Vector3(-0.9f, 0, 0), rack + new Vector3(-0.9f, 1.3f, 0), 0.1f, LacquerCol);
+            k.Bar(rack + new Vector3(0.9f, 0, 0), rack + new Vector3(0.9f, 1.3f, 0), 0.1f, LacquerCol);
+            k.Bar(rack + new Vector3(-0.9f, 1.15f, 0), rack + new Vector3(0.9f, 1.15f, 0), 0.1f, LacquerCol);
             for (int i = 0; i < 5; i++)
             {
                 var sp = rack + new Vector3(-0.8f + i * 0.4f, 0, 0);
                 k.Bar(sp + new Vector3(0, 0, 0.15f), sp + new Vector3(0, 2.0f, -0.05f), 0.06f, TimberCol);
                 k.Bar(sp + new Vector3(0, 2.0f, -0.05f), sp + new Vector3(0, 2.3f, -0.07f), 0.09f, new Color(0.8f, 0.8f, 0.84f));
             }
+            // 짚 과녁 둘
+            foreach (float x in new[] { r * 0.35f, r * 0.62f })
+            {
+                var t = new Vector3(x, 0, fz * 0.5f);
+                k.Bar(t, t + Vector3.up * 0.9f, 0.08f, TimberDark);
+                Prism(k, t + Vector3.up * 0.85f, 6, 0.32f, 0f, 0.55f, ThatchCol);
+            }
+            // 마당 입구 깃발
+            var pole = new Vector3(1.2f, 0, fz);
+            k.Bar(pole, pole + Vector3.up * 3.6f, 0.1f, TimberDark);
+            k.TeamTint = true; Flag(k, pole + Vector3.up * 3.55f, 1.1f, 0.7f); k.TeamTint = false;
         }
 
-        /// <summary>밭: 갈아 놓은 흙 위에 밀 이랑 줄 + 한쪽 모서리 작은 초가 헛간과 팀 색 깃발.</summary>
+        /// <summary>밭: 갈아 놓은 흙 위에 곡식 이랑 줄 + 한쪽 모서리 작은 초가 헛간과 팀 색 깃발.</summary>
         private static void Farm(MeshKit k, float r)
         {
             float h = r * 0.95f;
@@ -378,36 +412,40 @@ namespace PJ1.Presentation
             var hut = new Vector3(-h * 0.45f, 0, h * 0.6f);
             Box(k, hut + new Vector3(0, 0.7f, 0), new Vector3(2.0f, 1.4f, 1.5f), TimberCol);
             Box(k, hut + new Vector3(0, 0.55f, -0.78f), new Vector3(0.6f, 1.1f, 0.06f), TimberDark);
-            Gable(k, hut + new Vector3(0, 1.4f, 0), 2.5f, 2.0f, 1.1f, ThatchCol);
+            HipRoof(k, hut + new Vector3(0, 1.35f, 0), 1.35f, 1.1f, 1.0f, 0.3f, 0f, ThatchCol);   // 둥근 초가지붕
             var pole = new Vector3(h - 0.3f, 0, h - 0.3f);
             k.Bar(pole, pole + Vector3.up * 2.6f, 0.1f, TimberDark);
             k.TeamTint = true; Flag(k, pole + Vector3.up * 2.55f, 0.9f, 0.55f); k.TeamTint = false;
         }
 
-        /// <summary>저장소: 기둥 위에 올린 곡물 창고(팀 색 박공지붕·사다리) + 옆에 통과 자루 더미.</summary>
+        /// <summary>저장소 (고상식 곡식 창고): 주춧돌 위 높은 기둥에 올린 판벽 창고·팀 색 팔작지붕·사다리, 옆에 항아리와 자루 더미.</summary>
         private static void Storehouse(MeshKit k, float r)
         {
-            float len = r * 1.15f, dep = r * 0.85f;
+            float len = r * 1.1f, dep = r * 0.8f;
             var house = new Vector3(r * 0.1f, 0, r * 0.15f);
             for (int ix = -1; ix <= 1; ix++)
                 for (int iz = -1; iz <= 1; iz += 2)
-                    Prism(k, house + new Vector3(ix * len * 0.42f, 0, iz * dep * 0.4f), 4, 0.18f, 0f, 0.8f, StoneDark);   // 쥐막이 돌기둥
-            Box(k, house + new Vector3(0, 0.88f, 0), new Vector3(len + 0.3f, 0.16f, dep + 0.3f), TimberDark);   // 바닥
-            Box(k, house + new Vector3(0, 1.85f, 0), new Vector3(len, 1.8f, dep), TimberCol);
+                {
+                    var leg = house + new Vector3(ix * len * 0.42f, 0, iz * dep * 0.4f);
+                    Box(k, leg + new Vector3(0, 0.15f, 0), new Vector3(0.45f, 0.3f, 0.45f), GraniteCol);   // 주춧돌
+                    k.Bar(leg + Vector3.up * 0.3f, leg + Vector3.up * 1.3f, 0.2f, TimberDark);            // 높은 기둥
+                }
+            Box(k, house + new Vector3(0, 1.35f, 0), new Vector3(len + 0.3f, 0.16f, dep + 0.3f), TimberDark);   // 마루
+            Box(k, house + new Vector3(0, 2.2f, 0), new Vector3(len, 1.6f, dep), TimberCol);               // 판벽
             for (int i = 0; i <= 4; i++)   // 판자 결
             {
                 float x = -len * 0.5f + i * len / 4f;
-                k.Bar(house + new Vector3(x, 0.96f, -dep * 0.5f - 0.03f), house + new Vector3(x, 2.75f, -dep * 0.5f - 0.03f), 0.1f, TimberDark);
+                k.Bar(house + new Vector3(x, 1.42f, -dep * 0.5f - 0.03f), house + new Vector3(x, 3.0f, -dep * 0.5f - 0.03f), 0.1f, TimberDark);
             }
-            Box(k, house + new Vector3(0, 1.6f, -dep * 0.5f - 0.05f), new Vector3(0.9f, 1.2f, 0.08f), TimberDark);   // 문
-            k.Bar(house + new Vector3(-0.3f, 0, -dep * 0.5f - 1.0f), house + new Vector3(-0.3f, 1.0f, -dep * 0.5f - 0.1f), 0.08f, TimberCol);   // 사다리
-            k.Bar(house + new Vector3(0.3f, 0, -dep * 0.5f - 1.0f), house + new Vector3(0.3f, 1.0f, -dep * 0.5f - 0.1f), 0.08f, TimberCol);
-            k.TeamTint = true; Gable(k, house + new Vector3(0, 2.75f, 0), len + 0.6f, dep + 0.9f, 1.5f, Color.white); k.TeamTint = false;
-            // 통과 자루
+            Box(k, house + new Vector3(0, 2.0f, -dep * 0.5f - 0.05f), new Vector3(0.9f, 1.1f, 0.08f), TimberDark);   // 문
+            k.Bar(house + new Vector3(-0.3f, 0, -dep * 0.5f - 1.2f), house + new Vector3(-0.3f, 1.45f, -dep * 0.5f - 0.1f), 0.08f, TimberCol);   // 사다리
+            k.Bar(house + new Vector3(0.3f, 0, -dep * 0.5f - 1.2f), house + new Vector3(0.3f, 1.45f, -dep * 0.5f - 0.1f), 0.08f, TimberCol);
+            k.TeamTint = true; HipRoof(k, house + new Vector3(0, 3.0f, 0), len * 0.5f + 0.55f, dep * 0.5f + 0.55f, 1.4f, 0.55f, 0.3f); k.TeamTint = false;   // 팔작지붕
+            // 항아리와 자루 더미
             var pile = new Vector3(-r * 0.7f, 0, -r * 0.55f);
-            Prism(k, pile, 8, 0.42f, 0f, 0.9f, TimberCol);
-            Prism(k, pile + new Vector3(0.9f, 0, 0.1f), 8, 0.42f, 0f, 0.9f, TimberCol);
-            Prism(k, pile + new Vector3(0.45f, 0, 0.8f), 8, 0.42f, 0f, 0.9f, TimberCol);
+            Prism(k, pile, 8, 0.42f, 0f, 0.8f, new Color(0.45f, 0.3f, 0.2f));
+            Prism(k, pile + new Vector3(0.9f, 0, 0.1f), 8, 0.42f, 0f, 0.8f, new Color(0.45f, 0.3f, 0.2f));
+            Prism(k, pile + new Vector3(0.45f, 0, 0.8f), 8, 0.42f, 0f, 0.8f, new Color(0.45f, 0.3f, 0.2f));
             k.Blob(pile + new Vector3(1.3f, 0.35f, -0.7f), 0.45f, PlasterCol);
             k.Blob(pile + new Vector3(0.6f, 0.35f, -0.9f), 0.42f, PlasterCol);
         }
@@ -443,48 +481,77 @@ namespace PJ1.Presentation
             k.Bar(r0 + Vector3.up * 0.05f, r1 + Vector3.up * 0.05f, 0.18f, TimberDark);   // 용마루
         }
 
-        /// <summary>돌 성벽 한 변 (rot 로 돌린 뒤 local 가운데에 길이 len) + 위 톱니.</summary>
-        private static void Wall(MeshKit k, Quaternion rot, Vector3 local, float len, float h, float t)
+        /// <summary>
+        /// 기와 지붕 (팔작·우진각·모임): c = 처마 높이 가운데, hx·hz = 처마 반폭(내민 처마 포함, hx ≥ hz), rise = 용마루 높이,
+        /// ridgeFrac = 용마루 길이 비율(0 이면 모임지붕), lift = 처마 네 귀가 들린 높이 (동아시아 지붕의 휜 처마).
+        /// col 을 주지 않으면 팀 색으로 물드는 회색 기와. 용마루·추녀마루·처마 끝은 검은 기와.
+        /// </summary>
+        private static void HipRoof(MeshKit k, Vector3 c, float hx, float hz, float rise, float ridgeFrac, float lift, Color? col = null)
         {
-            bool sideways = math.abs((rot * Vector3.right).x) < 0.5f;
-            var size = sideways ? new Vector3(t, h, len) : new Vector3(len, h, t);
-            var c = rot * local;
-            Box(k, c + new Vector3(0, h * 0.5f, 0), size, StoneCol);
-            int teeth = math.max(2, (int)(len / 0.9f));
-            var along = rot * Vector3.right;
-            for (int i = 0; i < teeth; i += 2)
+            var tile = col ?? TileTeam;
+            Vector3 E(float sx, float sz) => c + new Vector3(sx * hx, lift, sz * hz);   // 들린 네 귀
+            Vector3 fl = E(-1, -1), fr = E(1, -1), br = E(1, 1), bl = E(-1, 1);
+            Vector3 mf = c + new Vector3(0, 0, -hz), mb = c + new Vector3(0, 0, hz), ml = c + new Vector3(-hx, 0, 0), mr = c + new Vector3(hx, 0, 0);
+            float rh = math.min(hx * ridgeFrac, hx - 0.05f);
+            Vector3 r0 = c + new Vector3(-rh, rise, 0), r1 = c + new Vector3(rh, rise, 0);
+            // 앞·뒤 경사면 (가운데 처마가 낮아 휜 모양)
+            LitTri(k, fl, mf, r0, tile); LitTri(k, mf, r1, r0, tile); LitTri(k, mf, fr, r1, tile);
+            LitTri(k, br, mb, r1, tile); LitTri(k, mb, r0, r1, tile); LitTri(k, mb, bl, r0, tile);
+            // 옆 경사면
+            LitTri(k, bl, ml, r0, tile); LitTri(k, ml, fl, r0, tile);
+            LitTri(k, fr, mr, r1, tile); LitTri(k, mr, br, r1, tile);
+            bool tint = k.TeamTint;
+            k.TeamTint = false;
+            float t = math.clamp(hz * 0.09f, 0.08f, 0.24f);
+            if (rh > 0.01f) k.Bar(r0 + Vector3.up * 0.04f, r1 + Vector3.up * 0.04f, t * 1.4f, RidgeCol);   // 용마루
+            foreach (var (e, rr) in new[] { (fl, r0), (bl, r0), (fr, r1), (br, r1) })
             {
-                float o = -len * 0.5f + (i + 0.5f) * len / teeth;
-                var ts = sideways ? new Vector3(t, 0.4f, len / teeth) : new Vector3(len / teeth, 0.4f, t);
-                Box(k, c + along * o + new Vector3(0, h + 0.2f, 0), ts, StoneDark);
+                k.Bar(e, rr, t, RidgeCol);                                           // 추녀마루
+                k.Bar(e, e + new Vector3(0, lift * 0.6f + 0.1f, 0) + (e - c).normalized * 0.12f, t * 0.9f, RidgeCol);   // 들린 귀 끝
             }
+            foreach (var (a, m, b) in new[] { (fl, mf, fr), (br, mb, bl), (bl, ml, fl), (fr, mr, br) })
+            {
+                k.Bar(a, m, t * 0.6f, RidgeCol);   // 처마 끝 기와 줄
+                k.Bar(m, b, t * 0.6f, RidgeCol);
+            }
+            if (rh > 0.01f)
+                foreach (var (rr, sx) in new[] { (r0, -1f), (r1, 1f) })
+                    k.Bar(rr, rr + new Vector3(sx * 0.2f, t * 3f, 0), t * 1.2f, RidgeCol);   // 용마루 끝 치미
+            k.TeamTint = tint;
         }
 
-        /// <summary>회벽 위 목재 뼈대 (반목조): 모서리 기둥 + 위아래 가로대 + 앞뒤 면 대각 버팀.</summary>
-        private static void Timbers(MeshKit k, Vector3 bottomCenter, float len, float dep, float h)
+        /// <summary>면 방향으로 햇빛 음영을 넣은 삼각형 (위를 향하게).</summary>
+        private static void LitTri(MeshKit k, Vector3 a, Vector3 b, Vector3 c, Color col)
         {
-            float hx = len * 0.5f + 0.02f, hz = dep * 0.5f + 0.02f;
-            const float t = 0.14f;
-            foreach (var sz in new[] { -hz, hz })
+            var n = Vector3.Cross(b - a, c - a).normalized;
+            if (n.y < 0f) n = -n;
+            k.Tri(a, b, c, MeshKit.Lit(col, n));
+        }
+
+        /// <summary>목조 건물 몸체: bottom = 바닥 가운데. 붉은 기둥(칸마다) + 회벽 + 처마 밑 단청 띠.</summary>
+        private static void Hall(MeshKit k, Vector3 bottom, float len, float dep, float h)
+        {
+            Box(k, bottom + new Vector3(0, h * 0.5f, 0), new Vector3(len - 0.2f, h, dep - 0.2f), PlasterCol);
+            int bays = math.max(2, (int)math.round(len / 1.4f));
+            for (int i = 0; i <= bays; i++)
             {
-                var y0 = bottomCenter + new Vector3(0, 0.05f, sz);
-                var y1 = bottomCenter + new Vector3(0, h - 0.05f, sz);
-                k.Bar(y0 + new Vector3(-hx, 0, 0), y0 + new Vector3(hx, 0, 0), t, TimberDark);
-                k.Bar(y1 + new Vector3(-hx, 0, 0), y1 + new Vector3(hx, 0, 0), t, TimberDark);
-                int bays = math.max(2, (int)(len / 1.6f));
-                for (int i = 0; i <= bays; i++)
-                {
-                    float x = -hx + i * 2f * hx / bays;
-                    k.Bar(y0 + new Vector3(x, 0, 0), y1 + new Vector3(x, 0, 0), t, TimberDark);
-                    if (i < bays && i % 2 == 0)
-                        k.Bar(y0 + new Vector3(x, 0, 0), y1 + new Vector3(x + 2f * hx / bays, 0, 0), t * 0.8f, TimberDark);
-                }
+                float x = -len * 0.5f + i * len / bays;
+                foreach (float z in new[] { -dep * 0.5f, dep * 0.5f })
+                    k.Bar(bottom + new Vector3(x, 0, z), bottom + new Vector3(x, h, z), 0.2f, LacquerCol);
             }
-            foreach (var sx in new[] { -hx, hx })
-            {
-                k.Bar(bottomCenter + new Vector3(sx, 0.05f, -hz), bottomCenter + new Vector3(sx, 0.05f, hz), t, TimberDark);
-                k.Bar(bottomCenter + new Vector3(sx, h - 0.05f, -hz), bottomCenter + new Vector3(sx, h - 0.05f, hz), t, TimberDark);
-            }
+            foreach (float x in new[] { -len * 0.5f, len * 0.5f })
+                k.Bar(bottom + new Vector3(x, 0, 0), bottom + new Vector3(x, h, 0), 0.2f, LacquerCol);
+            Box(k, bottom + new Vector3(0, h - 0.12f, 0), new Vector3(len + 0.1f, 0.24f, dep + 0.1f), GreenTrim);   // 단청 띠
+            Box(k, bottom + new Vector3(0, h * 0.42f, -dep * 0.5f - 0.02f), new Vector3(1.0f, h * 0.8f, 0.08f), TimberDark);   // 앞문
+        }
+
+        /// <summary>석축 담 한 변 (rot 로 돌린 뒤 local 가운데에 길이 len): 화강암 담 + 위 검은 기와 담 머리.</summary>
+        private static void StoneWall(MeshKit k, Quaternion rot, Vector3 local, float len, float h, float t)
+        {
+            bool sideways = math.abs((rot * Vector3.right).x) < 0.5f;
+            var c = rot * local;
+            Box(k, c + new Vector3(0, h * 0.5f, 0), sideways ? new Vector3(t, h, len) : new Vector3(len, h, t), GraniteCol);
+            Box(k, c + new Vector3(0, h + 0.12f, 0), sideways ? new Vector3(t + 0.35f, 0.24f, len + 0.1f) : new Vector3(len + 0.1f, 0.24f, t + 0.35f), RidgeCol);
         }
 
         /// <summary>깃발 (깃대 끝 top 에서 +x 로 나부끼는 두 장 삼각, 양면).</summary>
@@ -525,9 +592,32 @@ namespace PJ1.Presentation
         }
 
         /// <summary>
-        /// 산성: 반경 둘레에 뾰족한 나무 기둥(목책)을 촘촘히 세우고 동서남북에 성문, 한가운데 높은 망루와 팀 색 지붕.
-        /// 산은 계단식이라 둘레가 한가운데보다 한 단계쯤 낮으므로 기둥을 땅속 깊이 내려 뜨지 않게 한다.
+        /// 평야 성채 (목책·성문은 산성과 같이 <see cref="Palisade"/> 로): 망루 대신 목책 안 한쪽 구석에 곡식 창고 (기둥 위 창고·볏단 더미·팀 깃발).
+        /// 안쪽(중심 9m)은 밭 자리라 비워 둔다.
         /// </summary>
+        private static void PlainFortGranary(MeshKit k)
+        {
+            var at = new Vector3(8.1f, 0f, 8.1f);   // 뒤쪽 오른 구석, 목책 바로 안 (중심에서 약 11.5m: 1단계 밭 셋이 중심 9m 안에 들어간다)
+            foreach (var leg in new[] { new Vector3(-1.4f, 0, -1.1f), new Vector3(1.4f, 0, -1.1f), new Vector3(1.4f, 0, 1.1f), new Vector3(-1.4f, 0, 1.1f) })
+                Box(k, at + leg + new Vector3(0, 0.45f, 0), new Vector3(0.3f, 0.9f, 0.3f), TimberDark);
+            Box(k, at + new Vector3(0, 1.55f, 0), new Vector3(3.2f, 1.3f, 2.6f), TimberCol);       // 창고 몸통
+            k.TeamTint = true;
+            HipRoof(k, at + new Vector3(0, 2.2f, 0), 1.95f, 1.6f, 1.1f, 0.5f, 0.3f);            // 팀 색 팔작지붕
+            k.TeamTint = false;
+            Box(k, at + new Vector3(0, 1.4f, -1.32f), new Vector3(0.8f, 0.9f, 0.06f), TimberDark);   // 문
+            // 볏단 더미 셋
+            foreach (var sheaf in new[] { new Vector3(2.2f, 0, -2.2f), new Vector3(-2.2f, 0, 2.2f), new Vector3(3.2f, 0, -3.3f) })   // 목책을 따라
+            {
+                Prism(k, at + sheaf, 6, 0.55f, 0f, 0.7f, ThatchCol);
+                Cone(k, at + sheaf, 6, 0.6f, 0.7f, 1.3f, WheatCol);
+            }
+            // 깃대와 팀 깃발
+            k.Bar(at + new Vector3(-1.9f, 0, -1.6f), at + new Vector3(-1.9f, 4.2f, -1.6f), 0.12f, TimberDark);
+            k.TeamTint = true;
+            Flag(k, at + new Vector3(-1.9f, 4.1f, -1.6f), 1.3f, 0.8f);
+            k.TeamTint = false;
+        }
+
         private static Mesh FortressMesh(int level)
         {
             var k = new MeshKit();
@@ -537,22 +627,24 @@ namespace PJ1.Presentation
 
         private static void Fortress(MeshKit k, float r, Color wood, int level)
         {
-            var dark = wood * 0.75f;
-            dark.a = 1f;
             // 목책 기둥·성문은 땅 높이를 따라 따로 세운다 (Palisade)
-            // 망루: 네 기둥, 엇갈린 버팀대, 발판, 팀 색 지붕
-            float s = 1.3f + 0.2f * (level - 1), top = 7f + 2f * (level - 1);   // 단계가 오를수록 망루가 크고 높다
+            // 망루 (누각형 장대): 석축 받침 + 붉은 기둥 + 난간 두른 마루 + 팀 색 모임지붕. 단계가 오를수록 크고 높고 지붕이 겹으로
+            float s = 1.4f + 0.2f * (level - 1), top = 5.5f + 1.8f * (level - 1);
+            Box(k, new Vector3(0, 0.6f, 0), new Vector3(s * 2.6f, 1.2f, s * 2.6f), GraniteCol);
             var legs = new[] { new Vector3(-s, 0, -s), new Vector3(s, 0, -s), new Vector3(s, 0, s), new Vector3(-s, 0, s) };
             for (int i = 0; i < 4; i++)
             {
                 var a = legs[i]; var b = legs[(i + 1) % 4];
-                k.Bar(a * 1.25f + Vector3.down * 2f, a * 0.85f + Vector3.up * top, 0.35f, dark);
-                k.Bar(a * 1.15f + Vector3.up * 1f, b * 0.95f + Vector3.up * 5f, 0.15f, wood);
+                k.Bar(a + Vector3.up * 1.2f, a * 0.9f + Vector3.up * (top + 1.6f), 0.3f, LacquerCol);
+                k.Bar(a * 1.05f + Vector3.up * 1.6f, b * 1.05f + Vector3.up * (top - 1.2f), 0.12f, wood);   // 버팀대
+                k.Bar(a * 1.1f + Vector3.up * (top + 0.55f), b * 1.1f + Vector3.up * (top + 0.55f), 0.09f, TimberDark);   // 난간
             }
-            k.Prism(4, s * 1.6f, top, top + 0.5f, wood);
-            k.Cone(4, s * 1.6f, top + 0.5f, top + 0.55f, wood);   // 발판 윗면
+            Box(k, new Vector3(0, top, 0), new Vector3(s * 2.4f, 0.3f, s * 2.4f), TimberDark);   // 마루
+            Box(k, new Vector3(0, top + 1.55f, 0), new Vector3(s * 2.1f, 0.14f, s * 2.1f), GreenTrim);
             k.TeamTint = true;
-            k.Cone(4, s * 1.9f, top + 1.6f, top + 3.4f, Color.white);
+            if (level >= 2) HipRoof(k, new Vector3(0, top + 1.6f, 0), s * 1.55f, s * 1.55f, 0.6f, 0.45f, 0.3f);   // 겹처마
+            HipRoof(k, new Vector3(0, top + (level >= 2 ? 2.2f : 1.6f), 0), s * 1.35f, s * 1.35f, 1.6f, 0f, 0.45f);
+            k.TeamTint = false;
         }
     }
 }

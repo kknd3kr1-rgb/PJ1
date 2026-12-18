@@ -914,7 +914,7 @@ namespace PJ1.Presentation
                 if (active) GUI.backgroundColor = new Color(0.4f, 1f, 0.4f);
                 // 병영 훈련 버튼은 병종 아이콘(내 스킨의 3D 모델, UnitIcons)을 글자 왼쪽에
                 Texture icon = _building != Entity.Null && !HasUnits && Field.BuildingOf(_building).Kind == BuildingKind.Barracks && i < BarracksUnits.Length
-                    ? UnitIcons.For(BarracksUnits[i]) : null;
+                    ? UnitIcons.For(BarracksUnits[i]) : HudIcons.ForPanelLabel(label);   // 나머지는 글자로 고른 명령·건물·길 아이콘 (그래픽)
                 // 버튼은 아이콘 + 이름 + 단축키만 (비용·설명은 마우스를 올리면 설명 상자로)
                 string[] parts = label.Split('\n');
                 string name = parts[0];

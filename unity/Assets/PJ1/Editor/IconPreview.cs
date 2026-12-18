@@ -18,8 +18,14 @@ namespace PJ1.EditorTools
             int i = System.Array.IndexOf(args, "-out");
             string dir = i >= 0 && i + 1 < args.Length ? args[i + 1] : "Temp/IconPreview";
             Directory.CreateDirectory(dir);
-            var icons = new[] { HudIcons.Food, HudIcons.Wood, HudIcons.Stone, HudIcons.Skill(SkillKind.Patrol), HudIcons.AutoMark };
-            const int scale = 4, pad = 16, s = HudIcons.Size;
+            var icons = new[]
+            {
+                HudIcons.Food, HudIcons.Wood, HudIcons.Stone, HudIcons.Skill(SkillKind.Patrol), HudIcons.AutoMark,
+                HudIcons.AttackMove, HudIcons.Stop, HudIcons.DirtRoad, HudIcons.PavedRoad, HudIcons.Upgrade, HudIcons.Rally,
+                HudIcons.Building(BuildingKind.CommandCenter), HudIcons.Building(BuildingKind.Barracks), HudIcons.Building(BuildingKind.Farm),
+                HudIcons.Building(BuildingKind.Storehouse), HudIcons.Building(BuildingKind.Fortress), HudIcons.Building(BuildingKind.PlainFort),
+            };
+            const int scale = 2, pad = 16, s = HudIcons.Size;
             int w = icons.Length * (s * scale + pad) + pad, h = s * scale + pad * 2 + s + pad;
             var sheet = new Texture2D(w, h, TextureFormat.RGBA32, false);
             var bg = new Color(0.16f, 0.16f, 0.17f, 1f);
