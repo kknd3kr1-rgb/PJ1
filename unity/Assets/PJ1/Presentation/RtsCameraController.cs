@@ -24,9 +24,17 @@ namespace PJ1.Presentation
         /// <summary>가장자리 스크롤 판정 폭 (픽셀). 0 이면 끈다.</summary>
         public float EdgePixels = 6f;
 
+        /// <summary>정방향(처음) 회전 각도 (도). 오른쪽 클릭을 두 번 빠르게 하면 이 각도로 돌아온다.</summary>
+        public const float DefaultYaw = 45f;
+        /// <summary>두 번 클릭으로 볼 시간 간격 (초)·거리 (픽셀).</summary>
+        public const float DoubleClickSeconds = 0.35f, DoubleClickPixels = 12f;
+
         public Camera Camera { get; private set; }
         public float3 Focus { get; private set; }
-        public float Yaw { get; private set; } = 45f;
+        public float Yaw { get; private set; } = DefaultYaw;
+
+        private float _lastRightClickTime = -10f;
+        private Vector2 _lastRightClickPos;
 
         private float _targetSize;
         private float2 _mapHalf = new float2(256, 256);
@@ -118,6 +126,8 @@ namespace PJ1.Presentation
                 _rotateLastX = p.x;
                 _rotating = false;
             }
+            if (mouse.rightButton.wasReleasedThisFrame && _rotateStart is { } clicked && !_rotating)
+                RightClick(clicked, Time.unscaledTime);
             if (!mouse.rightButton.isPressed)
             {
                 _rotateStart = null;
@@ -129,6 +139,28 @@ namespace PJ1.Presentation
             if (_rotating) Yaw = Mathf.Repeat(Yaw + (p.x - _rotateLastX) * RotateDegreesPerPixel, 360f);
             _rotateLastX = p.x;
         }
+
+        /// <summary>
+        /// 끌지 않은 오른쪽 클릭 하나를 알린다. 바로 앞 클릭과 가깝고(시간·자리) 빠르면 화면 회전을 정방향으로 되돌리고 true.
+        /// 세 번째 클릭이 또 되돌리지 않도록 되돌린 뒤엔 기록을 지운다.
+        /// </summary>
+        public bool RightClick(Vector2 screen, float now)
+        {
+            bool twice = now - _lastRightClickTime <= DoubleClickSeconds && (screen - _lastRightClickPos).magnitude <= DoubleClickPixels;
+            if (twice)
+            {
+                Yaw = DefaultYaw;
+                Place();
+                _lastRightClickTime = -10f;
+                return true;
+            }
+            _lastRightClickTime = now;
+            _lastRightClickPos = screen;
+            return false;
+        }
+
+        /// <summary>회전 각도를 직접 정한다 (테스트·캡처용).</summary>
+        public void SetYaw(float yaw) { Yaw = Mathf.Repeat(yaw, 360f); Place(); }
 
         /// <summary>Focus 를 바라보도록 카메라를 놓는다 (직교라 거리는 가리기만 피하면 된다).</summary>
         private void Place()

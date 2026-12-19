@@ -30,6 +30,12 @@ namespace PJ1.Tests
                 Assert.That(FxRules.Impact(t.Id, true), Is.EqualTo(FxKind.Wood), t.Key + " 이 건물을 치면 나무 부스러기");
             Assert.That(FxRules.Chips(ResourceKind.Wood), Is.EqualTo(FxKind.Wood));
             Assert.That(FxRules.Chips(ResourceKind.Stone), Is.EqualTo(FxKind.Stone));
+
+            // 쓰러짐 먼지: 말 탄 병종은 크게, 걸어 다니는 병종·모름은 보통
+            foreach (var t in UnitCatalog.All)
+                Assert.That(FxRules.FallScale(t.Id), Is.EqualTo(t.Stats.Mounted ? 1.4f : 1f), t.Key + " 쓰러짐 먼지 크기");
+            Assert.That(FxRules.FallScale(-1), Is.EqualTo(1f));
+            Assert.That(FxRules.MarchSpeed, Is.LessThan(FxRules.HoofSpeed), "보병 먼지는 말보다 느린 속도에서도 난다");
         }
 
         [Test]

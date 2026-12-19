@@ -14,6 +14,7 @@ namespace PJ1.Presentation
     /// 전투·작업 효과 (사용자 요청 2026-12-19 "병종 확인하고 한번에 적용 · 지형지물·건물도", 절제판): pixelfx 로 뽑은 그림 묶음을 카메라를 보는 판에 그린다.
     /// - 맞음 (<see cref="Battlefield.HitsThisTick"/>): 때린 병종에 따라 칼 궤적·창 선(때린 자리) + 흙먼지·핏방울(맞은 자리), 건물이 맞으면 나무 부스러기 (<see cref="FxRules"/>)
     /// - 일꾼이 캐는 중: 나무 부스러기 / 돌 조각 · 짓는 중인 건물: 먼지 · 무너진 건물: 먼지 덩이·연기·불씨 · 달리는 말: 발밑 흙먼지
+    /// - (2026-12-20 "pixelfx 게임 전반에") 다 지어진·올려 지은 건물: 둥글게 밀려나는 먼지 · 쓰러진 병사: 바닥 흙먼지 · 뛰는 보병: 작은 발밑 먼지
     /// 시뮬레이션은 읽기만 한다. 종류마다 그리기 호출 1번(최대 9번), 적은 지금 보이는 곳만, 한 프레임에 새로 띄우는 수·동시에 그리는 수에 상한.
     /// </summary>
     public sealed class FxEffects : MonoBehaviour
@@ -23,7 +24,8 @@ namespace PJ1.Presentation
         /// <summary>픽셀당 m: pixelfx 사람(38px) ≈ 1.7m.</summary>
         public const float MetersPerPixel = 0.045f;
         public const int MaxActive = 1500, MaxSpawnPerTick = 80;
-        const float ChipEvery = 0.9f, BuildEvery = 0.8f, HoofEvery = 0.25f, HoofSpeed = 4f;
+        const float ChipEvery = 0.9f, BuildEvery = 0.8f, HoofEvery = 0.25f;
+        const int HoofBudget = 40, MarchBudget = 20;
 
         [StructLayout(LayoutKind.Sequential)]
         struct FxInstance { public float4 A, B, C, D; public const int Stride = 64; }
@@ -181,6 +183,13 @@ namespace PJ1.Presentation
                 var p = building ? at + Jitter(i, em.GetComponentData<Building>(h.Target).Radius * 0.6f) : at;
                 Spawn(impact, p, flip, scale);
             }
+            // 쓰러진 병사: 바닥 흙먼지 (말 탄 병종은 크게)
+            var dead = field.DeadThisTick;
+            for (int i = 0; i < dead.Length && _spawnedThisTick < MaxSpawnPerTick; i++)
+            {
+                var d = dead[i];
+                if (Seen(d.Position)) Spawn(FxKind.Fall, d.Position, Hash01(d.Id) > 0.5f, FxRules.FallScale(d.TypeId));
+            }
             // 무너진 건물 먼지 덩이·연기(FxKind.Collapse)는 부서진 건물 목록(코딩 세션 작업)이 커밋되면 여기서 띄운다
         }
 
@@ -228,7 +237,12 @@ namespace PJ1.Presentation
             foreach (var e in field.AllBuildingEntities())
             {
                 var b = em.GetComponentData<Building>(e);
-                if (b.Complete && !b.Upgrading) { _buildProgress.Remove(e); continue; }
+                if (b.Complete && !b.Upgrading)
+                {
+                    // 짓던(올리던) 건물이 방금 끝남: 둥글게 밀려나는 먼지
+                    if (_buildProgress.Remove(e) && Seen(field.PositionOf(e))) Spawn(FxKind.Done, field.PositionOf(e), false, math.clamp(b.Radius / 4f, 1f, 2.2f));
+                    continue;
+                }
                 bool rising = _buildProgress.TryGetValue(e, out float last) && b.Progress > last;
                 _buildProgress[e] = b.Progress;
                 if (!rising || (_nextBuild.TryGetValue(e, out float nb) && nb > _time)) continue;
@@ -236,21 +250,30 @@ namespace PJ1.Presentation
                 var at = field.PositionOf(e) + Jitter((int)(_time * 10f) + e.Index, b.Radius * 0.8f);
                 if (Seen(at)) Spawn(FxKind.Build, at, false, math.clamp(b.Radius / 5f, 0.8f, 1.6f));
             }
-            // 달리는 말: 발밑 흙먼지 (0.25초마다 한 번 훑음)
+            // 달리는 말·뛰는 보병: 발밑 흙먼지 (0.25초마다 한 번 훑음, 보병은 작게·적게)
             if (_time >= _nextHoof)
             {
                 _nextHoof = _time + HoofEvery;
                 using var cores = _units.ToComponentDataArray<UnitCore>(Allocator.Temp);
                 using var pos = _units.ToComponentDataArray<Position>(Allocator.Temp);
                 using var start = _units.ToComponentDataArray<TickStart>(Allocator.Temp);
-                float minStep = HoofSpeed * SimTime.TickSeconds;
-                int budget = 40;
-                for (int i = 0; i < cores.Length && budget > 0; i++)
+                float hoofStep = FxRules.HoofSpeed * SimTime.TickSeconds, marchStep = FxRules.MarchSpeed * SimTime.TickSeconds;
+                int hoof = HoofBudget, march = MarchBudget;
+                int offset = (int)(_time * 37f) % math.max(1, cores.Length);   // 보병은 매번 다른 자리부터 훑어 앞쪽 무리만 먼지를 내지 않게
+                for (int n = 0; n < cores.Length && (hoof > 0 || march > 0); n++)
                 {
-                    if (!cores[i].Stats.Mounted) continue;
+                    int i = (n + offset) % cores.Length;
+                    bool mounted = cores[i].Stats.Mounted;
+                    if (mounted ? hoof <= 0 : march <= 0) continue;
+                    if (!mounted && Hash01(i + (int)(_time * 4f)) > 0.35f) continue;   // 보병은 느리고 많아 일부만
                     var step = pos[i].Value - start[i].Value;
-                    if (math.lengthsq(step) < minStep * minStep || !Seen(pos[i].Value)) continue;
-                    if (Spawn(FxKind.Hoof, pos[i].Value - math.normalize(step) * 0.8f, ScreenRight(start[i].Value, pos[i].Value) < 0f)) budget--;
+                    float min = mounted ? hoofStep : marchStep;
+                    if (math.lengthsq(step) < min * min || !Seen(pos[i].Value)) continue;
+                    var at = pos[i].Value - math.normalize(step) * (mounted ? 0.8f : 0.4f);
+                    if (Spawn(FxKind.Hoof, at, ScreenRight(start[i].Value, pos[i].Value) < 0f, mounted ? 1f : 0.6f))
+                    {
+                        if (mounted) hoof--; else march--;
+                    }
                 }
             }
         }

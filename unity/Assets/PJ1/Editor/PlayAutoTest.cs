@@ -106,11 +106,12 @@ namespace PJ1.EditorTools
 
                 // 전투·작업 효과 (사용자 요청 2026-12-19): 그림 묶음 9가지가 읽히고, 띄우면 그려지고, 다 돌면 사라진다
                 var fx = FxEffects.Current;
-                Check(fx != null && System.Enum.GetValues(typeof(FxKind)).Cast<FxKind>().All(fx.Loaded), "효과 그림 묶음 9가지 읽힘");
+                Check(fx != null && System.Enum.GetValues(typeof(FxKind)).Cast<FxKind>().All(fx.Loaded), $"효과 그림 묶음 {FxEffects.KindCount}가지 읽힘");
                 int fx0 = fx.Active;
                 Check(fx.Spawn(FxKind.Hit, ground) && fx.Spawn(FxKind.Sword, ground, flip: true), "효과 띄우기");
                 fx.Draw();
                 Check(fx.Active == fx0 + 2 && fx.Drawn >= 2, $"띄운 효과가 그려짐 ({fx.Drawn}개)");
+                Check(fx.Spawn(FxKind.Fall, ground) && fx.Spawn(FxKind.Done, ground, scale: 1.5f), "쓰러짐·완공 먼지 띄우기");
 
                 // 5) 도착: 모두 멈추고, 무리 중심이 목표 가까이, 가장 먼 유닛도 대열 크기 안
                 float side = math.ceil(math.sqrt(UnitsPerTeam)) * PlaySession.FormationSpacing;
@@ -173,6 +174,15 @@ namespace PJ1.EditorTools
             Check(math.distance(rts.Focus.xz, ground) < 0.5f && ground.x < 0 && ground.y > 0,
                 $"미니맵 클릭으로 화면 이동 (지면 {ground}, 카메라 초점 {rts.Focus.xz})");
             rts.CenterOn(game.Session.StartOf(game.PlayerTeam));
+
+            // 오른쪽 클릭 두 번 = 화면 회전 정방향으로. 느린 두 번·먼 두 번은 되돌리지 않는다
+            rts.SetYaw(130f);
+            bool reset1 = rts.RightClick(new Vector2(400, 300), 50f);
+            bool resetSlow = rts.RightClick(new Vector2(400, 300), 51f);
+            bool resetFar = rts.RightClick(new Vector2(600, 300), 51.1f);
+            Check(!reset1 && !resetSlow && !resetFar && Mathf.Approximately(rts.Yaw, 130f), $"오른쪽 클릭 한 번·느린 두 번·먼 두 번은 회전 그대로 ({rts.Yaw})");
+            bool reset2 = rts.RightClick(new Vector2(605, 302), 51.3f);
+            Check(reset2 && Mathf.Approximately(rts.Yaw, RtsCameraController.DefaultYaw), $"오른쪽 클릭 두 번이면 화면 정방향 ({rts.Yaw})");
 
             // 부대 지정: Ctrl+1 지정 → 다른 선택 → 1 로 되부르기 → 곧바로 다시 1 이면 화면 이동
             var groups = game.Groups;

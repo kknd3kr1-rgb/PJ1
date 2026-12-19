@@ -3,7 +3,7 @@ using PJ1.Simulation;
 namespace PJ1.Presentation
 {
     /// <summary>효과 그림 묶음 종류 (Resources/PJ1/Fx/fx-이름.png, 표는 fx.txt).</summary>
-    public enum FxKind : byte { Sword, Spear, Hit, Heavy, Wood, Stone, Build, Hoof, Collapse }
+    public enum FxKind : byte { Sword, Spear, Hit, Heavy, Wood, Stone, Build, Hoof, Collapse, Fall, Done }
 
     /// <summary>
     /// 어떤 일에 어떤 효과를 쓸지 (사용자 요청 2026-12-19 "병종 확인하고 한번에 적용", 절제판 — 삼국지 시대 냉병기, 마법 없음).
@@ -36,6 +36,13 @@ namespace PJ1.Presentation
             if (attackerType == UnitCatalog.Lancer.Id || attackerType == UnitCatalog.HeavyCavalry.Id) return 1.2f;
             return 1f;
         }
+
+        /// <summary>쓰러진 자리 흙먼지 크기 (말 탄 병종은 크게, 모르면 보통).</summary>
+        public static float FallScale(int typeId)
+            => typeId >= 0 && typeId < UnitCatalog.All.Count && UnitCatalog.All[typeId].Stats.Mounted ? 1.4f : 1f;
+
+        /// <summary>걸어서 움직이는 병사가 발밑 먼지를 낼 속도 (m/초). 말은 <see cref="HoofSpeed"/>.</summary>
+        public const float MarchSpeed = 3f, HoofSpeed = 4f;
 
         /// <summary>캐는 자원의 부스러기.</summary>
         public static FxKind Chips(ResourceKind kind) => kind == ResourceKind.Stone ? FxKind.Stone : FxKind.Wood;

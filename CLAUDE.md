@@ -8,6 +8,7 @@
 
 ## 공통
 - 답변·코드 주석·UI 문구는 한국어.
+- **사용자에게 보이는 글은 모두 한국어로 쓴다** (2026-12-18 사용자 지시): 채팅 답변, 작업 마무리 요약(wrap_up recap·질문·버튼), 할 일 목록 문구, 진행 상황 알림, 파일 보낼 때 설명까지. 영어로 쓰지 않는다 (코드 이름·명령어·파일 경로만 원래대로).
 - 할 일 목록은 [docs/TODO.md](docs/TODO.md). 작업을 시작·완료할 때와 사용자가 할 일을 말할 때 갱신한다 (진행 중 / 다음에 할 일 / 나중에 할 일 / 완료).
 
 ## 목표 및 기준
@@ -26,3 +27,16 @@
 - **폴더 구조**: `unity/` = 유니티 프로젝트 (`Assets/PJ1/Simulation`, `Assets/PJ1/Presentation`, `Assets/PJ1/Tests`), `docs/` = 문서 (병종·지형 설계는 docs/game-design.md). (이전 순수 C# 규칙 `core/`·`tests/` 는 유니티로 모두 옮기고 2026-12-16 지움. 옛 코드는 git 기록에 있다.)
 - **빌드·검증**: Unity 에디터를 명령줄 `-batchmode` 로 실행해 테스트(`-runTests`, EditMode·PlayMode)와 자동 테스트를 돌린다 (명령은 docs/unity-migration.md 의 "명령"). 기능을 추가하면 자동 테스트에도 검증 단계를 추가한다. 게임 창은 사용자가 요청할 때만 띄운다.
 - **작업 방식**: 사용자는 코딩하지 않는다. 코드·장면·설정 파일은 모두 Claude 가 텍스트로 작성하고, 가능한 한 명령줄로 실행·빌드·검증한다. 사용자에게는 설치·플레이 확인 등 꼭 필요한 조작만 요청한다.
+
+## graphify
+
+This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+
+- 이 컴퓨터에선 `graphify` 명령이 PATH 에 없다. 아래의 `graphify ...` 는 모두 `python -m graphify ...` 로 실행한다 (2026-12-20 설치, 테스트 세션). graphify-out/ 은 git 에 올리지 않는다 (.gitignore).
+
+Rules:
+- When graphify-out/graph.json exists, use the graph before your first grep, search or source-file read for a codebase question, and put this rule in every subagent prompt that explores code. For a precise structural lookup, run a terse `file:line` command — `graphify def NAME`, `graphify callers NAME` / `graphify callees NAME` (add `--depth 3` for callers of callers), `graphify chain FROM TO`, `graphify importers FILE`, `graphify tests NAME`, or `graphify outline FILE`; `callers` already cross-checks with rg, so do not grep again to confirm. Use `graphify query "<question>"` for a broad question about how a feature spans files. Read raw files only for the lines these commands point to. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. When the answer is under a Markdown heading, `graphify section "<heading>"` prints that section's text, so the .md need not be opened. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+- A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.
