@@ -53,7 +53,7 @@ namespace PJ1.Simulation
         /// 가까운 칸부터 고리 모양으로 넓혀 가며 찾고, 더 볼 필요가 없으면 멈춘다.
         /// </summary>
         public static Entity FindNearest(in NativeParallelMultiHashMap<int, TargetGridEntry> grid, in UnitGridInfo info,
-            in TerrainGrid terrain, float2 center, float maxRange, TargetFilter filter, byte myTeam, Entity ignored,
+            in TerrainGrid terrain, float2 center, float maxRange, TargetFilter filter, byte myTeam, in IgnoredTargets ignored,
             in UnitStats myStats)
         {
             var c = info.CellOf(center);
@@ -82,7 +82,7 @@ namespace PJ1.Simulation
                         if (!grid.TryGetFirstValue(info.Key(new int2(x, y)), out var e, out var it)) continue;
                         do
                         {
-                            if (e.Team == myTeam || e.Entity == ignored) continue;
+                            if (e.Team == myTeam || ignored.Contains(e.Entity)) continue;
                             if ((e.HiddenFrom & (1 << (myTeam & 31))) != 0) continue;   // 숲에 숨은 적은 못 본다
                             if (e.IsBuilding != (filter == TargetFilter.EnemyBuilding)) continue;
                             if (filter == TargetFilter.EnemyScout && !e.IsScout) continue;

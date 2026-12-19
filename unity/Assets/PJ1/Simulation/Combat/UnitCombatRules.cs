@@ -40,8 +40,7 @@ namespace PJ1.Simulation
         /// <summary>닿을 수 없는 적을 포기하고 잠시 무시한다. 다음 틱에 다른 적을 찾는다.</summary>
         public static void GiveUpTarget(ref UnitCombat c, Entity target)
         {
-            c.IgnoredTarget = target;
-            c.IgnoreTimer = IgnoreDuration;
+            c.Ignored.Add(target, IgnoreDuration);
             c.Target = Entity.Null;
             c.TargetIsManual = false;
             c.ChaseTarget = Entity.Null;

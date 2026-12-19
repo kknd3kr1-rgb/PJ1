@@ -455,6 +455,19 @@ namespace PJ1.Simulation
     }
 
     /// <summary>비용 묶음 (식량·나무·돌).</summary>
+    /// <summary>이번 틱에 부서진 건물 (<see cref="Battlefield.DestroyedBuildingsThisTick"/>). Entity 는 이미 지워졌으니 화면 쪽 기록을 찾는 열쇠로만 쓴다.</summary>
+    public struct DestroyedBuilding
+    {
+        public Entity Entity;
+        public int Id;
+        public BuildingKind Kind;
+        public byte Team;
+        public float2 Position;
+        public float Radius;
+        public bool Complete;
+        public byte Level;
+    }
+
     public readonly struct Cost
     {
         public readonly float Food, Wood, Stone;

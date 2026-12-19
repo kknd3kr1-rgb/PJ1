@@ -97,6 +97,20 @@ namespace PJ1.EditorTools
                 Check(markers.LastKind == CommandMarkKind.Move && math.distance(markers.LastTarget, ground) < 0.01f && markers.PendingDots == ordered && ordered > 0,
                     $"이동 명령 표시: 초록 고리가 클릭 지점, 도착 자리 점 {markers.PendingDots}/{ordered}개");
 
+                // 안개 속 적은 우클릭으로 고르지 않음 (공격 대신 이동)
+                {
+                    var vision = field.VisionOf(game.PlayerTeam);
+                    var fogged = field.Units().Where(u => u.Team != game.PlayerTeam && !vision.IsVisible(u.Position) && selection.ScreenOf(u.Position).HasValue)
+                        .Select(u => (u.Entity, u.Position)).FirstOrDefault();
+                    if (fogged.Entity == Entity.Null) Debug.Log("[autotest] 안개 속 적이 없어 안개 고르기 단계를 건너뜀");
+                    else
+                    {
+                        var hit = selection.Pick(selection.ScreenOf(fogged.Position).Value, mine: false);
+                        // 가까이 보이는 적이 있으면 그 적은 골라도 된다
+                        Check(hit == Entity.Null || vision.IsVisible(field.PositionOf(hit)), "안개 속 적은 우클릭으로 고르지 않음");
+                    }
+                }
+
                 // 짓기 자리 칸 (사용자 요청 2026-12-18): 클릭 지점에 농장 자리 칸이 그려지고, 맵 구석(탐색 안 함)은 모두 빨강
                 markers.ShowBuildSite(BuildingKind.Farm, ground);
                 Check(markers.SiteCellCount > 0, $"짓기 자리 칸 {markers.SiteCellCount}개 (못 짓는 칸 {markers.SiteBadCount}개)");

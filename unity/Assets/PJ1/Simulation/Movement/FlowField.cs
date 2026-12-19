@@ -62,11 +62,14 @@ namespace PJ1.Simulation
             int w = map.Width, h = map.Height;
             float cs = map.CellSize;
 
-            var cellCost = new NativeArray<float>(w * h, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
+            // 끝까지 계산할 때(이동 흐름장)만 칸 비용을 미리 다 구해 둔다.
+            // 한도가 있는 추격 흐름장은 닿는 칸만 그때그때 구해 온 맵 복사를 피한다 (값은 같다).
+            bool precompute = float.IsPositiveInfinity(maxCost);
+            var cellCost = precompute ? new NativeArray<float>(w * h, Allocator.Temp, NativeArrayOptions.UninitializedMemory) : default;
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                 {
-                    cellCost[y * w + x] = map.CellCost(new int2(x, y), mounted);
+                    if (precompute) cellCost[y * w + x] = map.CellCost(new int2(x, y), mounted);
                     cost[y * w + x] = float.PositiveInfinity;
                 }
 
@@ -95,7 +98,7 @@ namespace PJ1.Simulation
                 if (c > cost[index]) continue;
                 int y = index / w, x = index - y * w;
                 // 이웃에서 이 칸으로 들어오는 비용 = 이 칸의 지형 비용
-                float enterCost = cellCost[index];
+                float enterCost = EnterCost(map, cellCost, precompute, index, w, mounted);
                 bool interior = x > 0 && y > 0 && x < w - 1 && y < h - 1;
 
                 for (int k = 0; k < 8; k++)
@@ -103,9 +106,10 @@ namespace PJ1.Simulation
                     var d = Direction(k);
                     if (!interior && ((uint)(x + d.x) >= (uint)w || (uint)(y + d.y) >= (uint)h)) continue;
                     int ni = index + off[k];
-                    if (float.IsPositiveInfinity(cellCost[ni])) continue;
+                    if (float.IsPositiveInfinity(EnterCost(map, cellCost, precompute, ni, w, mounted))) continue;
                     // 대각선은 양옆 두 칸이 모두 통행 가능할 때만 (모서리 끼임 방지)
-                    if (k >= 4 && (float.IsPositiveInfinity(cellCost[index + d.x]) || float.IsPositiveInfinity(cellCost[index + d.y * w]))) continue;
+                    if (k >= 4 && (float.IsPositiveInfinity(EnterCost(map, cellCost, precompute, index + d.x, w, mounted))
+                                   || float.IsPositiveInfinity(EnterCost(map, cellCost, precompute, index + d.y * w, w, mounted)))) continue;
 
                     float next = c + step[k] * enterCost;
                     if (next >= cost[ni]) continue;
@@ -122,8 +126,16 @@ namespace PJ1.Simulation
             heap.Dispose();
             off.Dispose();
             step.Dispose();
-            cellCost.Dispose();
+            if (precompute) cellCost.Dispose();
             return new FlowFieldHeader { GoalCell = g, Goal = goal, Mounted = mounted, Complete = complete, Ready = true };
+        }
+
+        /// <summary>칸 번호의 지형 비용: 미리 구해 두었으면 그 값, 아니면 지형에서 바로 구한다.</summary>
+        static float EnterCost(in TerrainGrid map, NativeArray<float> cellCost, bool precompute, int index, int w, bool mounted)
+        {
+            if (precompute) return cellCost[index];
+            int y = index / w;
+            return map.CellCost(new int2(index - y * w, y), mounted);
         }
 
         static void Push(ref NativeList<HeapNode> heap, int index, float priority)

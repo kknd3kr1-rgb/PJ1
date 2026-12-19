@@ -35,6 +35,7 @@ namespace PJ1.Simulation
                 Flows = context.Flows,
                 Grid = context.Grid,
                 GridInfo = context.GridInfo,
+                GridUnitCounts = context.GridUnitCounts,
                 ChaseCache = context.ChaseCache,
                 Starts = SystemAPI.GetComponentLookup<TickStart>(true),
                 Cores = SystemAPI.GetComponentLookup<UnitCore>(true),
@@ -117,6 +118,7 @@ namespace PJ1.Simulation
             [ReadOnly] public FlowFieldSet Flows;
             [ReadOnly] public NativeParallelMultiHashMap<int, TargetGridEntry> Grid;
             public UnitGridInfo GridInfo;
+            [ReadOnly] public NativeArray<int> GridUnitCounts;
             [ReadOnly] public NativeParallelHashMap<long, ChaseEntry> ChaseCache;
             [ReadOnly] public ComponentLookup<TickStart> Starts;
             [ReadOnly] public ComponentLookup<UnitCore> Cores;
@@ -143,11 +145,7 @@ namespace PJ1.Simulation
                     core.Stats.Damage *= EconomyRules.StarvingEfficiency;
                 }
 
-                if (combat.IgnoreTimer > 0f)
-                {
-                    combat.IgnoreTimer -= Dt;
-                    if (combat.IgnoreTimer <= 0f) combat.IgnoredTarget = Entity.Null;
-                }
+                combat.Ignored.Tick(Dt);
 
                 if (order.Kind == OrderKind.Move)
                 {
@@ -224,7 +222,12 @@ namespace PJ1.Simulation
                         ? float.MaxValue : Sight(self, core.Stats, start);
                     target = FindNearestEnemy(combat, core.Stats, myTeam, start, range);
                     if (target != Entity.Null) UnitCombatRules.SetAutoTarget(ref combat, target);
-                    else combat.SearchTimer = UnitCombatRules.SearchInterval;
+                    else
+                    {
+                        combat.SearchTimer = UnitCombatRules.SearchInterval;
+                        // 온 맵 탐색은 비싸다: 다시 찾는 틱을 팀 안 순번으로 흩어 한 틱에 몰리지 않게 한다
+                        if (range == float.MaxValue) combat.SearchTimer += UnitMovement.SpreadDelay(core.TeamIndex);
+                    }
                     return target;
                 }
 
@@ -250,16 +253,21 @@ namespace PJ1.Simulation
 
             Entity FindNearestEnemy(in UnitCombat combat, in UnitStats stats, byte myTeam, float2 start, float range)
             {
+                // 격자에 적 유닛이 하나도 없으면 유닛 탐색을 건너뛴다 (없는 적을 찾느라 온 맵 칸을 돌지 않게)
+                bool enemyUnits = GridUnitCounts[UnitGridSystem.TotalSlot] - GridUnitCounts[myTeam] > 0;
                 // 정찰대는 시야 안에 적 정찰대가 있으면 그쪽을 먼저 노린다 (상대 정찰 차단)
-                if (stats.IsScout)
+                if (enemyUnits && stats.IsScout)
                 {
-                    var scout = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, range, TargetFilter.EnemyScout, myTeam, combat.IgnoredTarget, stats);
+                    var scout = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, range, TargetFilter.EnemyScout, myTeam, combat.Ignored, stats);
                     if (scout != Entity.Null) return scout;
                 }
-                var unit = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, range, TargetFilter.Enemy, myTeam, combat.IgnoredTarget, stats);
-                if (unit != Entity.Null) return unit;
+                if (enemyUnits)
+                {
+                    var unit = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, range, TargetFilter.Enemy, myTeam, combat.Ignored, stats);
+                    if (unit != Entity.Null) return unit;
+                }
                 // 적 유닛이 없으면 적 건물
-                return UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, range, TargetFilter.EnemyBuilding, myTeam, combat.IgnoredTarget, stats);
+                return UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, range, TargetFilter.EnemyBuilding, myTeam, combat.Ignored, stats);
             }
 
             bool TryChaseSlot(long key, out int slot)
@@ -393,7 +401,7 @@ namespace PJ1.Simulation
                     if (Incoming[target].Value >= Healths[target].Value)
                     {
                         float searchRange = stats.AttackRange + stats.HighGroundRangeBonus * CombatRules.MaxRangeBonusLevels + 1f;
-                        var other = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, searchRange, TargetFilter.Unreserved, myTeam, Entity.Null, stats);
+                        var other = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, searchRange, TargetFilter.Unreserved, myTeam, default, stats);
                         if (other != Entity.Null)
                         {
                             target = other;

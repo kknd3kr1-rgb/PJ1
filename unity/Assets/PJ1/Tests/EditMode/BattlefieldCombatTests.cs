@@ -217,6 +217,28 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 닿을_수_없는_적_둘을_번갈아_쫓지_않고_공격_이동을_이어_간다()
+        {
+            // 길 양쪽(시야 안)에 절벽에 갇힌 적 둘. 한 명만 기억하면 A→B→A 를 끝없이 번갈아 쫓는다.
+            var map = new TerrainMap(60, 60, 2f);
+            map.Fill(18, 33, 22, 37, TerrainType.Cliff);
+            map[20, 35] = TerrainType.Field;
+            map.Fill(18, 23, 22, 27, TerrainType.Cliff);
+            map[20, 25] = TerrainType.Field;
+            using var field = new Battlefield(map);
+            var rider = field.Spawn(UnitCatalog.SwordCavalry, 0, map.CenterOf(5, 30));
+            var a = field.Spawn(UnitCatalog.Swordsman, 1, map.CenterOf(20, 35));
+            var b = field.Spawn(UnitCatalog.Swordsman, 1, map.CenterOf(20, 25));
+            var destination = map.CenterOf(55, 30);
+            field.IssueAttackMove(new[] { rider }, destination);
+
+            Run(field, 40f, () => math.distance(field.PositionOf(rider), destination) < 2f);
+
+            Assert.That(math.distance(field.PositionOf(rider), destination), Is.LessThan(2f), $"목표에 닿지 못함: {field.PositionOf(rider)}");
+            Assert.IsTrue(field.IsAlive(a) && field.IsAlive(b));
+        }
+
+        [Test]
         public void 순찰은_두_지점을_오가고_정지하면_끝난다()
         {
             using var field = OpenField();

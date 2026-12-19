@@ -376,6 +376,12 @@ namespace PJ1.Simulation
         void RemoveDestroyedBuildings()
         {
             if (_buildingQuery.IsEmpty) return;
+            using (var hp = _buildingQuery.ToComponentDataArray<Health>(Allocator.Temp))
+            {
+                bool any = false;   // 부서진 건물이 없으면 나머지 배열·HashSet 을 만들지 않는다 (틱마다 불림)
+                for (int i = 0; i < hp.Length && !any; i++) any = hp[i].Value <= 0f;
+                if (!any) return;
+            }
             using var entities = _buildingQuery.ToEntityArray(Allocator.Temp);
             using var healths = _buildingQuery.ToComponentDataArray<Health>(Allocator.Temp);
             using var buildings = _buildingQuery.ToComponentDataArray<Building>(Allocator.Temp);

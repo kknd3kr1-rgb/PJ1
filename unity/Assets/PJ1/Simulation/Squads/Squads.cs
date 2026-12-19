@@ -244,9 +244,10 @@ namespace PJ1.Simulation
             string key = KeyOf(unit);
             bool Free(Squad s) => s.Preset == null && s.Count < MaxSquadSize;
             Squad pick = null;
-            if (preferred is int p && p >= 0 && p < _squads.Length && eligible(_squads[p]) && (HasRoom(_squads[p], key) || Free(_squads[p]))) pick = _squads[p];
-            pick ??= _squads.FirstOrDefault(s => eligible(s) && HasRoom(s, key));
-            pick ??= _squads.FirstOrDefault(s => eligible(s) && Free(s));
+            if (preferred is int p && p >= 0 && p < _squads.Length && (HasRoom(_squads[p], key) || Free(_squads[p])) && eligible(_squads[p])) pick = _squads[p];
+            // 자리 검사(싸다)를 먼저 — eligible 은 부대 중심·사령부 거리를 계산해 비싸다
+            pick ??= _squads.FirstOrDefault(s => HasRoom(s, key) && eligible(s));
+            pick ??= _squads.FirstOrDefault(s => Free(s) && eligible(s));
             if (pick == null) return null;
             Add(pick, unit, key);
             return pick;

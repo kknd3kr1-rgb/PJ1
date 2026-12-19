@@ -180,9 +180,8 @@ namespace PJ1.Simulation
         public float ChaseBestDistance;
         public float ChaseStallTime;
 
-        /// <summary>닿을 수 없어 잠시 무시하는 적과 남은 시간 (초).</summary>
-        public Entity IgnoredTarget;
-        public float IgnoreTimer;
+        /// <summary>닿을 수 없어 잠시 무시하는 적들 (최근 3개).</summary>
+        public IgnoredTargets Ignored;
 
         public static UnitCombat Initial => new UnitCombat
         {
@@ -191,6 +190,38 @@ namespace PJ1.Simulation
             ChaseKey = -1,
             ChaseBestDistance = float.MaxValue,
         };
+    }
+
+    /// <summary>
+    /// 닿을 수 없어 잠시 무시하는 적 3자리와 각각 남은 시간 (초). 돌아가며 덮어쓴다.
+    /// 한 자리만 두면 닿을 수 없는 적 둘 사이를 끝없이 번갈아 쫓는다.
+    /// </summary>
+    public struct IgnoredTargets
+    {
+        public Entity A, B, C;
+        public float TimerA, TimerB, TimerC;
+        public byte Next;
+
+        public readonly bool Contains(Entity e) => e != Entity.Null && (e == A || e == B || e == C);
+
+        public void Add(Entity e, float duration)
+        {
+            switch (Next)
+            {
+                case 0: A = e; TimerA = duration; break;
+                case 1: B = e; TimerB = duration; break;
+                default: C = e; TimerC = duration; break;
+            }
+            Next = (byte)((Next + 1) % 3);
+        }
+
+        /// <summary>남은 시간을 줄이고, 다 된 자리는 비운다.</summary>
+        public void Tick(float dt)
+        {
+            if (TimerA > 0f && (TimerA -= dt) <= 0f) A = Entity.Null;
+            if (TimerB > 0f && (TimerB -= dt) <= 0f) B = Entity.Null;
+            if (TimerC > 0f && (TimerC -= dt) <= 0f) C = Entity.Null;
+        }
     }
 
     /// <summary>대상 찾기 격자(8m) 한 칸에 담는 유닛 정보 (틱 시작 시점 사본).</summary>
@@ -326,6 +357,9 @@ namespace PJ1.Simulation
         /// <summary>대상 찾기 격자 (틱 시작 위치 기준, 매 틱 다시 채운다).</summary>
         public NativeParallelMultiHashMap<int, TargetGridEntry> Grid;
         public UnitGridInfo GridInfo;
+
+        /// <summary>격자에 담긴 살아 있는 유닛 수 (팀 번호별, [<see cref="UnitGridSystem.TotalSlot"/>] = 전체). 건물은 세지 않는다.</summary>
+        public NativeArray<int> GridUnitCounts;
 
         /// <summary>추격 흐름장 캐시 (구역 키 → 흐름장)와, 이번 틱에 나온 생성 요청.</summary>
         public NativeParallelHashMap<long, ChaseEntry> ChaseCache;

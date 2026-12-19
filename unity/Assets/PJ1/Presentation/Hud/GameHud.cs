@@ -572,10 +572,43 @@ namespace PJ1.Presentation
 
         private void Panel(Rect r) => HudArt.Panel(r, Scale);   // 나무결 바탕 + 청동 테두리 (인터페이스 일러스트)
 
+        // OnGUI 은 한 프레임에 여러 번(이벤트마다) 불리므로 무거운 세기는 프레임·선택 번호마다 한 번만 한다
+        private int _guiFrame = -1, _guiVersion = -1, _guiWorkers, _guiUnits;
+        private SkillInfo[] _guiSkills;
+        private UnitType _guiLead;
+        private string _guiInfo;
+
+        private void RefreshGuiCache()
+        {
+            int version = Selection != null ? Selection.Version : -1;
+            if (_guiFrame == Time.frameCount && _guiVersion == version) return;
+            _guiFrame = Time.frameCount;
+            _guiVersion = version;
+            var units = Field.UnitsOf(_game.PlayerTeam);
+            _guiWorkers = units.Count(IsWorker);
+            _guiUnits = units.Count;
+            _guiSkills = SkillSlots;
+            _guiLead = null;
+            _guiInfo = null;
+            if (!HasUnits) return;
+            _guiLead = Selection.Selected.Where(Field.IsAlive).Select(Field.TypeOf).Where(t => t != null)
+                .GroupBy(t => t.Id).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.First()).FirstOrDefault();
+            var groups = Selection.Selected.Where(Field.IsAlive).GroupBy(e => Field.TypeOf(e)?.Name ?? "?")
+                .OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}");
+            var roster = Roster;
+            var squadNames = Selection.Selected.Select(u => roster.SquadOf(u)).Where(s => s.HasValue).Select(s => s.Value).Distinct().OrderBy(s => s)
+                .Select(s => { var q = roster.Squads[s]; return $"F{s + 1} 식량 {(q.FoodCapacity > 0f ? q.Food / q.FoodCapacity * 100f : 0f):0}%{(q.Starving ? " <color=#ff7060>굶주림</color>" : "")}"; });
+            var alive = Selection.Selected.Where(Field.IsAlive).ToList();
+            int wood = alive.Count(u => Field.GatheringOf(u) == ResourceKind.Wood), stone = alive.Count(u => Field.GatheringOf(u) == ResourceKind.Stone);
+            string gather = wood + stone > 0 ? $"   나무 캐는 일꾼 {wood} · 돌 캐는 일꾼 {stone}" : "";
+            _guiInfo = $"<b>선택 {Selection.Selected.Count}기</b>   {string.Join("  ", squadNames)}{gather}\n" + string.Join("   ", groups);
+        }
+
         private void OnGUI()
         {
             if (Field == null || _white == null) return;
             Styles();
+            RefreshGuiCache();
             _tip = null;
             DrawTop();
             DrawMinimap();
@@ -598,11 +631,10 @@ namespace PJ1.Presentation
             HudArt.TopBar(r, Scale);
             byte me = _game.PlayerTeam;
             var economy = Field.EconomyOf(me);
-            var units = Field.UnitsOf(me);
-            int workers = units.Count(IsWorker);
+            int workers = _guiWorkers;
             string starving = economy != null && economy.StarvingUnits > 0 ? $"   <color=#ff7060>굶주림 {economy.StarvingUnits}기</color>" : "";
             int t = (int)_game.Session.GameTime;
-            GUI.Label(new Rect(10f * Scale, 4f * Scale, r.width, r.height), $"일꾼 {workers}   병력 {units.Count - workers}{starving}   {t / 60:00}:{t % 60:00}", _label);
+            GUI.Label(new Rect(10f * Scale, 4f * Scale, r.width, r.height), $"일꾼 {workers}   병력 {_guiUnits - workers}{starving}   {t / 60:00}:{t % 60:00}", _label);
             DrawResources(r);
             if (_noticeTimer > 0f && _notice != null)
                 GUI.Label(new Rect(r.width * 0.5f - 150f * Scale, 4f * Scale, 300f * Scale, r.height), $"<color=#ffd060>{_notice}</color>", _label);
@@ -663,8 +695,7 @@ namespace PJ1.Presentation
             {
                 if (HasUnits)
                 {
-                    var lead = Selection.Selected.Where(Field.IsAlive).Select(Field.TypeOf).Where(t => t != null)
-                        .GroupBy(t => t.Id).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.First()).FirstOrDefault();
+                    var lead = _guiLead;
                     if (lead != null)
                     {
                         float k = lead.Stats.Mounted ? 0.6f : 0.62f;
@@ -677,15 +708,7 @@ namespace PJ1.Presentation
             }
             if (HasUnits)
             {
-                var groups = Selection.Selected.Where(Field.IsAlive).GroupBy(e => Field.TypeOf(e)?.Name ?? "?")
-                    .OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}");
-                var roster = Roster;
-                var squadNames = Selection.Selected.Select(u => roster.SquadOf(u)).Where(s => s.HasValue).Select(s => s.Value).Distinct().OrderBy(s => s)
-                    .Select(s => { var q = roster.Squads[s]; return $"F{s + 1} 식량 {(q.FoodCapacity > 0f ? q.Food / q.FoodCapacity * 100f : 0f):0}%{(q.Starving ? " <color=#ff7060>굶주림</color>" : "")}"; });
-                var alive = Selection.Selected.Where(Field.IsAlive).ToList();
-                int wood = alive.Count(u => Field.GatheringOf(u) == ResourceKind.Wood), stone = alive.Count(u => Field.GatheringOf(u) == ResourceKind.Stone);
-                string gather = wood + stone > 0 ? $"   나무 캐는 일꾼 {wood} · 돌 캐는 일꾼 {stone}" : "";
-                GUI.Label(inner, $"<b>선택 {Selection.Selected.Count}기</b>   {string.Join("  ", squadNames)}{gather}\n" + string.Join("   ", groups), _label);
+                GUI.Label(inner, _guiInfo, _label);
             }
             else if (_building != Entity.Null)
             {
@@ -1040,7 +1063,7 @@ namespace PJ1.Presentation
             if (!HasUnits) return;
             var r = SkillBarRect;
             Panel(r);
-            var skills = SkillSlots;
+            var skills = _guiSkills;
             float pad = 6f * Scale, w = (r.width - pad) / UnitSkills.SlotCount;
             for (int i = 0; i < UnitSkills.SlotCount; i++)
             {

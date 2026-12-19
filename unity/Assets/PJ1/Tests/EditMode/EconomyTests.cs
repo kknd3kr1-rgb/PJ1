@@ -108,14 +108,14 @@ namespace PJ1.Tests
             field.SpawnBuilding(BuildingKind.Farm, 0, new float2(0, 0));
             Assert.That(economy.Capacity, Is.EqualTo(BuildingCatalog.CommandCenter.Capacity));
 
-            Run(field, 10f);
+            Run(field, 10f / BuildingCatalog.Farm.FoodPerSecond);   // 밭 생산 속도가 바뀌어도 식량 10 만큼
             Assert.That(economy.Food, Is.EqualTo(490f).Within(0.5f));
             Run(field, 20f);
             Assert.That(economy.Food, Is.EqualTo(500f).Within(0.01f));   // 최대 보유량
 
             field.SpawnBuilding(BuildingKind.Storehouse, 0, new float2(30, 0));
             Assert.That(economy.Capacity, Is.EqualTo(1000f));
-            Run(field, 10f);
+            Run(field, 10f / BuildingCatalog.Farm.FoodPerSecond);
             Assert.That(economy.Food, Is.EqualTo(510f).Within(0.5f));
         }
 

@@ -9,14 +9,6 @@ namespace PJ1.Simulation
         public float2 Value;
     }
 
-    /// <summary>이동 목표와 속도. HasTarget 이 false 면 서 있다.</summary>
-    public struct MoveOrder : IComponentData
-    {
-        public float2 Target;
-        public float Speed;
-        public bool HasTarget;
-    }
-
     /// <summary>이동 계산 (순수 함수, Burst 호환). 규칙 계산은 이렇게 분리해 테스트한다.</summary>
     public static class MoveRules
     {

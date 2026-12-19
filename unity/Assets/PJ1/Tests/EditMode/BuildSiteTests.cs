@@ -80,6 +80,17 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 평야_성채_목책이_맵_밖으로_나가면_빨간_칸이_있다()
+        {
+            using var field = Make();
+            var p = new float2(-97, 0);   // 맵 왼쪽 끝(-100m) 바로 안
+            Assert.That(field.CanPlace(0, BuildingKind.PlainFort, p), Is.EqualTo(PlaceResult.BadTerrain));
+            var cells = new System.Collections.Generic.List<(int2 Cell, bool Ok)>();
+            field.SiteCells(0, BuildingKind.PlainFort, p, cells);
+            Assert.That(cells.Exists(c => !c.Ok), Is.True, "맵 밖으로 나간 성채인데 빨간 칸 없음");
+        }
+
+        [Test]
         public void 지을_수_있는_지형은_풀밭과_흙길뿐이다()
         {
             foreach (TerrainType t in System.Enum.GetValues(typeof(TerrainType)))

@@ -54,8 +54,9 @@ namespace PJ1.Presentation
         readonly Dictionary<Entity, float> _buildProgress = new();
         readonly Dictionary<Entity, float> _nextBuild = new();
         EntityQuery _units;
-        float _time, _nextHoof;
+        float _time, _nextHoof, _nextPrune;
         int _spawnedThisTick;
+        readonly List<Entity> _gone = new();
 
         /// <summary>지금 살아 있는 효과 수, 지난 프레임에 그린 수 (시험·측정용).</summary>
         public int Active => _live.Count;
@@ -216,6 +217,13 @@ namespace PJ1.Presentation
             Draw();
         }
 
+        void Prune(Dictionary<Entity, float> map, EntityManager em)
+        {
+            _gone.Clear();
+            foreach (var e in map.Keys) if (!em.Exists(e)) _gone.Add(e);
+            foreach (var e in _gone) map.Remove(e);
+        }
+
         /// <summary>시간을 흘리며 일꾼·짓기·말 먼지를 띄운다 (미리보기·시험은 직접 부른다).</summary>
         public void Advance(float dt)
         {
@@ -224,6 +232,12 @@ namespace PJ1.Presentation
             if (_source == null) return;
             var field = _source;
             var em = field.EntityManager;
+            // 5초마다 죽은 일꾼·부서진 건물 항목을 지운다 (안 지우면 사전이 계속 커짐)
+            if (_time >= _nextPrune)
+            {
+                _nextPrune = _time + 5f;
+                Prune(_nextChip, em); Prune(_buildProgress, em); Prune(_nextBuild, em);
+            }
             // 일꾼이 캐는 중: 칸 가운데쪽에 부스러기
             field.WorkingGatherers(_workers);
             foreach (var (unit, kind, spot) in _workers)

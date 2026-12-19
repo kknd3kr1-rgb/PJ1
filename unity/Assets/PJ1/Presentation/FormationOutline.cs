@@ -25,6 +25,7 @@ namespace PJ1.Presentation
         PlayGame _game;
         TerrainRenderer _terrain;
         InstanceBatch _straight, _corner;
+        Mesh _straightMesh, _cornerMesh;   // InstanceBatch.Dispose 는 버퍼만 풀어 메시는 직접 지운다
         Material _material;
         NativeArray<InstanceData> _straightData, _cornerData;
         int _straightCount, _cornerCount, _cursor;
@@ -60,8 +61,17 @@ namespace PJ1.Presentation
             if (Current == this) Current = null;
             _straight?.Dispose();
             _corner?.Dispose();
+            Free(_straightMesh); Free(_cornerMesh);
             if (_straightData.IsCreated) _straightData.Dispose();
             if (_cornerData.IsCreated) _cornerData.Dispose();
+        }
+
+        // 시험(PlayAutoTest)은 재생 중이 아닌 에디터에서도 부른다
+        static void Free(Mesh m)
+        {
+            if (m == null) return;
+            if (Application.isPlaying) Destroy(m);
+            else DestroyImmediate(m);
         }
 
         Battlefield Field => _game != null ? _game.Battlefield : null;
@@ -98,8 +108,11 @@ namespace PJ1.Presentation
                 _builtZoom = zoom;
                 _straight?.Dispose();
                 _corner?.Dispose();
-                _straight = new InstanceBatch(SegmentMesh(Cell, Width * zoom), _material);
-                _corner = new InstanceBatch(SegmentMesh(Cell * 0.70710678f, Width * zoom), _material);
+                Free(_straightMesh); Free(_cornerMesh);
+                _straightMesh = SegmentMesh(Cell, Width * zoom);
+                _cornerMesh = SegmentMesh(Cell * 0.70710678f, Width * zoom);
+                _straight = new InstanceBatch(_straightMesh, _material);
+                _corner = new InstanceBatch(_cornerMesh, _material);
             }
             _straight.Upload(_straightData, _straightCount);
             _corner.Upload(_cornerData, _cornerCount);

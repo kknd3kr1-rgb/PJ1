@@ -36,6 +36,7 @@ namespace PJ1.Simulation
         NativeList<DamageEvent> _damage;
         NativeParallelMultiHashMap<int, TargetGridEntry> _targetGrid;
         readonly UnitGridInfo _gridInfo;
+        NativeArray<int> _gridUnitCounts;
         NativeParallelHashMap<long, ChaseEntry> _chaseCache;
         NativeList<ChaseRequest> _chaseRequests;
         NativeQueue<DeadUnit> _deadQueue;
@@ -74,6 +75,7 @@ namespace PJ1.Simulation
         int _nextId;
         readonly Entity _context;
         readonly EntityQuery _orders;
+        readonly EntityQuery _unitTeams;
         readonly SystemHandle[] _systems;
 
         struct PendingFlow
@@ -96,6 +98,7 @@ namespace PJ1.Simulation
             _damage = new NativeList<DamageEvent>(256, Allocator.Persistent);
             _targetGrid = new NativeParallelMultiHashMap<int, TargetGridEntry>(1024, Allocator.Persistent);
             _gridInfo = UnitGridInfo.For(terrain);
+            _gridUnitCounts = new NativeArray<int>(UnitGridSystem.TotalSlot + 1, Allocator.Persistent);
             _chaseCache = new NativeParallelHashMap<long, ChaseEntry>(UnitCombatRules.MaxChaseFields, Allocator.Persistent);
             _chaseRequests = new NativeList<ChaseRequest>(64, Allocator.Persistent);
             _deadQueue = new NativeQueue<DeadUnit>(Allocator.Persistent);
@@ -105,6 +108,7 @@ namespace PJ1.Simulation
             var em = EntityManager;
             _context = em.CreateEntity(typeof(BattleContext));
             _orders = em.CreateEntityQuery(typeof(UnitOrder), typeof(UnitCore));
+            _unitTeams = em.CreateEntityQuery(typeof(UnitCore), typeof(Team));
             _visionUnits = em.CreateEntityQuery(typeof(Position), typeof(Team), typeof(UnitCore), typeof(UnitStrategy));
             CreateScoutingQueries();
             _systems = new[]
@@ -138,6 +142,7 @@ namespace PJ1.Simulation
             _flowCosts.Dispose();
             _damage.Dispose();
             _targetGrid.Dispose();
+            _gridUnitCounts.Dispose();
             _chaseCache.Dispose();
             _chaseRequests.Dispose();
             _deadQueue.Dispose();
@@ -206,10 +211,9 @@ namespace PJ1.Simulation
         /// <summary>팀의 살아 있는 유닛 (생성 순서 = 팀 안 순번 순).</summary>
         public List<Entity> UnitsOf(byte team)
         {
-            using var query = EntityManager.CreateEntityQuery(typeof(UnitCore), typeof(Team));
-            using var entities = query.ToEntityArray(Allocator.Temp);
-            using var teams = query.ToComponentDataArray<Team>(Allocator.Temp);
-            using var cores = query.ToComponentDataArray<UnitCore>(Allocator.Temp);
+            using var entities = _unitTeams.ToEntityArray(Allocator.Temp);
+            using var teams = _unitTeams.ToComponentDataArray<Team>(Allocator.Temp);
+            using var cores = _unitTeams.ToComponentDataArray<UnitCore>(Allocator.Temp);
             var list = new List<(int Index, Entity Entity)>();
             for (int i = 0; i < entities.Length; i++)
                 if (teams[i].Value == team) list.Add((cores[i].TeamIndex, entities[i]));
@@ -219,8 +223,7 @@ namespace PJ1.Simulation
 
         public int CountAlive(byte team)
         {
-            using var query = EntityManager.CreateEntityQuery(typeof(UnitCore), typeof(Team));
-            using var teams = query.ToComponentDataArray<Team>(Allocator.Temp);
+            using var teams = _unitTeams.ToComponentDataArray<Team>(Allocator.Temp);
             int n = 0;
             foreach (var t in teams) if (t.Value == team) n++;
             return n;
@@ -493,6 +496,12 @@ namespace PJ1.Simulation
         /// </summary>
         void BuildChaseFields()
         {
+            // 유효 시간이 지난 흐름장은 캐시에서 빼서 슬롯을 돌려준다 (캐시가 차야만 지우면 슬롯이 계속 잡혀 있다)
+            if (!_chaseCache.IsEmpty)
+                using (var keys = _chaseCache.GetKeyArray(Allocator.Temp))
+                    foreach (var k in keys)
+                        if (TickNumber - _chaseCache[k].BuiltTick >= UnitCombatRules.ChaseFieldLifetimeTicks) _chaseCache.Remove(k);
+
             int budget = UnitCombatRules.ChaseFieldBuildsPerTick;
             var flows = new FlowFieldSet { Headers = _flowHeaders, Costs = _flowCosts, CellCount = _cells };
             for (int i = 0; i < _chaseRequests.Length && budget > 0; i++)
@@ -736,6 +745,7 @@ namespace PJ1.Simulation
                 Tick = TickNumber,
                 Grid = _targetGrid,
                 GridInfo = _gridInfo,
+                GridUnitCounts = _gridUnitCounts,
                 ChaseCache = _chaseCache,
                 ChaseRequests = _chaseRequests,
                 Dead = _deadQueue,

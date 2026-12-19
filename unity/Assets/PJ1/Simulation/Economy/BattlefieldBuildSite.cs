@@ -21,8 +21,13 @@ namespace PJ1.Simulation
             float radius = type.Radius;
             var vision = VisionOf(team);
             var cells = new List<int2>();
+            bool outOfMap = false;   // 평야 성채 목책이 맵 밖으로 나가면 모든 칸을 빨갛게 (CheckFortSite 와 같게)
             if (type.AllowsInside)
             {
+                float reach = radius + Terrain.CellSize * EconomyRules.PalisadeHalfThickness;
+                var lo = Terrain.CellOf(position - reach);
+                var hi = Terrain.CellOf(position + reach);
+                outOfMap = !Terrain.InBounds(lo.x, lo.y) || !Terrain.InBounds(hi.x, hi.y);
                 cells.AddRange(EconomyRules.RingBandCells(Terrain, position, radius));
                 cells.Add(Terrain.CellOf(position));
             }
@@ -60,7 +65,7 @@ namespace PJ1.Simulation
             var marked = new bool[blockers.Count];
             foreach (var c in cells)
             {
-                bool ok = Terrain.InBounds(c.x, c.y);
+                bool ok = !outOfMap && Terrain.InBounds(c.x, c.y);
                 if (ok)
                 {
                     if (type.MinMountainLevel > 0)

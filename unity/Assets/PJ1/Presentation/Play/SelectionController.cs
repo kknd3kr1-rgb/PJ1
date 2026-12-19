@@ -150,9 +150,13 @@ namespace PJ1.Presentation
         {
             var best = Entity.Null;
             float bestDist = PickRadius * PickRadius;
+            byte me = _game.PlayerTeam;
+            var vision = Field.VisionOf(me);
             foreach (var u in Field.Units())
             {
-                if ((u.Team == _game.PlayerTeam) != mine) continue;
+                if ((u.Team == me) != mine) continue;
+                // 안개 속·숨은 적은 고르지 않는다 (미니맵과 같은 판정) — 우클릭이 공격 대신 이동이 되게
+                if (!mine && (!vision.IsVisible(u.Position) || u.IsHiddenFrom(me))) continue;
                 if (ScreenOf(u.Position) is not { } s) continue;
                 float d = (s - screen).sqrMagnitude;
                 if (d < bestDist)

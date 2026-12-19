@@ -44,6 +44,9 @@ namespace PJ1.Simulation
     [BurstCompile]
     public partial struct UnitGridSystem : ISystem
     {
+        /// <summary><see cref="BattleContext.GridUnitCounts"/> 에서 전체 유닛 수를 담는 자리 (0~255 는 팀 번호).</summary>
+        public const int TotalSlot = 256;
+
         EntityQuery _units, _buildings;
 
         public void OnCreate(ref SystemState state)
@@ -63,7 +66,25 @@ namespace PJ1.Simulation
             if (grid.Capacity < count) grid.Capacity = count;
             state.Dependency = new BuildJob { Grid = grid.AsParallelWriter(), Info = context.GridInfo }.ScheduleParallel(_units, state.Dependency);
             state.Dependency = new BuildingJob { Grid = grid.AsParallelWriter(), Info = context.GridInfo }.ScheduleParallel(_buildings, state.Dependency);
+            // 팀별 유닛 수: 적 유닛이 하나도 없으면 대상 찾기가 온 맵 격자를 돌지 않게 한다
+            var counts = context.GridUnitCounts;
+            for (int i = 0; i < counts.Length; i++) counts[i] = 0;
+            state.Dependency = new CountJob { Counts = counts }.Schedule(_units, state.Dependency);
             state.Dependency.Complete();   // 다음 단계들이 격자를 읽는다
+        }
+
+        /// <summary>한 스레드에서 팀별로 센다 (유닛 수천 기라 짧다).</summary>
+        [BurstCompile]
+        partial struct CountJob : IJobEntity
+        {
+            public NativeArray<int> Counts;
+
+            void Execute(in Team team, in Health health)
+            {
+                if (health.Value <= 0f) return;
+                Counts[team.Value]++;
+                Counts[TotalSlot]++;
+            }
         }
 
         [BurstCompile]
@@ -318,7 +339,7 @@ namespace PJ1.Simulation
                                 if (Orders[ally].Kind == OrderKind.Move) continue;
                                 var allyCombat = Combats[ally];
                                 if (allyCombat.Target != Entity.Null) continue;
-                                if (allyCombat.IgnoredTarget == attacker) continue;
+                                if (allyCombat.Ignored.Contains(attacker)) continue;
                                 float d = math.distance(Positions[ally].Value, victimPos);
                                 if (d > AllyAlertRadius) continue;
                                 if (alertDistance.TryGetValue(ally, out float best))
@@ -384,7 +405,7 @@ namespace PJ1.Simulation
             {
                 if (Orders[unit].Kind == OrderKind.Move) return;
                 var c = Combats[unit];
-                if (c.IgnoredTarget == attacker) return;   // 닿을 수 없어 포기한 적에게 다시 끌려가지 않는다
+                if (c.Ignored.Contains(attacker)) return;   // 닿을 수 없어 포기한 적에게 다시 끌려가지 않는다
 
                 if (!Alive(c.Target))
                     UnitCombatRules.SetAutoTarget(ref c, attacker);
