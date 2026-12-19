@@ -11,6 +11,7 @@ Steam 출시 전에 이 목록의 라이선스를 다시 확인한다. 새 외�
 | unity/Assets/PJ1/Presentation/Resources/PJ1/units.bytes (사람 몸·머리·팔다리·투구·망토·검·도끼·단검·활·석궁·화살통·방패) | "KayKit - Character Pack: Adventurers" Free 2.0 (KayKit_Adventurers_2.0_FREE.zip, 12MB) — https://kaylousberg.itch.io/kaykit-adventurers | Kay Lousberg (www.kaylousberg.com) | CC0 (묶음 안 License.txt, 출처 표기는 선택) | 2026-12-17 | tools/unit-bake 로 glTF 를 읽어 크기 0.78배, 텍스처 대신 정점 색, 강조색·망토는 팀 색 표시, QEM 으로 LOD 2단계 추가 |
 | 같은 파일 (사람 동작: 서기·걷기·달리기·공격·활·석궁·앉기) | "KayKit - Character Animations" Free 1.1 (14MB) — https://kaylousberg.itch.io/kaykit-character-animations | Kay Lousberg | CC0 | 2026-12-17 | Rig_Medium 동작을 24fps 뼈 행렬 텍스처로 구움 (말 탄 사람은 앉기 아랫몸 + 동작 윗몸) |
 | 같은 파일 (말) | Quaternius "Horse" (glb, 1.1MB) — https://poly.pizza/m/qvTrSG9pZF | Quaternius | CC0 (Public Domain) | 2026-12-17 | 옆으로 1.5배 통통하게, 털색 4가지(갈색·검정·흰색·누런색)로 바꿔 칠함, Idle·Walk·Gallop 동작을 구움 |
+| unity/Assets/PJ1/Presentation/Resources/PJ1/Fx/fx-*.png · fx.txt (칼 궤적·창 선·맞음 흙먼지·망치·부스러기·짓기 먼지·말 먼지·무너짐 연기) | pixelfx (https://github.com/patch-gg/pixelfx, 받은 판 5294518) 로 직접 쓴 효과 코드(docs/fx-src/*.js)를 --sheet 로 그림 묶음으로 뽑음. 칼 궤적·창 동작은 pixelfx 의 melee/sword-slash·melee/thrust 를 색만 바꿔 씀 | Patch, Hugo Duprez (pixelfx·Sprite Fusion 효과 코드) | MIT (출처·라이선스 문구를 함께 배포) | 2026-12-19 | 마법 느낌 빼고 절제: 쇳빛·흙빛만, 번쩍임·빛·잔상 없음. 사람 동작은 빼고 효과만 |
 
 ## 가져오기·내보내기
 - 두 그림은 `.import` 설정(VRAM 압축 + 밉맵)으로 가져온 텍스처를 `GD.Load` 로 쓴다. 내보낸 게임에도 압축본이 들어간다.

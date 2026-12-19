@@ -41,6 +41,7 @@ namespace PJ1.Simulation
         NativeQueue<DeadUnit> _deadQueue;
         NativeList<DeadUnit> _deadThisTick;
         NativeList<Entity> _hitThisTick;
+        readonly List<UnitHit> _hitsThisTick = new List<UnitHit>();
         int _nextWidenTick;
 
         /// <summary>
@@ -54,6 +55,12 @@ namespace PJ1.Simulation
         /// 읽기 전용, 다음 틱 시작에 비운다.
         /// </summary>
         public NativeArray<Entity>.ReadOnly HitThisTick => _hitThisTick.AsReadOnly();
+
+        /// <summary>
+        /// 이번 틱의 맞음마다 때린 쪽 (화면의 무기별 타격 효과용, <see cref="HitThisTick"/> 와 같은 순서·같은 수).
+        /// 때린 유닛의 병종 번호와 그때 자리 — 투사체를 쏜 유닛이 이미 죽었거나 알 수 없으면 병종 -1. 읽기 전용, 다음 틱 시작에 비운다.
+        /// </summary>
+        public IReadOnlyList<UnitHit> HitsThisTick => _hitsThisTick;
 
         /// <summary>_systems 안 피해 시스템 순번 (그 직전에 피해 대상을 모은다).</summary>
         const int DamageSystemIndex = 4;
@@ -607,6 +614,7 @@ namespace PJ1.Simulation
             UpdateContext();
             _deadThisTick.Clear();
             _hitThisTick.Clear();
+            _hitsThisTick.Clear();
             Profile?.Add(Profile.Length - 2, ref t0);
             for (int i = 0; i < _systems.Length; i++)
             {
@@ -692,7 +700,18 @@ namespace PJ1.Simulation
         {
             EntityManager.CompleteAllTrackedJobs();
             if (_hitThisTick.Capacity < _damage.Length) _hitThisTick.Capacity = _damage.Length;
-            for (int i = 0; i < _damage.Length; i++) _hitThisTick.AddNoResize(_damage[i].Target);
+            for (int i = 0; i < _damage.Length; i++)
+            {
+                _hitThisTick.AddNoResize(_damage[i].Target);
+                var attacker = _damage[i].Attacker;
+                bool known = attacker != Entity.Null && EntityManager.Exists(attacker) && EntityManager.HasComponent<UnitCore>(attacker);
+                _hitsThisTick.Add(new UnitHit
+                {
+                    Target = _damage[i].Target,
+                    AttackerType = known ? EntityManager.GetComponentData<UnitCore>(attacker).TypeId : -1,
+                    AttackerPosition = known ? EntityManager.GetComponentData<Position>(attacker).Value : float2.zero,
+                });
+            }
         }
 
         /// <summary>정리 단계가 모은 죽은 유닛을 Id 순으로 옮긴다 (병렬로 모아 순서가 매번 다르므로).</summary>

@@ -85,6 +85,15 @@ namespace PJ1.Simulation
         /// <summary>일꾼이 캐는 자원 (캐지 않으면 null).</summary>
         public ResourceKind? GatheringOf(Entity unit) => _gatherers.TryGetValue(unit, out var g) ? g.Kind : (ResourceKind?)null;
 
+        /// <summary>지금 캐는 중인(자원 칸에 닿아 일하는) 일꾼과 그 자원·칸 가운데를 into 에 채운다 (화면의 나무·돌 부스러기용).</summary>
+        public void WorkingGatherers(List<(Entity Unit, ResourceKind Kind, float2 Spot)> into)
+        {
+            into.Clear();
+            foreach (var kv in _gatherers)
+                if (kv.Value.Phase == GatherPhase.Working && IsAlive(kv.Key))
+                    into.Add((kv.Key, kv.Value.Kind, Terrain.CenterOf(kv.Value.Cell.x, kv.Value.Cell.y)));
+        }
+
         /// <summary>일꾼이 지고 있는 양.</summary>
         public float CarryOf(Entity unit) => _gatherers.TryGetValue(unit, out var g) ? g.Carry : 0f;
 

@@ -55,6 +55,9 @@ namespace PJ1.EditorTools
                 var markers = new GameObject("Command Markers").AddComponent<CommandMarkers>();   // 명령 표시 (graphics-plan 6단계), 게임과 함께 지운다
                 markers.transform.SetParent(game.transform);
                 markers.Init(game, null);
+                var fxEffects = new GameObject("Fx Effects").AddComponent<FxEffects>();   // 전투·작업 효과 (사용자 요청 2026-12-19)
+                fxEffects.transform.SetParent(game.transform);
+                fxEffects.Init(game);
                 Log($"[시작] 맵 {map.Width}칸, 팀 {session.Teams}, 팀당 {UnitsPerTeam}기, 화면 {cam.pixelWidth}×{cam.pixelHeight}, 카메라 크기 {cam.orthographicSize}");
 
                 // 1) 화면 ↔ 지면 왕복
@@ -100,6 +103,14 @@ namespace PJ1.EditorTools
                 var corner = field.Terrain.CenterOf(2, 2);
                 markers.ShowBuildSite(BuildingKind.Farm, corner);
                 Check(markers.SiteCellCount > 0 && markers.SiteBadCount == markers.SiteCellCount, $"탐색 안 한 맵 구석은 모든 칸이 빨강 ({markers.SiteBadCount}/{markers.SiteCellCount})");
+
+                // 전투·작업 효과 (사용자 요청 2026-12-19): 그림 묶음 9가지가 읽히고, 띄우면 그려지고, 다 돌면 사라진다
+                var fx = FxEffects.Current;
+                Check(fx != null && System.Enum.GetValues(typeof(FxKind)).Cast<FxKind>().All(fx.Loaded), "효과 그림 묶음 9가지 읽힘");
+                int fx0 = fx.Active;
+                Check(fx.Spawn(FxKind.Hit, ground) && fx.Spawn(FxKind.Sword, ground, flip: true), "효과 띄우기");
+                fx.Draw();
+                Check(fx.Active == fx0 + 2 && fx.Drawn >= 2, $"띄운 효과가 그려짐 ({fx.Drawn}개)");
 
                 // 5) 도착: 모두 멈추고, 무리 중심이 목표 가까이, 가장 먼 유닛도 대열 크기 안
                 float side = math.ceil(math.sqrt(UnitsPerTeam)) * PlaySession.FormationSpacing;

@@ -1,0 +1,319 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using PJ1.Simulation;
+using Unity.Collections;
+using Unity.Entities;
+using Unity.Mathematics;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace PJ1.Presentation
+{
+    /// <summary>
+    /// 전투·작업 효과 (사용자 요청 2026-12-19 "병종 확인하고 한번에 적용 · 지형지물·건물도", 절제판): pixelfx 로 뽑은 그림 묶음을 카메라를 보는 판에 그린다.
+    /// - 맞음 (<see cref="Battlefield.HitsThisTick"/>): 때린 병종에 따라 칼 궤적·창 선(때린 자리) + 흙먼지·핏방울(맞은 자리), 건물이 맞으면 나무 부스러기 (<see cref="FxRules"/>)
+    /// - 일꾼이 캐는 중: 나무 부스러기 / 돌 조각 · 짓는 중인 건물: 먼지 · 무너진 건물: 먼지 덩이·연기·불씨 · 달리는 말: 발밑 흙먼지
+    /// 시뮬레이션은 읽기만 한다. 종류마다 그리기 호출 1번(최대 9번), 적은 지금 보이는 곳만, 한 프레임에 새로 띄우는 수·동시에 그리는 수에 상한.
+    /// </summary>
+    public sealed class FxEffects : MonoBehaviour
+    {
+        public static FxEffects Current { get; private set; }
+
+        /// <summary>픽셀당 m: pixelfx 사람(38px) ≈ 1.7m.</summary>
+        public const float MetersPerPixel = 0.045f;
+        public const int MaxActive = 1500, MaxSpawnPerTick = 80;
+        const float ChipEvery = 0.9f, BuildEvery = 0.8f, HoofEvery = 0.25f, HoofSpeed = 4f;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct FxInstance { public float4 A, B, C, D; public const int Stride = 64; }
+
+        sealed class Sheet
+        {
+            public int W, H, Frames, Cols, Fps;
+            public float PivotX, PivotY, TexW, TexH;
+            public Material Material;
+            public GraphicsBuffer Buffer;
+            public MaterialPropertyBlock Props;
+            public NativeArray<FxInstance> Data;
+            public int Count;
+            public float Seconds => Frames / (float)Fps;
+        }
+
+        struct Live { public FxKind Kind; public float3 Pos; public bool Flip; public float Scale; public float Start; }
+
+        PlayGame _game;
+        Battlefield _source;
+        Mesh _quad;
+        Sheet[] _sheets;
+        readonly List<Live> _live = new();
+        readonly List<(Entity Unit, ResourceKind Kind, float2 Spot)> _workers = new();
+        readonly Dictionary<Entity, float> _nextChip = new();
+        readonly Dictionary<Entity, float> _buildProgress = new();
+        readonly Dictionary<Entity, float> _nextBuild = new();
+        EntityQuery _units;
+        float _time, _nextHoof;
+        int _spawnedThisTick;
+
+        /// <summary>지금 살아 있는 효과 수, 지난 프레임에 그린 수 (시험·측정용).</summary>
+        public int Active => _live.Count;
+        public int Drawn { get; private set; }
+        public int CountOf(FxKind kind) { int n = 0; foreach (var l in _live) if (l.Kind == kind) n++; return n; }
+        public static int KindCount => Enum.GetValues(typeof(FxKind)).Length;
+
+        public void Init(PlayGame game)
+        {
+            _game = game;
+            _quad = BuildQuad();
+            _sheets = LoadSheets();
+            Attach();
+            Current = this;
+        }
+
+        static Sheet[] LoadSheets()
+        {
+            var sheets = new Sheet[KindCount];
+            var table = Resources.Load<TextAsset>("PJ1/Fx/fx");
+            var shader = Resources.Load<Shader>("PJ1/FxSprite");
+            if (table == null || shader == null) return sheets;
+            foreach (var raw in table.text.Split('\n'))
+            {
+                var line = raw.Trim();
+                if (line.Length == 0 || line[0] == '#') continue;
+                var f = line.Split(',');
+                if (!TryKind(f[0], out var kind)) continue;
+                var tex = Resources.Load<Texture2D>("PJ1/Fx/fx-" + f[0]);
+                if (tex == null) continue;
+                tex.filterMode = FilterMode.Point;
+                tex.wrapMode = TextureWrapMode.Clamp;
+                var mat = new Material(shader) { name = "PJ1 Fx " + f[0], mainTexture = tex };
+                sheets[(int)kind] = new Sheet
+                {
+                    W = int.Parse(f[1]), H = int.Parse(f[2]), Frames = int.Parse(f[3]), Cols = int.Parse(f[4]), Fps = int.Parse(f[5]),
+                    PivotX = float.Parse(f[6]), PivotY = float.Parse(f[7]), TexW = float.Parse(f[8]), TexH = float.Parse(f[9]),
+                    Material = mat, Props = new MaterialPropertyBlock(), Data = new NativeArray<FxInstance>(64, Allocator.Persistent),
+                };
+            }
+            return sheets;
+        }
+
+        /// <summary>표의 이름 → 종류 (fx-sword → Sword).</summary>
+        public static bool TryKind(string name, out FxKind kind)
+            => Enum.TryParse(name, true, out kind) && Enum.IsDefined(typeof(FxKind), kind);
+
+        /// <summary>그림 묶음이 다 읽혔는지 (시험용).</summary>
+        public bool Loaded(FxKind kind) => _sheets != null && _sheets[(int)kind] != null;
+
+        /// <summary>그 종류 한 번의 길이 (초).</summary>
+        public float Seconds(FxKind kind) => Loaded(kind) ? _sheets[(int)kind].Seconds : 0f;
+
+        void Attach()
+        {
+            var field = _game != null ? _game.Battlefield : null;
+            if (field == _source) return;
+            if (_source != null) _source.Ticked -= Collect;
+            _source = field;
+            _live.Clear();
+            _nextChip.Clear(); _buildProgress.Clear(); _nextBuild.Clear();
+            if (_source != null)
+            {
+                _source.Ticked += Collect;
+                _units = _source.EntityManager.CreateEntityQuery(ComponentType.ReadOnly<UnitCore>(), ComponentType.ReadOnly<Position>(), ComponentType.ReadOnly<TickStart>());
+            }
+        }
+
+        void OnDestroy()
+        {
+            if (Current == this) Current = null;
+            if (_source != null) _source.Ticked -= Collect;
+            if (_sheets != null)
+                foreach (var s in _sheets)
+                {
+                    if (s == null) continue;
+                    s.Buffer?.Release();
+                    if (s.Data.IsCreated) s.Data.Dispose();
+                }
+        }
+
+        /// <summary>효과 하나를 띄운다 (적 쪽이 안 보이는 곳이거나 상한이면 버림). 미리보기·시험도 부른다.</summary>
+        public bool Spawn(FxKind kind, float2 at, bool flip = false, float scale = 1f)
+        {
+            if (!Loaded(kind) || _live.Count >= MaxActive || _spawnedThisTick >= MaxSpawnPerTick) return false;
+            float y = _game != null && _game.HeightAt != null ? _game.HeightAt(at) : 0f;
+            _live.Add(new Live { Kind = kind, Pos = new float3(at.x, y, at.y), Flip = flip, Scale = scale, Start = _time });
+            _spawnedThisTick++;
+            return true;
+        }
+
+        bool Seen(float2 p)
+        {
+            var field = _game.Battlefield;
+            return field.VisionOf(_game.PlayerTeam).IsVisible(p) && OnScreen(p);
+        }
+
+        bool OnScreen(float2 p)
+        {
+            var cam = _game.Selection != null ? _game.Selection.Camera : Camera.main;
+            if (cam == null) return true;
+            var v = cam.WorldToViewportPoint(new Vector3(p.x, 0f, p.y));
+            return v.x > -0.1f && v.x < 1.1f && v.y > -0.1f && v.y < 1.1f;
+        }
+
+        /// <summary>틱마다: 맞음·캐기·짓기·무너짐을 모아 효과를 띄운다.</summary>
+        void Collect()
+        {
+            var field = _source;
+            _spawnedThisTick = 0;
+            var em = field.EntityManager;
+            // 맞음: 때린 병종의 휘두름(때린 자리, 맞은 쪽을 보고) + 맞은 자리
+            var hits = field.HitsThisTick;
+            for (int i = 0; i < hits.Count && _spawnedThisTick < MaxSpawnPerTick; i++)
+            {
+                var h = hits[i];
+                if (!em.Exists(h.Target)) continue;
+                bool building = em.HasComponent<Building>(h.Target);
+                var at = em.GetComponentData<Position>(h.Target).Value;
+                if (!Seen(at)) continue;
+                bool flip = h.AttackerType >= 0 && ScreenRight(h.AttackerPosition, at) < 0f;
+                float scale = FxRules.Scale(h.AttackerType);
+                if (h.AttackerType >= 0 && FxRules.Swing(h.AttackerType) is FxKind swing) Spawn(swing, h.AttackerPosition, flip, scale);
+                var impact = FxRules.Impact(h.AttackerType, building);
+                var p = building ? at + Jitter(i, em.GetComponentData<Building>(h.Target).Radius * 0.6f) : at;
+                Spawn(impact, p, flip, scale);
+            }
+            // 무너진 건물 먼지 덩이·연기(FxKind.Collapse)는 부서진 건물 목록(코딩 세션 작업)이 커밋되면 여기서 띄운다
+        }
+
+        static float2 Jitter(int i, float r)
+        {
+            float a = i * 2.39996f;
+            return new float2(math.cos(a), math.sin(a)) * r;
+        }
+
+        /// <summary>from → to 가 화면에서 오른쪽(+)인지 왼쪽(-)인지.</summary>
+        float ScreenRight(float2 from, float2 to)
+        {
+            var cam = _game.Selection != null ? _game.Selection.Camera : Camera.main;
+            var right = cam != null ? cam.transform.right : Vector3.right;
+            return (to.x - from.x) * right.x + (to.y - from.y) * right.z;
+        }
+
+        /// <summary>프레임마다: 캐기·짓기·말 먼지를 띄우고, 살아 있는 효과를 그린다.</summary>
+        void LateUpdate()
+        {
+            if (_sheets == null) return;
+            Attach();
+            Advance(Time.deltaTime);
+            Draw();
+        }
+
+        /// <summary>시간을 흘리며 일꾼·짓기·말 먼지를 띄운다 (미리보기·시험은 직접 부른다).</summary>
+        public void Advance(float dt)
+        {
+            _time += dt;
+            _spawnedThisTick = 0;
+            if (_source == null) return;
+            var field = _source;
+            var em = field.EntityManager;
+            // 일꾼이 캐는 중: 칸 가운데쪽에 부스러기
+            field.WorkingGatherers(_workers);
+            foreach (var (unit, kind, spot) in _workers)
+            {
+                if (_nextChip.TryGetValue(unit, out float next) && next > _time) continue;
+                _nextChip[unit] = _time + ChipEvery * (0.8f + 0.4f * Hash01(unit.Index));
+                var at = math.lerp(field.PositionOf(unit), spot, 0.5f);
+                if (Seen(at)) Spawn(FxRules.Chips(kind), at, Hash01(unit.Index + 7) > 0.5f);
+            }
+            // 짓는 중인 건물: 진척이 오르면 둘레에 먼지
+            foreach (var e in field.AllBuildingEntities())
+            {
+                var b = em.GetComponentData<Building>(e);
+                if (b.Complete && !b.Upgrading) { _buildProgress.Remove(e); continue; }
+                bool rising = _buildProgress.TryGetValue(e, out float last) && b.Progress > last;
+                _buildProgress[e] = b.Progress;
+                if (!rising || (_nextBuild.TryGetValue(e, out float nb) && nb > _time)) continue;
+                _nextBuild[e] = _time + BuildEvery;
+                var at = field.PositionOf(e) + Jitter((int)(_time * 10f) + e.Index, b.Radius * 0.8f);
+                if (Seen(at)) Spawn(FxKind.Build, at, false, math.clamp(b.Radius / 5f, 0.8f, 1.6f));
+            }
+            // 달리는 말: 발밑 흙먼지 (0.25초마다 한 번 훑음)
+            if (_time >= _nextHoof)
+            {
+                _nextHoof = _time + HoofEvery;
+                using var cores = _units.ToComponentDataArray<UnitCore>(Allocator.Temp);
+                using var pos = _units.ToComponentDataArray<Position>(Allocator.Temp);
+                using var start = _units.ToComponentDataArray<TickStart>(Allocator.Temp);
+                float minStep = HoofSpeed * SimTime.TickSeconds;
+                int budget = 40;
+                for (int i = 0; i < cores.Length && budget > 0; i++)
+                {
+                    if (!cores[i].Stats.Mounted) continue;
+                    var step = pos[i].Value - start[i].Value;
+                    if (math.lengthsq(step) < minStep * minStep || !Seen(pos[i].Value)) continue;
+                    if (Spawn(FxKind.Hoof, pos[i].Value - math.normalize(step) * 0.8f, ScreenRight(start[i].Value, pos[i].Value) < 0f)) budget--;
+                }
+            }
+        }
+
+        static float Hash01(int i) => (uint)(i * 2654435761u) / 4294967296f;
+
+        public void Draw()
+        {
+            Drawn = 0;
+            for (int s = 0; s < _sheets.Length; s++) if (_sheets[s] != null) _sheets[s].Count = 0;
+            float2 lo = float.MaxValue, hi = float.MinValue;
+            for (int i = _live.Count - 1; i >= 0; i--)
+            {
+                var l = _live[i];
+                var sh = _sheets[(int)l.Kind];
+                int frame = (int)((_time - l.Start) * sh.Fps);
+                if (frame >= sh.Frames) { _live.RemoveAt(i); continue; }
+                if (sh.Count == sh.Data.Length)
+                {
+                    var bigger = new NativeArray<FxInstance>(sh.Data.Length * 2, Allocator.Persistent);
+                    NativeArray<FxInstance>.Copy(sh.Data, bigger, sh.Data.Length);
+                    sh.Data.Dispose();
+                    sh.Data = bigger;
+                }
+                int col = frame % sh.Cols, row = frame / sh.Cols;
+                float u = col * sh.W / sh.TexW, v = 1f - (row + 1) * sh.H / sh.TexH;
+                float m = MetersPerPixel * l.Scale * (l.Flip ? -1f : 1f);
+                sh.Data[sh.Count++] = new FxInstance
+                {
+                    A = new float4(l.Pos, m),
+                    B = new float4(u, v, sh.W / sh.TexW, sh.H / sh.TexH),
+                    C = new float4(sh.W, sh.H, sh.PivotX, sh.PivotY),   // 뒤집기는 m 의 부호로 기준점 둘레에서
+                    D = new float4(1f, 0f, 0f, 0f),
+                };
+                lo = math.min(lo, l.Pos.xz); hi = math.max(hi, l.Pos.xz);
+            }
+            if (_live.Count == 0) return;
+            var center = (lo + hi) * 0.5f;
+            var bounds = new Bounds(new Vector3(center.x, 0f, center.y), new Vector3(hi.x - lo.x + 20f, 400f, hi.y - lo.y + 20f));
+            foreach (var sh in _sheets)
+            {
+                if (sh == null || sh.Count == 0) continue;
+                if (sh.Buffer == null || sh.Buffer.count < sh.Count)
+                {
+                    sh.Buffer?.Release();
+                    sh.Buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, math.max(64, math.ceilpow2(sh.Count)), FxInstance.Stride);
+                    sh.Props.SetBuffer("_Instances", sh.Buffer);
+                }
+                sh.Buffer.SetData(sh.Data, 0, 0, sh.Count);
+                var rp = new RenderParams(sh.Material) { worldBounds = bounds, matProps = sh.Props, shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                Graphics.RenderMeshPrimitives(rp, _quad, 0, sh.Count);
+                Drawn += sh.Count;
+            }
+        }
+
+        /// <summary>0..1 네모 판 (x 오른쪽, y 위).</summary>
+        static Mesh BuildQuad()
+        {
+            var mesh = new Mesh { name = "PJ1 Fx Quad" };
+            mesh.SetVertices(new[] { new Vector3(0, 0, 0), new Vector3(1, 0, 0), new Vector3(1, 1, 0), new Vector3(0, 1, 0) });
+            mesh.SetIndices(new[] { 0, 2, 1, 0, 3, 2 }, MeshTopology.Triangles, 0);
+            mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 1000f);
+            return mesh;
+        }
+    }
+}
