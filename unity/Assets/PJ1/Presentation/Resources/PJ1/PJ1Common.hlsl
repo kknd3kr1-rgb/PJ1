@@ -6,6 +6,7 @@
 TEXTURE2D(_PJ1FogTex); SAMPLER(sampler_PJ1FogTex);
 float4 _PJ1FogTex_TexelSize;
 float4 _PJ1MapHalf;   // xy = 맵 절반 크기 (m)
+float _PJ1ShadowsOff;   // 1 = 그림자 끔 (ESC 옵션창, GraphicsOptions). 기본 0 = 켬
 #define _MapHalf _PJ1MapHalf
 
 float pj1hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
@@ -15,8 +16,30 @@ float vnoise(float2 p)
     return lerp(lerp(pj1hash(i), pj1hash(i + float2(1, 0)), u.x), lerp(pj1hash(i + float2(0, 1)), pj1hash(i + float2(1, 1)), u.x), u.y);
 }
 
-/// 햇빛(북서쪽 위) 음영 배율: 높낮이가 이것으로 보인다
-float SunShade(float3 n) { return 0.6 + 0.52 * max(dot(n, normalize(float3(-0.45, 0.8, -0.4))), 0.0); }
+// 빛 (그래픽 2단계, docs/graphics-redesign.md 4장 색표의 값을 선형으로): 햇빛 #fff1d6 방위 135°·높이 50°,
+// 하늘빛 #9db4cc ×0.35, 땅 반사 #8a7a5c ×0.2, 그림자 = 바탕 × (#3e4a66 쪽으로 45%). 지형·유닛·나무·건물이 같은 빛을 쓴다.
+static const float3 PJ1_SUN_DIR = float3(-0.455, 0.766, -0.455);   // 해가 있는 쪽 (세계 기준 고정, 그림자는 +x·+z 쪽)
+static const float3 PJ1_SUN = float3(1.0, 0.880, 0.672);
+static const float3 PJ1_SKY = float3(0.337, 0.456, 0.604);
+static const float3 PJ1_GROUND = float3(0.254, 0.195, 0.107);
+static const float3 PJ1_SHADE = float3(0.572, 0.581, 0.610);   // lerp(1, #3e4a66, 0.45): 검게가 아니라 푸르게
+
+/// 빛 배율 (바탕색에 곱한다): 해를 등지면 푸른 그늘, 해 쪽은 따뜻한 햇빛, 하늘빛은 위를 보는 면에 조금 더.
+/// sunVis = 햇빛을 받는 정도 (0 = 산·숲 그림자 안, 지형 텍스처에 구움).
+float3 SunShade(float3 n, float sunVis)
+{
+    float ndl = saturate(dot(n, PJ1_SUN_DIR)) * lerp(sunVis, 1.0, _PJ1ShadowsOff);
+    float3 hemi = lerp(PJ1_GROUND * 0.2, PJ1_SKY * 0.35, saturate(n.y * 0.5 + 0.5));
+    return lerp(PJ1_SHADE, PJ1_SUN * 1.15, ndl) + hemi * 0.25;   // 하늘빛은 약하게 (사용자 확인: 회녹색으로 바래 보임), 평지 풀밭 화면 밝기 0.45~0.50 목표
+}
+float3 SunShade(float3 n) { return SunShade(n, 1.0); }
+
+/// 메시 법선 없이 면 법선 (화면 미분, 로우폴리 면마다 한 색). 보이는 면은 늘 카메라를 향하므로 그쪽으로 뒤집는다.
+float3 FaceNormal(float3 worldPos, float3 toCamera)
+{
+    float3 n = normalize(cross(ddy(worldPos), ddx(worldPos)));
+    return dot(n, toCamera) < 0.0 ? -n : n;
+}
 
 /// 안개 텍스처(칸 하나 = 한 픽셀)를 부드럽게 읽는다: 잡음으로 흔든 좌표에서 십자 5점 평균 → 칸 톱니 없음
 float SoftFogLod(float2 p, float lod)

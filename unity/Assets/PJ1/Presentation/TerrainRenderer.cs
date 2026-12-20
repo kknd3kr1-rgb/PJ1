@@ -27,11 +27,13 @@ namespace PJ1.Presentation
         /// <summary>절벽 높이 (m).</summary>
         public const float CliffHeight = 7f;
 
-        // 색 (sRGB). 문자열 해석은 느리므로 한 번만 만든다
-        private static readonly Color[] MountainColors = { Hex(0x8fa953), Hex(0xa7a35e), Hex(0xb08f62), Hex(0x9c8a74), Hex(0xbdb3a3) };
-        private static readonly Color FieldColor = Hex(0x7fa84e), DirtRoadColor = Hex(0xb39a68), PavedColor = Hex(0xb5b0a6),
-            ForestColor = Hex(0x56803a), CliffColor = Hex(0x8f8475), ValleyColor = Hex(0x6f9a46), CanyonColor = Hex(0xb08f62),
-            DirtColor = Hex(0xa88f5f), RockColor = Hex(0x8f8475), RockDarkColor = Hex(0x6e6458), SkirtColor = Hex(0x7a6448);
+        // 색 (sRGB, 그래픽 3단계: docs/graphics-redesign.md 4장 색표 — 라임 대신 올리브, 채도 0.45 이하, 흙길은 풀밭보다 밝게). 문자열 해석은 느리므로 한 번만 만든다
+        private static readonly Color[] MountainColors = { Hex(0x758552), Hex(0x8a8558), Hex(0x8e7b5f), Hex(0x857b6e), Hex(0xa9a397) };
+        private static readonly Color FieldColor = Hex(0x6f8752), DirtRoadColor = Hex(0xa8936c), PavedColor = Hex(0xa6a39a),
+            ForestColor = Hex(0x3e4a34), CliffColor = Hex(0x857b6e), ValleyColor = Hex(0x667f4c), CanyonColor = Hex(0x9a8262),
+            DirtColor = Hex(0xa8936c), RockColor = Hex(0x857b6e), RockDarkColor = Hex(0x5e564d), SkirtColor = Hex(0x6a5a44),
+            DryGrassColor = Hex(0x8c8a5a), LushGrassColor = Hex(0x566e40), SandColor = Hex(0xb8a57e),
+            WaterShallowColor = Hex(0x5f7e84), WaterDeepColor = Hex(0x4f6f7a);
 
         public TerrainMap Map { get; private set; }
 
@@ -120,6 +122,11 @@ namespace PJ1.Presentation
             _material.SetColor("_RockDark", RockDarkColor.linear);
             _material.SetColor("_DirtRoadCol", DirtRoadColor.linear);
             _material.SetColor("_PavedCol", PavedColor.linear);
+            _material.SetColor("_DryCol", DryGrassColor.linear);
+            _material.SetColor("_LushCol", LushGrassColor.linear);
+            _material.SetColor("_SandCol", SandColor.linear);
+            _material.SetColor("_WaterShallow", WaterShallowColor.linear);
+            _material.SetColor("_WaterDeep", WaterDeepColor.linear);
 
             // 전장의 안개 (전역): 지금은 모두 보임. 시야 규칙이 옮겨지면 UpdateFog 로 채운다
             _fogTexture = new Texture2D(map.Width, map.Height, TextureFormat.R8, false, true)
@@ -342,6 +349,8 @@ namespace PJ1.Presentation
         private Texture2D BuildTypeTexture()
         {
             int w = Map.Width, h = Map.Height;
+            _maxHeight = float.MinValue;
+            foreach (float c in _corner) _maxHeight = math.max(_maxHeight, c);
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false, true)
             { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "PJ1 Terrain Types" };
             var px = tex.GetPixelData<Color32>(0);
@@ -363,7 +372,46 @@ namespace PJ1.Presentation
                     else if (t == TerrainType.Canyon) canyon++;
                     n++;
                 }
-            return new Color32((byte)(valley * 255 / math.max(n, 1)), (byte)(canyon * 255 / math.max(n, 1)), 0, 255);
+            return new Color32((byte)(valley * 255 / math.max(n, 1)), (byte)(canyon * 255 / math.max(n, 1)), SunVisibility(x, y), 255);
+        }
+
+        private float _maxHeight;   // 맵에서 가장 높은 모서리: 광선이 이보다 높아지면 더 가릴 것이 없다
+
+        /// <summary>
+        /// 햇빛 받음 0~255 (타입 텍스처 B, 그래픽 2단계): 산 그림자(해 쪽으로 높이를 따라가며 가리는지),
+        /// 해 쪽에 숲이 있으면 숲 그늘, 숲·절벽 둘레 땅 어둠. 실시간 그림자 맵 대신 지형이 바뀔 때만 굽는다 (8,000기 성능).
+        /// </summary>
+        private byte SunVisibility(int x, int y)
+        {
+            float cs = Map.CellSize;
+            var p = Map.CenterOf(x, y);
+            float h0 = HeightAt(p) + 0.3f, hill = 0f;
+            var toSun = new float2(-0.7071f, -0.7071f) * (cs * 1.5f);   // 방위 135° (PJ1Common.hlsl PJ1_SUN_DIR 와 같음)
+            for (int k = 1; k <= 16 && hill < 1f; k++)
+            {
+                float ray = h0 + 1.19f * cs * 1.5f * k;   // tan 50° = 1.19
+                if (ray > _maxHeight) break;   // 평지는 1~2걸음에서 끝난다 (512×512 맵 만드는 시간)
+                float rise = HeightAt(p + toSun * k) - ray;
+                if (rise > 0f) hill = math.max(hill, math.saturate(rise / cs));
+            }
+            float forestShade = 0f, ao = 0f;
+            if (Map[x, y] == TerrainType.Forest) forestShade = 0.7f;   // 숲 바닥 그늘 (그래픽 4단계): 나무 사이 땅은 잇 아래라 어둡게
+            else
+            {
+                int sunSide = 0, near = 0;
+                for (int dy = -2; dy <= 2; dy++)
+                    for (int dx = -2; dx <= 2; dx++)
+                    {
+                        if (!Map.InBounds(x + dx, y + dy)) continue;
+                        var t = Map[x + dx, y + dy];
+                        if (t is not (TerrainType.Forest or TerrainType.Cliff)) continue;
+                        near++;
+                        if (t == TerrainType.Forest && dx <= 0 && dy <= 0) sunSide++;
+                    }
+                forestShade = math.min(1f, sunSide / 3f);
+                ao = near / 24f;
+            }
+            return (byte)(math.saturate(1f - 0.85f * hill - 0.5f * forestShade - 0.2f * ao) * 255f);
         }
 
         private Color32 CellPixel(int x, int y)

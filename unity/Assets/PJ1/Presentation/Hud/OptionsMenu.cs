@@ -1,0 +1,101 @@
+using UnityEngine;
+
+namespace PJ1.Presentation
+{
+    /// <summary>
+    /// ESC 옵션창 (사용자 요청 2026-12-20): [게임] 일시정지·계속·종료, [그래픽] 품질 3단계·그림자 켜기/끄기.
+    /// 일시정지는 Time.timeScale = 0 (시뮬레이션은 PlayGame 이 Time.deltaTime 으로 돈다). 창이 떠 있는 동안 HUD 가 클릭을 가져간다.
+    /// </summary>
+    public sealed class OptionsMenu : MonoBehaviour
+    {
+        public static bool IsOpen => _instance != null && _instance._open;
+        public static bool Paused => Time.timeScale == 0f;
+        private static OptionsMenu _instance;
+        private bool _open;
+        private int _tab;   // 0 게임, 1 그래픽
+        private GUIStyle _title, _label, _button, _on;
+        private float _styleScale = -1f;
+
+        public static void Toggle()
+        {
+            if (_instance == null) _instance = new GameObject("PJ1 Options").AddComponent<OptionsMenu>();
+            _instance._open = !_instance._open;
+        }
+
+        public static void SetPaused(bool paused) => Time.timeScale = paused ? 0f : 1f;
+
+        private void OnDestroy() { if (_instance == this) { _instance = null; Time.timeScale = 1f; } }
+
+        private void OnGUI()
+        {
+            if (Paused && !_open)   // 일시정지 중임을 화면 위에 알린다
+            {
+                Styles();
+                GUI.Label(new Rect(0, 40f * S, Screen.width, 40f * S), "일시정지 — ESC 로 옵션", new GUIStyle(_title) { alignment = TextAnchor.MiddleCenter });
+            }
+            if (!_open) return;
+            Styles();
+            GUI.depth = -100;
+            GUI.color = new Color(0, 0, 0, 0.45f);
+            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            float w = 460f * S, h = 340f * S;
+            var r = new Rect((Screen.width - w) / 2f, (Screen.height - h) / 2f, w, h);
+            HudArt.Panel(r, S);
+            float pad = 18f * S, x = r.x + pad, y = r.y + pad, cw = r.width - 2 * pad, rowH = 40f * S;
+            GUI.Label(new Rect(x, y, cw, 36f * S), "옵션", _title);
+            y += 46f * S;
+            float tw = (cw - 8f * S) / 2f;
+            if (GUI.Button(new Rect(x, y, tw, rowH), "게임", _tab == 0 ? _on : _button)) _tab = 0;
+            if (GUI.Button(new Rect(x + tw + 8f * S, y, tw, rowH), "그래픽", _tab == 1 ? _on : _button)) _tab = 1;
+            y += rowH + 16f * S;
+            if (_tab == 0)
+            {
+                if (GUI.Button(new Rect(x, y, cw, rowH), Paused ? "다시 시작 (일시정지 풀기)" : "일시정지", _button)) SetPaused(!Paused);
+                y += rowH + 8f * S;
+                if (GUI.Button(new Rect(x, y, cw, rowH), "계속하기 (창 닫기)", _button)) _open = false;
+                y += rowH + 8f * S;
+                if (GUI.Button(new Rect(x, y, cw, rowH), "게임 종료", _button)) Quit();
+            }
+            else
+            {
+                GUI.Label(new Rect(x, y, 120f * S, rowH), "품질", _label);
+                float bw = (cw - 120f * S - 16f * S) / 3f;
+                for (int q = 0; q < GraphicsOptions.QualityNames.Length; q++)
+                    if (GUI.Button(new Rect(x + 120f * S + q * (bw + 8f * S), y, bw, rowH), GraphicsOptions.QualityNames[q], GraphicsOptions.Quality == q ? _on : _button))
+                        GraphicsOptions.SetQuality(q);
+                y += rowH + 12f * S;
+                GUI.Label(new Rect(x, y, 120f * S, rowH), "그림자", _label);
+                bw = (cw - 120f * S - 8f * S) / 2f;
+                if (GUI.Button(new Rect(x + 120f * S, y, bw, rowH), "켜기", GraphicsOptions.Shadows ? _on : _button)) GraphicsOptions.SetShadows(true);
+                if (GUI.Button(new Rect(x + 120f * S + bw + 8f * S, y, bw, rowH), "끄기", GraphicsOptions.Shadows ? _button : _on)) GraphicsOptions.SetShadows(false);
+                y += rowH + 12f * S;
+                GUI.Label(new Rect(x, y, cw, 60f * S), "낮음: 후처리 끔·가벼운 렌더 설정  ·  높음: 가장자리 부드럽게(MSAA)\n그림자 끄기: 유닛 발밑·산·숲 그림자를 모두 끕니다", new GUIStyle(_label) { fontSize = Mathf.RoundToInt(13f * S), wordWrap = true });
+            }
+        }
+
+        private static float S => Mathf.Clamp(Screen.height / 1080f, 0.75f, 1.6f);
+
+        private void Styles()
+        {
+            if (_title != null && Mathf.Approximately(_styleScale, S)) return;
+            _styleScale = S;
+            _title = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(24f * S), fontStyle = FontStyle.Bold };
+            _title.normal.textColor = new Color(1f, 0.92f, 0.7f);
+            _label = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(17f * S), alignment = TextAnchor.MiddleLeft };
+            _label.normal.textColor = Color.white;
+            _button = HudArt.Button(new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(17f * S), alignment = TextAnchor.MiddleCenter });
+            _on = new GUIStyle(_button);
+            _on.normal.textColor = _on.hover.textColor = new Color(0.55f, 1f, 0.5f);
+        }
+
+        private static void Quit()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
+    }
+}

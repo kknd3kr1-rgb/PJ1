@@ -70,6 +70,8 @@ namespace PJ1.Presentation
 
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.05f, 0.05f, 0.05f);
+            PostFx.Apply(cam);   // 톤매핑·색 보정·비네트 (그래픽 2단계)
+            GraphicsOptions.Apply();   // 저장된 품질·그림자 설정 (ESC 옵션창)
             var rts = cam.GetComponent<RtsCameraController>();
             if (rts == null) rts = cam.gameObject.AddComponent<RtsCameraController>();
             rts.Init(new float2(terrain.Map.HalfWidth, terrain.Map.HalfHeight), terrain.HeightAt, StartOf(field, viewerTeam));

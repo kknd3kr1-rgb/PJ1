@@ -22,8 +22,8 @@ namespace PJ1.Presentation
 
         public static Color Lit(Color c, Vector3 normal, float min = 0.62f, float gain = 0.5f, float max = 1.12f)
         {
-            float lit = Mathf.Min(max, min + gain * Mathf.Max(0f, Vector3.Dot(normal, LightDir)));
-            return new Color(c.r * lit, c.g * lit, c.b * lit, 1f);
+            // 그래픽 2단계부터 빛은 셰이더(Instanced.shader SunShade + 면 법선)가 준다: 정점 색에 음영을 굽으면 두 번 들어가므로 색만 돌려준다
+            return new Color(c.r, c.g, c.b, 1f);
         }
 
         public void Tri(Vector3 a, Vector3 b, Vector3 c, Color color)

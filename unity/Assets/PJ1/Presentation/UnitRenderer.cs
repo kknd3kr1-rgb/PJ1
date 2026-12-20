@@ -133,6 +133,7 @@ namespace PJ1.Presentation
         private NativeArray<InstanceData> _loads, _loadsSorted;
         private NativeArray<int> _loadKeys, _loadStarts, _loadCount;
         private MultiMeshBatch _loadBatch;
+        private InstanceBatch _shadowBatch;   // 발밑 둥근 그림자 (그래픽 2단계, 그리기 호출 1번)
         private int _workerType;
         public const byte WorkGathering = 1, WorkCarrying = 2, WorkStone = 4;
         /// <summary>이번 프레임에 그린 일꾼 짐 수.</summary>
@@ -181,6 +182,8 @@ namespace PJ1.Presentation
             var loadMat = new Material(Resources.Load<Shader>("PJ1/Instanced")) { name = "PJ1 Worker Loads" };
             loadMat.SetFloat("_WalkFreq", 0f);
             _loadBatch = new MultiMeshBatch(new[] { WoodLoadMesh(), StoneLoadMesh() }, loadMat);
+            var shadowQuad = new Mesh { name = "PJ1 Unit Shadow", vertices = new[] { new Vector3(-1, 0, -1), new Vector3(1, 0, -1), new Vector3(1, 0, 1), new Vector3(-1, 0, 1) }, triangles = new[] { 0, 2, 1, 0, 3, 2 } };
+            _shadowBatch = new InstanceBatch(shadowQuad, new Material(Resources.Load<Shader>("PJ1/UnitShadow")) { name = "PJ1 Unit Shadow" });
             _loadStarts = new NativeArray<int>(3, Allocator.Persistent);
             _loadCount = new NativeArray<int>(1, Allocator.Persistent);
         }
@@ -337,6 +340,8 @@ namespace PJ1.Presentation
             Lod = ChooseLod(_camera.Camera, DrawnCount);
             var center = new Vector3(view.center.x, 0, view.center.y);
             _batches[Lod].Draw(_sorted, DrawnCount, _starts, new Bounds(center, new Vector3(view.width, 40f, view.height)));
+            _shadowBatch.Upload(_sorted, GraphicsOptions.Shadows ? DrawnCount : 0);   // 그림자 끄기 (ESC 옵션창)
+            _shadowBatch.Draw(new Bounds(center, new Vector3(view.width, 40f, view.height)));
             if (_loadCount[0] > 0) _loadBatch.Draw(_loadsSorted, _loadCount[0], _loadStarts, new Bounds(center, new Vector3(view.width, 40f, view.height)));
         }
 
@@ -361,6 +366,7 @@ namespace PJ1.Presentation
             if (_lastHp.IsCreated) { _lastHp.Dispose(); _hitTime.Dispose(); _lastVersion.Dispose(); }
             if (_corpses.IsCreated) _corpses.Dispose();
             _loadBatch?.Dispose();
+            _shadowBatch?.Dispose();
             if (_work.IsCreated) _work.Dispose();
             if (_loads.IsCreated) { _loads.Dispose(); _loadsSorted.Dispose(); _loadKeys.Dispose(); }
             if (_loadStarts.IsCreated) { _loadStarts.Dispose(); _loadCount.Dispose(); }

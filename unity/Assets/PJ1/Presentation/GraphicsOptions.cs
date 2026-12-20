@@ -1,0 +1,32 @@
+using UnityEngine;
+using UnityEngine.Rendering.Universal;
+
+namespace PJ1.Presentation
+{
+    /// <summary>
+    /// 그래픽 설정 (ESC 옵션창 그래픽 탭, 사용자 요청 2026-12-20). PlayerPrefs 에 저장해 다음 실행에도 유지한다.
+    /// 품질: 0 낮음 (Mobile 품질 단계·후처리 끔) / 1 보통 (PC·후처리) / 2 높음 (PC·후처리·MSAA).
+    /// 그림자 끔: 유닛 발밑 그림자를 그리지 않고 지형의 구운 산·숲 그림자도 끈다 (전역 _PJ1ShadowsOff).
+    /// </summary>
+    public static class GraphicsOptions
+    {
+        public static readonly string[] QualityNames = { "낮음", "보통", "높음" };
+        public static int Quality { get; private set; } = PlayerPrefs.GetInt("pj1.quality", 2);
+        public static bool Shadows { get; private set; } = PlayerPrefs.GetInt("pj1.shadows", 1) == 1;
+
+        public static void SetQuality(int q) { Quality = Mathf.Clamp(q, 0, QualityNames.Length - 1); PlayerPrefs.SetInt("pj1.quality", Quality); Apply(); }
+        public static void SetShadows(bool on) { Shadows = on; PlayerPrefs.SetInt("pj1.shadows", on ? 1 : 0); Apply(); }
+
+        /// <summary>지금 설정을 화면에 넣는다 (게임 시작 때 PresentationBootstrap 이, 바꿀 때마다 옵션창이 부른다).</summary>
+        public static void Apply()
+        {
+            int level = Quality == 0 ? 0 : 1;   // ProjectSettings 품질 단계: 0 Mobile, 1 PC
+            if (level < QualitySettings.names.Length && QualitySettings.GetQualityLevel() != level) QualitySettings.SetQualityLevel(level, true);
+            Shader.SetGlobalFloat("_PJ1ShadowsOff", Shadows ? 0f : 1f);
+            var cam = Camera.main;
+            if (cam == null) return;
+            cam.GetUniversalAdditionalCameraData().renderPostProcessing = Quality > 0;
+            cam.allowMSAA = Quality >= 2;
+        }
+    }
+}

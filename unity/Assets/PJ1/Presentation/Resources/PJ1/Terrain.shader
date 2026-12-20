@@ -18,6 +18,8 @@ Shader "PJ1/Terrain"
         _SandCol ("물가 모래", Color) = (0.80, 0.72, 0.52, 1)
         _WaterDeep ("물 (깊은 곳)", Color) = (0.13, 0.33, 0.40, 1)
         _WaterShallow ("물 (얕은 곳)", Color) = (0.30, 0.52, 0.52, 1)
+        _DryCol ("마른 풀 얼룩", Color) = (0.26, 0.25, 0.10, 1)
+        _LushCol ("짙은 풀 얼룩", Color) = (0.09, 0.16, 0.05, 1)
     }
     SubShader
     {
@@ -40,7 +42,7 @@ Shader "PJ1/Terrain"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _CellUV;
-                float4 _DirtCol, _RockCol, _RockDark, _DirtRoadCol, _PavedCol, _SandCol, _WaterDeep, _WaterShallow;
+                float4 _DirtCol, _RockCol, _RockDark, _DirtRoadCol, _PavedCol, _SandCol, _WaterDeep, _WaterShallow, _DryCol, _LushCol;
             CBUFFER_END
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 color : COLOR; };
@@ -81,7 +83,11 @@ Shader "PJ1/Terrain"
                 float4 cell = SAMPLE_TEXTURE2D(_CellTex, sampler_CellTex, uv + warp);
                 float detail = cell.a * i.color.a;
                 float3 c = lerp(i.color.rgb, cell.rgb, i.color.a);
-                c = lerp(c, c * float3(1.15, 1.08, 0.72), smoothstep(0.45, 0.75, m) * detail);   // 마른 풀 기운
+                // 큰 무늬 노이즈 2겹 (그래픽 3단계): 수십 m 크기의 마른 풀·짙은 풀 얼룩으로 같은 무늬 반복을 가린다
+                float dry = smoothstep(0.52, 0.74, fbm(q * 0.035 + 3.0)), lush = smoothstep(0.55, 0.76, fbm(q * 0.05 + 31.0));
+                c = lerp(c, _DryCol.rgb, dry * detail * 0.55);
+                c = lerp(c, _LushCol.rgb, lush * (1.0 - dry) * detail * 0.5);
+                c = lerp(c, lerp(c, _DryCol.rgb, 0.5), smoothstep(0.55, 0.75, m) * detail * 0.3);   // 작은 마른 풀 기운
                 c *= lerp(float3(1, 1, 1), grass, detail);                                         // 풀밭 붓질 무늬
                 c = lerp(c, _DirtCol.rgb * lerp(1.0, dirtT, 0.6), smoothstep(0.66, 0.82, d) * detail * 0.5);
                 // 비탈은 바위, 가파를수록 어두운 바위 (흙 갈라짐 무늬를 빌려 쓴다). 경계는 부드럽게 섞는다
@@ -112,7 +118,8 @@ Shader "PJ1/Terrain"
                 float onRoad = smoothstep(0.36, 0.46, edge);
                 float paveT = SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, q / 4.0).g * 2.0;
                 float3 rc = lerp(_DirtRoadCol.rgb, _PavedCol.rgb, road.g);
-                rc *= (0.9 + 0.12 * m) * lerp(1.0, lerp(dirtT, paveT, road.g), 0.7);
+                rc *= (0.9 + 0.12 * m) * lerp(1.0, lerp(dirtT, paveT, road.g), 0.7) * 2.3;   // 1.9: 흑백에서 길이 풀밭보다 0.08 이상 밝게 (테스트 측정: ×1.45 일 때 길 0.50~0.52 vs 풀밭 0.52~0.54)
+                c = lerp(c, _DirtCol.rgb * lerp(1.0, dirtT, 0.5), (smoothstep(0.2, 0.36, edge) - onRoad) * 0.4 * (1.0 - rock));   // 길 가장자리 흙 번짐
                 c = lerp(c, rc, onRoad);
                 c *= 1.0 - 0.12 * (smoothstep(0.24, 0.36, edge) - onRoad);   // 길 가장자리 얕은 그늘
 
@@ -123,14 +130,20 @@ Shader "PJ1/Terrain"
                 c = lerp(c, _SandCol.rgb * lerp(1.0, dirtT, 0.35) * (0.92 + 0.1 * m), sand * (1.0 - water));
                 float depth = smoothstep(0.88, 1.0, wv);
                 float ripple = vnoise(q * 1.3 + _Time.y * float2(0.35, 0.22)) * 0.6 + vnoise(q * 3.1 - _Time.y * float2(0.2, 0.4)) * 0.4;
-                float3 wc = lerp(_WaterShallow.rgb, _WaterDeep.rgb, depth);
+                float3 wc = lerp(_WaterShallow.rgb, _WaterDeep.rgb, depth) * 2.4;   // 빛·후처리 뒤 남색으로 가라앉지 않게 (색표 명도 0.36~0.42: ×1.35 일 때 0.28, ×1.9 일 때 0.33)
                 wc += smoothstep(0.62, 0.85, ripple) * 0.12;                 // 반짝이는 잔물결
                 wc = lerp(wc, wc * 0.8, smoothstep(0.83, 0.86, wv) - smoothstep(0.86, 0.9, wv));   // 물가 젖은 띠
                 c = lerp(c, wc, water);
 
+                // 채도 상한 0.45 (색표 확인 규칙, sRGB HSV 기준 — 감마 2 로 어림잡아 잰다): 풀 무늬 텍스처가 색을 진하게 해도 넘지 않게
+                float3 g = sqrt(max(c, 0.0));
+                float gmax = max(g.r, max(g.g, g.b)), gsat = (gmax - min(g.r, min(g.g, g.b))) / max(gmax, 1e-4);
+                g = gmax - (gmax - g) * min(1.0, 0.45 / max(gsat, 1e-4));
+                c = lerp(g * g, c, water);   // 물은 색표대로 두고 땅만
+                c *= 0.97 + 0.03 * clamp(i.worldPos.y, -2.0, 6.0);   // 높이별 색: 높을수록 조금 밝고 낮은 계곡·협곡은 조금 어둡게 (높낮이가 읽히게)
                 if (i.color.a < 0.5) c = i.color.rgb;   // 맵 가장자리 단면
 
-                c *= SunShade(n);
+                c *= SunShade(n, SAMPLE_TEXTURE2D(_TypeTex, sampler_TypeTex, uv).b);   // B = 구운 산·숲 그림자·땅 어둠 (TerrainRenderer.SunVisibility)
                 return half4(ApplyFog(c, SoftFog(q)), 1);
             }
             ENDHLSL

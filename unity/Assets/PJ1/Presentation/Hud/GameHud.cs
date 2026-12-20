@@ -160,7 +160,7 @@ namespace PJ1.Presentation
         {
             if (_takesFrame == Time.frameCount) return _takes;
             _takesFrame = Time.frameCount;
-            _takes = Field != null && (OverHud(screen) || _pending != Pending.None || OwnBuildingAt(screen) != Entity.Null);
+            _takes = Field != null && (OptionsMenu.IsOpen || OverHud(screen) || _pending != Pending.None || OwnBuildingAt(screen) != Entity.Null);
             return _takes;
         }
 
@@ -228,7 +228,11 @@ namespace PJ1.Presentation
         {
             var kb = Keyboard.current;
             if (kb == null) return;
-            if (kb.escapeKey.wasPressedThisFrame) CancelPending();
+            if (kb.escapeKey.wasPressedThisFrame)   // 고르던 명령이 있으면 취소, 없으면 옵션창 (사용자 요청 2026-12-20)
+            {
+                if (_pending != Pending.None || (Selection != null && Selection.PendingAttackMove)) CancelPending();
+                else OptionsMenu.Toggle();
+            }
             if (HasUnits)
             {
                 var skills = SkillSlots;
