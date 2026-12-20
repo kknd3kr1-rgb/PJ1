@@ -72,7 +72,7 @@ namespace PJ1.Simulation
                 em.AddComponentData(entity, new Projectile
                 {
                     Owner = s.Owner, OwnerTeam = s.OwnerTeam, OwnerTeamIndex = s.OwnerTeamIndex, Target = s.Target,
-                    Start = s.Start, Position = s.Start, TargetPosition = s.TargetPosition, Speed = s.Speed, Damage = s.Damage,
+                    Start = s.Start, Position = s.Start, TargetPosition = s.TargetPosition, Speed = s.Speed, Damage = s.Damage, Rear = s.Rear,
                 });
                 var incoming = em.GetComponentData<IncomingDamage>(s.Target);
                 incoming.Value += s.Damage;
@@ -137,13 +137,10 @@ namespace PJ1.Simulation
             void Execute(Entity self, ref Position position, ref Facing facing, ref UnitMotion motion, ref UnitOrder order,
                          ref UnitCombat combat, in UnitCore baseCore, in Team team, in TickStart start)
             {
-                // 보급이 끊겨 굶주리면 이동 속도·공격력이 줄어든다
+                // 보급이 끊겨 굶주리면 공격 속도가 줄어든다 (굶주림 단계, 이동 속도·피해는 그대로)
                 var core = baseCore;
-                if (Strategies[self].Starving)
-                {
-                    core.Stats.MoveSpeed *= EconomyRules.StarvingEfficiency;
-                    core.Stats.Damage *= EconomyRules.StarvingEfficiency;
-                }
+                byte hunger = Strategies[self].StarvationStage;
+                if (hunger > 0) core.Stats.AttackCooldown /= EconomyRules.StarvingAttackSpeed(hunger);
 
                 combat.Ignored.Tick(Dt);
 
@@ -193,9 +190,14 @@ namespace PJ1.Simulation
             UnitStats TargetStats(Entity target)
                 => Cores.TryGetComponent(target, out var c) ? c.Stats : EconomyRules.BuildingTargetStats(Buildings[target].Radius);
 
-            /// <summary>대상이 받는 피해 배율 (협로·협곡 주둔 보너스, 건물은 1).</summary>
-            float TakenMultiplier(Entity target)
-                => Strategies.TryGetComponent(target, out var s) ? s.DamageTakenMultiplier : 1f;
+            /// <summary>대상이 받는 피해 배율 (협로·협곡 주둔 보너스, 부대 뒤쪽에서 치면 후방 공격, 건물은 1).</summary>
+            float TakenMultiplier(Entity target, float2 attacker, out bool rear)
+            {
+                rear = false;
+                if (!Strategies.TryGetComponent(target, out var s)) return 1f;
+                rear = s.HasFront && CombatRules.IsRear(attacker, Starts[target].Value, s.Front);
+                return s.DamageTakenMultiplier * (rear ? CombatRules.RearDamageMultiplier : 1f);
+            }
 
             /// <summary>지형 높이와 요충지(고지) 주둔 보너스를 반영한 시야.</summary>
             float Sight(Entity self, in UnitStats stats, float2 start)
@@ -410,21 +412,21 @@ namespace PJ1.Simulation
                     }
                     var targetStart = Starts[target].Value;
                     float damage = CombatRules.ComputeDamage(stats, TargetStats(target), myTerrain, Terrain.InfoAt(targetStart), false)
-                                   * TakenMultiplier(target);   // 협로·협곡 주둔 보너스
+                                   * TakenMultiplier(target, start, out bool rear);   // 협로·협곡 주둔 보너스, 후방 공격 (쏜 자리 기준)
                     Shots.Enqueue(new ShotRequest
                     {
                         Owner = self, OwnerTeam = myTeam, OwnerTeamIndex = core.TeamIndex, Target = target,
-                        Start = position, TargetPosition = targetStart, Speed = stats.ProjectileSpeed, Damage = damage,
+                        Start = position, TargetPosition = targetStart, Speed = stats.ProjectileSpeed, Damage = damage, Rear = rear,
                     });
                 }
                 else
                 {
                     bool charging = motion.RunDistance >= CombatRules.ChargeDistance;
                     float damage = CombatRules.ComputeDamage(stats, TargetStats(target), myTerrain, Terrain.InfoAt(Starts[target].Value), charging)
-                                   * TakenMultiplier(target);
+                                   * TakenMultiplier(target, start, out bool rear);
                     Damage.Enqueue(new DamageEvent
                     {
-                        Target = target, Amount = damage, Attacker = self, AttackerTeam = myTeam, AttackerTeamIndex = core.TeamIndex,
+                        Target = target, Amount = damage, Attacker = self, AttackerTeam = myTeam, AttackerTeamIndex = core.TeamIndex, Rear = rear,
                     });
                 }
                 motion.RunDistance = 0f;

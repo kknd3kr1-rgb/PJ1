@@ -130,12 +130,12 @@ namespace PJ1.Tests
             field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-40, 0));   // 보급 범위 안에서 기다리게
 
             Assert.That(field.Train(barracks, UnitCatalog.Spearman), Is.EqualTo(TrainResult.Ok));
-            Assert.That(economy.Food, Is.EqualTo(EconomyRules.StartFood - EconomyRules.UnitCost(UnitCatalog.Spearman).Food));
+            Assert.That(economy.Food, Is.EqualTo(EconomyRules.StartFood - EconomyRules.BatchPrice(UnitCatalog.Spearman).Food));   // 묶음 값
             float seconds = EconomyRules.UnitCost(UnitCatalog.Spearman).Seconds;
             Run(field, seconds - 1f);
             Assert.That(field.CountAlive(0), Is.EqualTo(0));
             Run(field, 1.5f);
-            Assert.That(field.CountAlive(0), Is.EqualTo(1));
+            Assert.That(field.CountAlive(0), Is.EqualTo(EconomyRules.BatchSize), "한 번에 4기 묶음");
             var unit = field.UnitsOf(0)[0];
             Assert.That(field.TypeOf(unit).Id, Is.EqualTo(UnitCatalog.Spearman.Id));
             Assert.That(math.distance(field.PositionOf(unit), float2.zero), Is.LessThan(10f));
@@ -201,7 +201,7 @@ namespace PJ1.Tests
         }
 
         [Test]
-        public void 식량이_떨어지면_보급_범위_밖_유닛은_굶주려_느려진다()
+        public void 식량이_떨어지면_보급_범위_밖_유닛은_굶주리지만_이동_속도는_그대로()
         {
             using var field = Open();
             field.StartEconomy(0, food: 0f);
@@ -217,13 +217,35 @@ namespace PJ1.Tests
             field.IssueMove(new[] { fed }, new float2(50, 20));
             Run(field, 3f);
             float hungryDist = field.MotionOf(hungry).DistanceTravelled - h0, fedDist = field.MotionOf(fed).DistanceTravelled - f0;
-            Assert.That(hungryDist / fedDist, Is.EqualTo(EconomyRules.StarvingEfficiency).Within(0.03f));
+            Assert.That(hungryDist / fedDist, Is.EqualTo(1f).Within(0.03f), "굶주림 단계는 이동 속도를 줄이지 않는다");
+            Assert.That(field.StrategyOf(hungry).StarvationStage, Is.EqualTo(1));
         }
 
         [Test]
-        public void 굶주린_유닛은_피해가_줄어든다()
+        public void 굶주림이_60초_이어지면_2단계_식량을_채우면_바로_풀린다()
         {
-            float FirstHit(bool starving)
+            using var field = Open();
+            field.StartEconomy(0, food: 0f);
+            var hungry = field.Spawn(UnitCatalog.Swordsman, 0, new float2(-50, -20));
+            field.Stop(new[] { hungry });
+            Run(field, 1f);
+            Assert.That(field.StrategyOf(hungry).StarvationStage, Is.EqualTo(1));
+            Assert.That(field.EconomyOf(0).StarvationStage, Is.EqualTo(1));
+            Run(field, EconomyRules.StarvingStage2Seconds - 5f);
+            Assert.That(field.StrategyOf(hungry).StarvationStage, Is.EqualTo(1), "60초 전은 1단계");
+            Run(field, 8f);
+            Assert.That(field.StrategyOf(hungry).StarvationStage, Is.EqualTo(2), "60초가 지나면 2단계");
+
+            field.SpawnBuilding(BuildingKind.Storehouse, 0, new float2(-50, -15));   // 보급 범위 안으로
+            Run(field, 1f);
+            Assert.That(field.StrategyOf(hungry).StarvationStage, Is.EqualTo(0));
+            Assert.That(field.StrategyOf(hungry).Starving, Is.False);
+        }
+
+        [Test]
+        public void 굶주린_유닛은_공격_간격이_길어지고_피해는_그대로()
+        {
+            (float Damage, int Interval) Hits(bool starving)
             {
                 using var field = Open();
                 field.StartEconomy(0, food: starving ? 0f : 1000f);
@@ -235,11 +257,16 @@ namespace PJ1.Tests
                 field.IssueAttack(new[] { attacker }, victim);
                 float before = field.HealthOf(victim);
                 for (int i = 0; i < 120 && field.HealthOf(victim) == before; i++) field.Tick();
-                return before - field.HealthOf(victim);
+                float first = before - field.HealthOf(victim), mid = field.HealthOf(victim);
+                int ticks = 0;
+                for (; ticks < 200 && field.HealthOf(victim) == mid; ticks++) field.Tick();
+                return (first, ticks);
             }
-            float normal = FirstHit(false), weak = FirstHit(true);
-            Assert.That(normal, Is.GreaterThan(0f));
-            Assert.That(weak, Is.EqualTo(normal * EconomyRules.StarvingEfficiency).Within(0.01f));
+            var normal = Hits(false);
+            var weak = Hits(true);
+            Assert.That(normal.Damage, Is.GreaterThan(0f));
+            Assert.That(weak.Damage, Is.EqualTo(normal.Damage).Within(0.01f), "피해는 그대로");
+            Assert.That((float)weak.Interval / normal.Interval, Is.EqualTo(1f / EconomyRules.StarvingAttackSpeed1).Within(0.08f), "1단계 공격 간격 ÷0.9");
         }
 
         // ── 길 ───────────────────────────────────────────────
@@ -526,8 +553,27 @@ namespace PJ1.Tests
             var units = field.UnitsOf(0);
             Assert.That(units.Count(u => field.TypeOf(u).Id == UnitCatalog.Worker.Id), Is.EqualTo(TeamAi.TargetWorkers));
             Assert.That(ai.UnitsTrained, Is.GreaterThan(0));
-            // 훈련을 맡긴 수 − 아직 병영에서 훈련 중인 것 (병영마다 하나)
-            Assert.That(units.Count(u => field.TypeOf(u).Id != UnitCatalog.Worker.Id), Is.InRange(ai.UnitsTrained - TeamAi.MaxBarracks, ai.UnitsTrained));
+            // 훈련을 맡긴 묶음 − 아직 병영에서 훈련 중인 것 (병영마다 하나), 묶음마다 1~4기
+            Assert.That(units.Count(u => field.TypeOf(u).Id != UnitCatalog.Worker.Id), Is.InRange(ai.UnitsTrained - TeamAi.MaxBarracks, ai.UnitsTrained * EconomyRules.BatchSize));
+        }
+
+        [Test]
+        public void AI_는_다음_병영_나무를_훈련에_쓰지_않고_모아_둔다()   // 사용자 결정 2026-12-19
+        {
+            using var field = Open();
+            var economy = field.StartEconomy(0, food: 600, wood: BuildingCatalog.Barracks.WoodCost - 1, stone: 1000);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-60, -60));
+            field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(-40, -60));
+            for (int i = 0; i < 2; i++) field.SpawnBuilding(BuildingKind.Storehouse, 0, new float2(-60 + i * 12, -40));   // 저장소는 다 지음
+            for (int i = 0; i < 5; i++) field.SpawnBuilding(BuildingKind.Farm, 0, new float2(-60 + i * 10, -80));       // 병영 1 이면 밭 5 → 다음은 병영
+            for (int i = 0; i < TeamAi.TargetWorkers; i++) field.Spawn(UnitCatalog.Worker, 0, new float2(-50 + i * 1.5f, -50));
+            var ai = new TeamAi(field, 0);
+
+            for (int i = 0; i < 4; i++) ai.Think();   // 판단마다 병영에 한 병종씩 시도 (나무 드는 창병은 건너뛰고 다음 차례)
+
+            Assert.That(economy.Wood, Is.EqualTo(BuildingCatalog.Barracks.WoodCost - 1));   // 나무 드는 병종(창병·궁병)은 건너뜀
+            Assert.That(ai.UnitsTrained, Is.GreaterThan(0));                                  // 나무 안 드는 병종은 훈련
+            Assert.That(TeamAi.MaxBarracks, Is.EqualTo(4));
         }
 
         [Test]

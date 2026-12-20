@@ -114,6 +114,7 @@ namespace PJ1.Simulation
                 for (int i = 0; i < roster.Squads.Count; i++)
                     if (roster.Squads[i].Count > 0)   // 같은 구성을 프리셋으로: 부대원이 죽으면 같은 병종 새 병력이 채운다
                         roster.SetPreset(i, new SquadPreset(StartSquadName(i), roster.Squads[i].CountsByType.Select(kv => new SquadSlot(kv.Key, kv.Value)).ToList()));
+                Battlefield.SetSquadFront(Battlefield.UnitsOf((byte)t), -StartOf(t));   // 후방 공격 판정: 시작 부대 앞 = 맵 가운데 쪽
             }
             if (o.Economy)   // 사령부는 군대 대열 뒤쪽 시작 평지 안에 (EconomySetup.cs)
                 for (int t = 0; t < Teams; t++)

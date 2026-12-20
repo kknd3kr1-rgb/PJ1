@@ -112,7 +112,7 @@ namespace PJ1.Simulation
 
         public static readonly BuildingType Farm = new BuildingType
         {
-            Kind = BuildingKind.Farm, Name = "밭", FoodCost = 60, WoodCost = 30, BuildSeconds = 25, MaxHp = 400, Radius = 4, FoodPerSecond = 1f, Sight = 10,
+            Kind = BuildingKind.Farm, Name = "밭", FoodCost = 60, WoodCost = 30, BuildSeconds = 25, MaxHp = 400, Radius = 4, FoodPerSecond = 2f, Sight = 10,   // 2026-12-18 사용자 결정: 1→2 (경제 흐름 측정, 승부가 15분에 나서 너무 이름)
         };
 
         public static readonly BuildingType Storehouse = new BuildingType
@@ -175,8 +175,18 @@ namespace PJ1.Simulation
         /// <summary>보급 범위 밖 유닛 한 기가 초당 쓰는 식량.</summary>
         public const float SupplyFoodPerSecond = 0.02f;
 
-        /// <summary>굶주리면 이동 속도·공격력에 곱하는 값.</summary>
-        public const float StarvingEfficiency = 0.75f;
+        /// <summary>
+        /// 굶주림 단계 (사용자 결정 2026-12-18): 식량이 떨어지면 1단계 공격 속도 ×0.9, 그대로 <see cref="StarvingStage2Seconds"/> 초가 지나면 2단계 ×0.8.
+        /// 이동 속도·피해는 줄이지 않는다 (보급을 받으러 제때 돌아올 수 있게). 식량을 채우면 바로 풀린다.
+        /// </summary>
+        public const float StarvingAttackSpeed1 = 0.9f, StarvingAttackSpeed2 = 0.8f;
+        public const float StarvingStage2Seconds = 60f;
+
+        /// <summary>굶주림 단계 0(배부름)·1·2. seconds = 굶주림이 이어진 시간.</summary>
+        public static byte StarvationStage(bool starving, float seconds) => (byte)(!starving ? 0 : seconds >= StarvingStage2Seconds ? 2 : 1);
+
+        /// <summary>굶주림 단계의 공격 속도 배율 (공격 간격은 이 값으로 나눈다).</summary>
+        public static float StarvingAttackSpeed(int stage) => stage >= 2 ? StarvingAttackSpeed2 : stage == 1 ? StarvingAttackSpeed1 : 1f;
 
         /// <summary>건설·생산·훈련 갱신 간격, 보급 판정 간격 (틱).</summary>
         public const int UpdateIntervalTicks = 6;
@@ -243,6 +253,16 @@ namespace PJ1.Simulation
             return new Cost(total - wood - stone, wood, stone);
         }
 
+        /// <summary>병영 묶음 생산 (사용자 결정 2026-12-18): 전투 병종은 한 번에 4기, 묶음 값 = 한 기 값 × 2, 훈련 시간은 한 기와 같다.</summary>
+        public const int BatchSize = 4;
+        public const float BatchPriceMultiplier = 2f;
+
+        /// <summary>한 번 훈련에 나오는 수: 전투 병종 <see cref="BatchSize"/>, 정찰병·기병 정찰대·일꾼은 1.</summary>
+        public static int BatchCount(UnitType type) => type.Id == UnitCatalog.Worker.Id || type.Stats.IsScout ? 1 : BatchSize;
+
+        /// <summary>한 번 훈련(묶음)의 값: 묶음이면 한 기 값 × <see cref="BatchPriceMultiplier"/>, 한 기씩이면 한 기 값.</summary>
+        public static Cost BatchPrice(UnitType type) => BatchCount(type) > 1 ? UnitPrice(type) * BatchPriceMultiplier : UnitPrice(type);
+
         /// <summary>병종별 식량 비용과 훈련 시간(초).</summary>
         public static (float Food, float Seconds) UnitCost(UnitType type)
         {
@@ -261,7 +281,7 @@ namespace PJ1.Simulation
 
         /// <summary>길 한 칸의 비용(식량)과 일꾼 한 기로 짓는 시간(초). 돌길은 흙길 위에 깔아도 같은 값.</summary>
         public static (float Food, float Seconds) RoadCellCost(TerrainType road)
-            => road == TerrainType.PavedRoad ? (5f, 6f) : (2f, 3f);
+            => (RoadCellPrice(road).Food, road == TerrainType.PavedRoad ? 6f : 3f);   // 식량은 RoadCellPrice 하나에서
 
         /// <summary>한 번에 정할 수 있는 길 칸 수.</summary>
         public const int MaxRoadCells = 200;
@@ -546,6 +566,10 @@ namespace PJ1.Simulation
         /// <summary>지난 판정 때 보급 범위 밖·굶주린 유닛 수 (확인용).</summary>
         public int OutOfSupplyUnits { get; internal set; }
         public int StarvingUnits { get; internal set; }
+
+        /// <summary>부대 밖 유닛(일꾼·대기)의 굶주림이 이어진 시간·단계 (팀 식량 기준, <see cref="EconomyRules.StarvationStage"/>).</summary>
+        public float StarvingSeconds { get; internal set; }
+        public byte StarvationStage { get; internal set; }
     }
 
     public enum PlaceResult

@@ -15,7 +15,7 @@ namespace PJ1.Tests
         static (Battlefield Field, Entity Barracks) Home(float food = 1000f)
         {
             var field = new Battlefield(new TerrainMap(100, 100, 2f));
-            field.StartEconomy(0, food);
+            field.StartEconomy(0, food, wood: 1000f, stone: 1000f);   // 묶음 생산(4기) 값
             field.SpawnBuilding(BuildingKind.CommandCenter, 0, float2.zero);
             var barracks = field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(0, 14));
             return (field, barracks);
@@ -34,9 +34,9 @@ namespace PJ1.Tests
             using var _ = field;
             TrainAndWait(field, barracks, UnitCatalog.Spearman, 2);
             var squads = field.SquadsOf(0).Squads;
-            Assert.That(squads[0].Count, Is.EqualTo(2), "첫 빈 부대(F1)로");
+            Assert.That(squads[0].Count, Is.EqualTo(2 * EconomyRules.BatchSize), "첫 빈 부대(F1)로 (묶음 2번 = 8기)");
             Assert.That(squads[1].Count, Is.EqualTo(0));
-            Assert.That(squads[0].Food, Is.EqualTo(2 * SquadRules.FoodPerMember).Within(0.01f));
+            Assert.That(squads[0].Food, Is.EqualTo(2 * EconomyRules.BatchSize * SquadRules.FoodPerMember).Within(0.01f));
         }
 
         [Test]
@@ -46,7 +46,7 @@ namespace PJ1.Tests
             using var _ = field;
             field.SetRallySquad(barracks, 3);
             TrainAndWait(field, barracks, UnitCatalog.Archer, 1);
-            Assert.That(field.SquadsOf(0).Squads[3].Count, Is.EqualTo(1));
+            Assert.That(field.SquadsOf(0).Squads[3].Count, Is.EqualTo(EconomyRules.BatchSize));
             Assert.That(field.SquadsOf(0).Squads[0].Count, Is.EqualTo(0));
         }
 
@@ -61,7 +61,7 @@ namespace PJ1.Tests
             field.Stop(new[] { away });
             TrainAndWait(field, barracks, UnitCatalog.Swordsman, 1);
             Assert.That(roster.Squads[0].Count, Is.EqualTo(1), "멀리 있는 F1 은 안 받음");
-            Assert.That(roster.Squads[1].Count, Is.EqualTo(1), "사령부 근처(빈) F2 로");
+            Assert.That(roster.Squads[1].Count, Is.EqualTo(EconomyRules.BatchSize), "사령부 근처(빈) F2 로");
         }
 
         [Test]
@@ -78,7 +78,7 @@ namespace PJ1.Tests
             }
             TrainAndWait(field, barracks, UnitCatalog.Spearman, 1);
             var waiting = roster.Unassigned.Where(u => field.TypeOf(u).Id == UnitCatalog.Spearman.Id).ToList();
-            Assert.That(waiting.Count, Is.EqualTo(1), "미지정으로 대기");
+            Assert.That(waiting.Count, Is.EqualTo(EconomyRules.BatchSize), "미지정으로 대기");
 
             var f4 = roster.Squads[4].Units[0];
             field.IssueMove(new[] { f4 }, new float2(10, -10));   // F5 부대가 돌아옴

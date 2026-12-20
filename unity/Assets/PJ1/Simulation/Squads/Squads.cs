@@ -114,6 +114,13 @@ namespace PJ1.Simulation
         /// <summary>지난 보급 판정 때 식량이 떨어져 굶주렸는지.</summary>
         public bool Starving { get; internal set; }
 
+        /// <summary>굶주림이 이어진 시간(초)과 단계 0·1·2 (<see cref="EconomyRules.StarvationStage"/>, 부대 카드·깃발 표시용).</summary>
+        public float StarvingSeconds { get; internal set; }
+        public byte StarvationStage { get; internal set; }
+
+        /// <summary>부대 앞 방향 (마지막 이동·진형 명령, 후방 공격 판정). 아직 없으면 null — 새 부대원은 사령부 → 맵 가운데 방향을 받는다.</summary>
+        public Unity.Mathematics.float2? Front { get; internal set; }
+
         /// <summary>부대원 배치 진형 (부대만 골라 이동할 때 쓴다, 기본 방진).</summary>
         public FormationKind Formation { get; set; } = FormationKind.Box;
 
@@ -268,6 +275,7 @@ namespace PJ1.Simulation
             _squadOf[unit] = squad.Index;
             _keyOf[unit] = unitKey;
             squad.Food = Math.Min(squad.FoodCapacity, squad.Food + SquadRules.FoodPerMember);   // 새 부대원은 제 몫을 지니고 온다
+            _field.SetFrontOfMember(unit, squad.Front ?? _field.DefaultSquadFront(Team));   // 후방 공격 판정: 부대 앞 방향을 물려받는다
         }
 
         void Remove(Squad squad, Entity unit)
@@ -280,6 +288,7 @@ namespace PJ1.Simulation
             }
             _squadOf.Remove(unit);
             squad.Food = Math.Min(squad.Food, squad.FoodCapacity);
+            _field.SetFrontOfMember(unit, null);   // 부대를 떠나면 후방 판정 없음
         }
     }
 

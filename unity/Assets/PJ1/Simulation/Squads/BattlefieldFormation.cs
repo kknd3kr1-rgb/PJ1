@@ -118,6 +118,7 @@ namespace PJ1.Simulation
                     StartMove(units[i], core, slot, FieldFor(mounted), units.Count == 1 && alive.Count == 1 ? 0f : groupSpeed, kind);
                 }
             }
+            SetSquadFront(all, forward);   // 후방 공격 판정: 부대 앞 = 진형 방향
         }
 
         /// <summary>

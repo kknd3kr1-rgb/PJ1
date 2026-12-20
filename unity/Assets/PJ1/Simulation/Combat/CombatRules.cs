@@ -8,6 +8,21 @@ namespace PJ1.Simulation
     /// </summary>
     public static class CombatRules
     {
+        /// <summary>
+        /// 후방 공격 (사용자 결정 2026-12-18): 부대 앞 방향(마지막 이동·진형 명령 방향) 기준 뒤쪽 90°(정 뒤 ±45°)에서 들어온 공격은 받는 피해 ×1.43
+        /// (= 방어 ×0.7 의 정반대). 병사 개인이 바라보는 방향이 아니라 부대 방향으로 본다.
+        /// </summary>
+        public const float RearDamageMultiplier = 1.43f;
+        public const float RearHalfAngleCos = 0.70710678f;   // cos 45°
+
+        /// <summary>attacker 가 victim 의 뒤쪽 90° 안에 있는지 (front = 부대 앞 방향 단위 벡터). 상수 시간.</summary>
+        public static bool IsRear(float2 attacker, float2 victim, float2 front)
+        {
+            var d = attacker - victim;
+            float len = math.length(d);
+            return len > 1e-4f && math.dot(d, front) <= -RearHalfAngleCos * len;
+        }
+
         /// <summary>돌격으로 인정되는 최소 달린 거리 (m).</summary>
         public const float ChargeDistance = 6f;
 

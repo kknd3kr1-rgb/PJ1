@@ -179,7 +179,7 @@ namespace PJ1.Simulation
                     Damage.Add(new DamageEvent
                     {
                         Target = p.Target, Amount = p.Damage,
-                        Attacker = p.Owner, AttackerTeam = p.OwnerTeam, AttackerTeamIndex = p.OwnerTeamIndex,
+                        Attacker = p.Owner, AttackerTeam = p.OwnerTeam, AttackerTeamIndex = p.OwnerTeamIndex, Rear = p.Rear,
                     });
                     if (Incoming.HasComponent(p.Target))
                     {

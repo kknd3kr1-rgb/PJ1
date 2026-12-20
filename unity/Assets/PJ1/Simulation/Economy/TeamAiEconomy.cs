@@ -27,7 +27,7 @@ namespace PJ1.Simulation
         public const int AttackArmySize = 12;
         public const float ArmyFoodReserve = 40f;
         public const int MaxFarms = 8;
-        public const int MaxBarracks = 2;
+        public const int MaxBarracks = 4;   // 2→4 (사용자 결정 2026-12-20, 나무 모아두기와 함께 — docs/balance-log.md)
         public const int MaxStorehouses = 2;
 
         public const int MaxFortresses = 1;
@@ -44,7 +44,7 @@ namespace PJ1.Simulation
 
         /// <summary>길을 정한 목표 (같은 곳에 두 번 깔지 않는다).</summary>
         readonly List<float2> _roadTargets = new List<float2>();
-        public const float GatherSearchRadius = 70f;
+        public const float GatherSearchRadius = 150f;   // 70→150 (2026-12-18 기획: 70m 안에 숲이 없으면 돌만 캐서 나무가 40 에 멈춤)
         public int GatherersSent { get; private set; }
 
         /// <summary>산성 자리 후보: 이만큼 칸을 건너뛰며 고르고, 본진에서 가까운 순으로 최대 이만큼만 자리 확인.</summary>
@@ -114,12 +114,20 @@ namespace PJ1.Simulation
                         FortressUpgrades++;
                         break;
                     }
-            if (unfinished.Count == 0 && workers.Count > 0 && NextBuilding(buildings, economy) is BuildingKind kind
+            // 나무 모아두기 (2026-12-19 사용자 결정): 다음 건물을 못 지은 채 남으면 그 나무·돌 값은 ④ 훈련에 쓰지 않는다
+            float woodKept = 0f, stoneKept = 0f;
+            var next = workers.Count > 0 ? NextBuilding(buildings, economy) : null;
+            if (unfinished.Count == 0 && next is BuildingKind kind
                 && economy.CanAfford(BuildingCatalog.Of(kind).Cost) && FindSpot(kind, home) is float2 spot
                 && _world.PlaceBuilding(Team, kind, spot, out var placed) == PlaceResult.Ok)
             {
                 unfinished.Add(placed);
                 BuildingsPlaced++;
+            }
+            else if (next is BuildingKind waiting && !economy.CanAfford(BuildingCatalog.Of(waiting).Cost))   // 값은 있는데 자리가 없어 못 지은 건 모으지 않음
+            {
+                woodKept = BuildingCatalog.Of(waiting).WoodCost;
+                stoneKept = BuildingCatalog.Of(waiting).StoneCost;
             }
 
             // ②-2 길: 짓는 길이 없고 병영이 있고 식량이 넉넉하면 하나
@@ -199,8 +207,10 @@ namespace PJ1.Simulation
             {
                 if (b.Info.Kind != BuildingKind.Barracks || !b.Info.Complete || _world.QueueLength(b.Entity) > 0) continue;
                 var type = TrainOrder[_trainIndex % TrainOrder.Length];
-                if (economy.Food < EconomyRules.UnitCost(type).Food + ArmyFoodReserve) break;
-                if (!economy.CanAfford(EconomyRules.UnitPrice(type)))   // 나무가 모자라면 이번엔 건너뛰고 다음 병종
+                if (economy.Food < EconomyRules.BatchPrice(type).Food + ArmyFoodReserve) break;
+                var batch = EconomyRules.BatchPrice(type);
+                if (!economy.CanAfford(batch)   // 나무가 모자라면(건물 몫은 빼고) 이번엔 건너뛰고 다음 병종
+                    || (batch.Wood > 0f && economy.Wood - batch.Wood < woodKept) || (batch.Stone > 0f && economy.Stone - batch.Stone < stoneKept))
                 {
                     _trainIndex++;
                     continue;

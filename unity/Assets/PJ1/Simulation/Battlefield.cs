@@ -42,6 +42,7 @@ namespace PJ1.Simulation
         NativeQueue<DeadUnit> _deadQueue;
         NativeList<DeadUnit> _deadThisTick;
         NativeList<Entity> _hitThisTick;
+        NativeList<Entity> _rearHitThisTick;
         readonly List<UnitHit> _hitsThisTick = new List<UnitHit>();
         int _nextWidenTick;
 
@@ -56,6 +57,9 @@ namespace PJ1.Simulation
         /// 읽기 전용, 다음 틱 시작에 비운다.
         /// </summary>
         public NativeArray<Entity>.ReadOnly HitThisTick => _hitThisTick.AsReadOnly();
+
+        /// <summary>이번 틱에 부대 뒤쪽에서 맞은 유닛 (후방 공격, <see cref="HitThisTick"/> 의 일부). 읽기 전용, 다음 틱 시작에 비운다.</summary>
+        public NativeArray<Entity>.ReadOnly RearHitThisTick => _rearHitThisTick.AsReadOnly();
 
         /// <summary>
         /// 이번 틱의 맞음마다 때린 쪽 (화면의 무기별 타격 효과용, <see cref="HitThisTick"/> 와 같은 순서·같은 수).
@@ -104,6 +108,7 @@ namespace PJ1.Simulation
             _deadQueue = new NativeQueue<DeadUnit>(Allocator.Persistent);
             _deadThisTick = new NativeList<DeadUnit>(64, Allocator.Persistent);
             _hitThisTick = new NativeList<Entity>(256, Allocator.Persistent);
+            _rearHitThisTick = new NativeList<Entity>(64, Allocator.Persistent);
 
             var em = EntityManager;
             _context = em.CreateEntity(typeof(BattleContext));
@@ -148,6 +153,7 @@ namespace PJ1.Simulation
             _deadQueue.Dispose();
             _deadThisTick.Dispose();
             _hitThisTick.Dispose();
+            _rearHitThisTick.Dispose();
         }
 
         // ── 유닛 ──────────────────────────────────────────────
@@ -345,6 +351,7 @@ namespace PJ1.Simulation
             if (units.Count == 1)
             {
                 StartMove(units[0], cores[0], target, FieldFor(cores[0].Stats.Mounted), 0f, kind);
+                SetSquadFront(units, target - PositionOf(units[0]));
                 return;
             }
 
@@ -372,6 +379,50 @@ namespace PJ1.Simulation
                 bool mounted = cores[i].Stats.Mounted;
                 StartMove(units[i], cores[i], Terrain.NearestPassable(target + orderedSlots[k], mounted), FieldFor(mounted), groupSpeed, kind);
             }
+            SetSquadFront(units, forward);
+        }
+
+        /// <summary>
+        /// 후방 공격 판정용 부대 앞 방향을 정한다 (이동·진형 명령 때). 부대에 든 유닛만 판정을 켜고, 부대 밖 유닛은 끈다.
+        /// 길이가 거의 0 인 방향(제자리 명령)이면 바꾸지 않는다.
+        /// </summary>
+        public void SetSquadFront(IEnumerable<Entity> units, float2 forward)
+        {
+            if (math.lengthsq(forward) < 1e-4f) return;
+            forward = math.normalize(forward);
+            var em = EntityManager;
+            foreach (var u in units)
+            {
+                if (!IsAlive(u) || !em.HasComponent<UnitStrategy>(u)) continue;
+                var s = em.GetComponentData<UnitStrategy>(u);
+                var roster = SquadsOf(em.GetComponentData<Team>(u).Value);
+                var squad = roster.SquadOf(u);
+                s.HasFront = squad.HasValue;
+                s.Front = forward;
+                em.SetComponentData(u, s);
+                if (squad is int k) roster.Squads[k].Front = forward;   // 새 부대원이 물려받을 부대 앞
+            }
+        }
+
+        /// <summary>부대원 한 명의 앞 방향을 정한다 (null 이면 후방 판정 끔). 부대 편입·이탈 때 <see cref="SquadRoster"/> 가 부른다.</summary>
+        internal void SetFrontOfMember(Entity unit, float2? front)
+        {
+            var em = EntityManager;
+            if (!IsAlive(unit) || !em.HasComponent<UnitStrategy>(unit)) return;
+            var s = em.GetComponentData<UnitStrategy>(unit);
+            s.HasFront = front.HasValue;
+            if (front is float2 f) s.Front = f;
+            em.SetComponentData(unit, s);
+        }
+
+        /// <summary>앞 방향이 한 번도 없던 부대의 기본 앞: 자기 사령부 → 맵 가운데. 사령부가 없으면 null.</summary>
+        internal float2? DefaultSquadFront(byte team)
+        {
+            if (!_economyQueries) return null;   // 건물이 하나도 없던 판 (건물 조회를 새로 켜지 않는다)
+            foreach (var b in AllBuildings())
+                if (b.Team == team && b.Building.Kind == BuildingKind.CommandCenter)
+                    return math.lengthsq(b.Position) > 1f ? math.normalize(-b.Position) : (float2?)null;   // 맵 가운데 = 원점
+            return null;
         }
 
         void StartMove(Entity unit, UnitCore core, float2 slot, int flowSlot, float groupSpeed, OrderKind kind)
@@ -623,6 +674,7 @@ namespace PJ1.Simulation
             UpdateContext();
             _deadThisTick.Clear();
             _hitThisTick.Clear();
+            _rearHitThisTick.Clear();
             _hitsThisTick.Clear();
             _destroyedThisTick.Clear();
             Profile?.Add(Profile.Length - 2, ref t0);
@@ -713,6 +765,7 @@ namespace PJ1.Simulation
             for (int i = 0; i < _damage.Length; i++)
             {
                 _hitThisTick.AddNoResize(_damage[i].Target);
+                if (_damage[i].Rear) _rearHitThisTick.Add(_damage[i].Target);
                 var attacker = _damage[i].Attacker;
                 bool known = attacker != Entity.Null && EntityManager.Exists(attacker) && EntityManager.HasComponent<UnitCore>(attacker);
                 _hitsThisTick.Add(new UnitHit

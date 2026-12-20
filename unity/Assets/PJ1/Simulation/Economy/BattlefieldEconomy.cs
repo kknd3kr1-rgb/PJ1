@@ -443,7 +443,7 @@ namespace PJ1.Simulation
             return queued + (BuildingOf(building).Training >= 0 ? 1 : 0);
         }
 
-        /// <summary>건물에서 병력을 만든다 (비용 선불, 대기열 순서대로 훈련).</summary>
+        /// <summary>건물에서 병력을 만든다 (비용 선불, 대기열 순서대로 훈련). 전투 병종은 한 번에 <see cref="EconomyRules.BatchCount"/> 기 묶음.</summary>
         public TrainResult Train(Entity building, UnitType type)
         {
             if (!IsBuilding(building)) return TrainResult.NotABuilding;
@@ -452,7 +452,7 @@ namespace PJ1.Simulation
             if (!BuildingCatalog.Of(b.Kind).CanTrain(type)) return TrainResult.WrongBuilding;
             if (QueueLength(building) >= EconomyRules.MaxQueue) return TrainResult.QueueFull;
             var economy = EconomyOf(EntityManager.GetComponentData<Team>(building).Value);
-            var cost = EconomyRules.UnitPrice(type);
+            var cost = EconomyRules.BatchPrice(type);
             if (economy == null) return TrainResult.NotEnoughFood;
             switch (economy.Lacks(cost))
             {
@@ -686,8 +686,13 @@ namespace PJ1.Simulation
                 return;
             }
             var type = UnitCatalog.All[b.Training];
-            var trained = Spawn(type, info.Team, info.Position + new float2(0f, -(b.Radius + 2f)), new float2(0f, -1f));
-            EnlistNewUnit(trained, info.Entity);   // 사령부 근처 부대로 자동 편입해 뛰어간다 (부대 단위 운용)
+            int count = EconomyRules.BatchCount(type);   // 묶음 생산: 문 앞에 옆으로 나란히
+            for (int k = 0; k < count; k++)
+            {
+                var at = info.Position + new float2((k - (count - 1) * 0.5f) * 1.2f, -(b.Radius + 2f));
+                var trained = Spawn(type, info.Team, at, new float2(0f, -1f));
+                EnlistNewUnit(trained, info.Entity);   // 사령부 근처 부대로 자동 편입해 뛰어간다 (부대 단위 운용)
+            }
             b.Training = -1;
             b.TrainElapsed = 0f;
         }
@@ -800,7 +805,10 @@ namespace PJ1.Simulation
                 float paid = math.min(need, squad.Food);
                 squad.Food -= paid;
                 economy.Consumed += paid;
-                squad.Starving = st.Out > 0 && paid < need;
+                bool hungry = st.Out > 0 && paid < need;
+                squad.StarvingSeconds = hungry ? (squad.Starving ? squad.StarvingSeconds + elapsed : 0f) : 0f;
+                squad.Starving = hungry;
+                squad.StarvationStage = EconomyRules.StarvationStage(hungry, squad.StarvingSeconds);
                 float room = squad.FoodCapacity - squad.Food;
                 if (room <= 0f) continue;
                 if (st.InSupply * 2 >= st.Members)
@@ -833,7 +841,10 @@ namespace PJ1.Simulation
                 float paid = math.min(need, economy.Food);
                 economy.Food -= paid;
                 economy.Consumed += paid;
-                if (n > 0 && paid < need) starving.Add(economy.Team);
+                bool hungry = n > 0 && paid < need;
+                if (hungry) starving.Add(economy.Team);
+                economy.StarvingSeconds = hungry ? (economy.StarvationStage > 0 ? economy.StarvingSeconds + elapsed : 0f) : 0f;
+                economy.StarvationStage = EconomyRules.StarvationStage(hungry, economy.StarvingSeconds);
                 outTotal.TryGetValue(economy.Team, out int total);
                 economy.OutOfSupplyUnits = total;
                 economy.StarvingUnits = 0;
@@ -844,6 +855,8 @@ namespace PJ1.Simulation
                 var s = strategies[i];
                 s.OutOfSupply = isOut[i];
                 s.Starving = isOut[i] && (squadOf[i] != null ? squadOf[i].Starving : starving.Contains(teams[i].Value));
+                s.StarvationStage = !s.Starving ? (byte)0 : squadOf[i] != null ? squadOf[i].StarvationStage
+                    : _economies.TryGetValue(teams[i].Value, out var te) ? te.StarvationStage : (byte)1;
                 if (s.Starving && _economies.TryGetValue(teams[i].Value, out var e)) e.StarvingUnits++;
                 strategies[i] = s;
             }

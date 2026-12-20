@@ -60,8 +60,15 @@ namespace PJ1.Simulation
         /// <summary>보급 범위(사령부·저장소 반경, 주둔한 요충지) 밖이라 식량을 소비하는 중인지 (<see cref="EconomyRules"/>).</summary>
         public bool OutOfSupply;
 
-        /// <summary>보급 범위 밖인데 팀 식량이 떨어져 굶주리는 중인지. 굶주리면 이동 속도·공격력이 줄어든다.</summary>
+        /// <summary>보급 범위 밖인데 식량(부대 식량, 부대 밖이면 팀 식량)이 떨어져 굶주리는 중인지.</summary>
         public bool Starving;
+
+        /// <summary>부대 앞 방향 (마지막 이동·진형 명령의 방향, 단위 벡터). <see cref="HasFront"/> 가 거짓이면 후방 판정을 하지 않는다 (부대 밖 유닛).</summary>
+        public float2 Front;
+        public bool HasFront;
+
+        /// <summary>굶주림 단계 0·1·2: 공격 속도 ×0.9·×0.8 (<see cref="EconomyRules.StarvingAttackSpeed"/>). 이동 속도는 그대로.</summary>
+        public byte StarvationStage;
 
         public static UnitStrategy Initial => new UnitStrategy { HeldPoint = -1, DamageTakenMultiplier = 1f };
     }
@@ -297,6 +304,7 @@ namespace PJ1.Simulation
         public float2 TargetPosition;
         public float Speed;
         public float Damage;
+        public bool Rear;
     }
 
     /// <summary>이 유닛을 향해 날아가는 중인 투사체 피해 합 (이미 죽을 대상에 또 쏘지 않게).</summary>
@@ -319,6 +327,7 @@ namespace PJ1.Simulation
         public float2 TargetPosition;
         public float Speed;
         public float Damage;
+        public bool Rear;
 
         /// <summary>비행 진행도 0~1 (포물선 표현용).</summary>
         public float Progress
@@ -341,6 +350,9 @@ namespace PJ1.Simulation
         public Entity Attacker;
         public byte AttackerTeam;
         public int AttackerTeamIndex;
+
+        /// <summary>후방 공격이었는지 (<see cref="CombatRules.IsRear"/>, 화면 표시용 <see cref="Battlefield.RearHitThisTick"/>).</summary>
+        public bool Rear;
     }
 
     /// <summary>

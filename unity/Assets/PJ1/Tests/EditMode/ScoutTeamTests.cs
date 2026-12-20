@@ -87,7 +87,9 @@ namespace PJ1.Tests
             Run(field, EconomyRules.UnitCost(UnitCatalog.Scout).Seconds + EconomyRules.UnitCost(UnitCatalog.Swordsman).Seconds + 2f);
 
             var scout = field.UnitsOf(0).Single(field.IsScoutUnit);
-            var sword = field.UnitsOf(0).Single(u => field.TypeOf(u).Id == UnitCatalog.Swordsman.Id);
+            var swords = field.UnitsOf(0).Where(u => field.TypeOf(u).Id == UnitCatalog.Swordsman.Id).ToList();
+            Assert.That(swords.Count, Is.EqualTo(EconomyRules.BatchSize), "검병은 4기 묶음, 정찰병은 한 기");
+            var sword = swords[0];
             Assert.That(field.ScoutsOf(0).TeamOf(scout)?.Index, Is.EqualTo(0));
             Assert.That(field.SquadsOf(0).SquadOf(scout), Is.Null);
             Assert.That(field.SquadsOf(0).SquadOf(sword), Is.Not.Null);
