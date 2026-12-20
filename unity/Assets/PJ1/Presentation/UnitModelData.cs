@@ -12,13 +12,13 @@ namespace PJ1.Presentation
     /// 원본: KayKit Adventurers·Character Animations (Kay Lousberg, CC0), Quaternius Horse (CC0).
     /// <list type="bullet">
     /// <item>뼈 텍스처: 행 = 동작 한 장면(24fps), 열 = 뼈마다 3x4 행렬 세 칸. 뼈 순서는 [서 있는 사람 23][말 탄 사람 23][말].</item>
-    /// <item>동작 묶음(Clip): 시작 행·장면 수·길이(초).</item>
+    /// <item>동작 묶음(Clip): 시작 행·장면 수·길이(초)·맞는 순간(0~1, 판 2부터. 공격 동작에서 무기가 몸 앞으로 가장 멀리 나간 장면).</item>
     /// <item>부품: 사람 몸·머리·팔다리·모자, 손에 쥐는 물건(손잡이 뼈 기준 좌표), 말. 각각 LOD 3단계.</item>
     /// </list>
     /// </summary>
     public sealed class UnitModelData
     {
-        public struct Clip { public int Start, Frames; public float Seconds; }
+        public struct Clip { public int Start, Frames; public float Seconds, Impact; }
 
         public sealed class PartLod
         {
@@ -70,7 +70,7 @@ namespace PJ1.Presentation
             using var r = new BinaryReader(new MemoryStream(bytes));
             if (Encoding.ASCII.GetString(r.ReadBytes(4)) != "PJU1") throw new InvalidDataException("units.bytes 형식이 아님");
             var d = new UnitModelData();
-            r.ReadInt32();   // 판 번호
+            int version = r.ReadInt32();
             int nb = r.ReadInt32(), nh = r.ReadInt32();
             d.HumanBones = new string[nb];
             for (int i = 0; i < nb; i++) d.HumanBones[i] = Str(r);
@@ -100,7 +100,7 @@ namespace PJ1.Presentation
             for (int i = 0; i < clips; i++)
             {
                 string name = Str(r);
-                d.Clips[name] = new Clip { Start = r.ReadInt32(), Frames = r.ReadInt32(), Seconds = r.ReadSingle() };
+                d.Clips[name] = new Clip { Start = r.ReadInt32(), Frames = r.ReadInt32(), Seconds = r.ReadSingle(), Impact = version >= 2 ? r.ReadSingle() : 0f };
             }
 
             int parts = r.ReadInt32();

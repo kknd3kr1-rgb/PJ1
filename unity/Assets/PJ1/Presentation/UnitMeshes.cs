@@ -41,6 +41,7 @@ namespace PJ1.Presentation
             m.SetFloat("_VatFps", d.Fps);
             var death = d.Clips["death"];
             m.SetVector("_DeathClip", new Vector4(death.Start, death.Frames, 0, 0));
+            if (d.Clips.TryGetValue("hit", out var hit)) m.SetVector("_HitClip", new Vector4(hit.Start, hit.Frames, 0, 0));
         }
 
         public static Mesh Build(UnitType type, UnitSkin skin, int lod = 0)

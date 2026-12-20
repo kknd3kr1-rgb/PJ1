@@ -4,7 +4,7 @@
 import sys, io, struct, colorsys
 import numpy as np
 sys.path.insert(0, sys.argv[1])
-from gltf import Gltf, quat_to_mat, trs
+from gltf import Gltf, quat_to_mat, trs, slerp
 from simplify import weld, simplify
 from PIL import Image
 
@@ -149,7 +149,22 @@ BLOCKS = [
     ('atk_xbow', ('CombatRanged', 'Ranged_2H_Shoot'), 'same', None, 'frac', 1.0),
     ('atk_xbow1', ('CombatRanged', 'Ranged_1H_Shoot'), 'same', None, 'frac', 1.0),
     ('death', ('General', 'Death_A'), 'same', 'Death', 'frac', 1.0),   # 쓰러지기 (마지막 장면에서 멈춰 누워 있다)
+    ('hit', ('General', 'Hit_A'), 'same', None, 'frac', 1.0),   # 맞고 움찔
 ]
+
+# 근접 공격은 윗몸 회전을 첫 장면 자세에서 이 배율만큼 더 크게 (뒤로 더 젖혔다가 더 크게 휘두른다)
+MELEE_AMP = 1.2
+HIT_AMP = 2.0   # Hit_A 는 움찔이 작아 두 배로
+HAND = BONES.index('hand.r')
+
+
+def amplify(loc, ref, k):
+    out = dict(loc)
+    for b in BONES:
+        if b not in LOWER and b in loc and b in ref:
+            T, R, S = loc[b]
+            out[b] = (T, slerp(np.asarray(ref[b][1], float), np.asarray(R, float), k), S)
+    return out
 
 
 def sample_t(file, clip, u, mode, secs):
@@ -165,11 +180,17 @@ for name, stand, upper, hclip, mode, secs in BLOCKS:
     frames = max(4, int(round(secs * FPS))) if mode == 'time' else max(8, int(round(clip_len(*stand) * FPS)))
     start = len(rows)
     hlen = horse.anim_length(horse.anim(hclip)) if hclip else 0
+    amp = MELEE_AMP if name.startswith('atk_') and 'bow' not in name else HIT_AMP if name == 'hit' else 1.0
+    ref = human_local(stand[0], stand[1], 0.0)
+    hand = []
     for f in range(frames):
         u = f / frames
         # 서 있는 사람
         loc = human_local(stand[0], stand[1], sample_t(stand[0], stand[1], u, mode, secs))
-        Ks = human_skin(human_world(loc))
+        if amp != 1.0: loc = amplify(loc, ref, amp)
+        Wst = human_world(loc)
+        hand.append(Wst[HAND][:3, 3])
+        Ks = human_skin(Wst)
         # 말
         if hclip:
             ht = (u * secs) % hlen if mode == 'time' else u * hlen
@@ -182,6 +203,7 @@ for name, stand, upper, hclip, mode, secs in BLOCKS:
         mix = dict(sit)
         if upper == 'same':
             up = human_local(stand[0], stand[1], sample_t(stand[0], stand[1], u, mode, secs))
+            if amp != 1.0: up = amplify(up, ref, amp)
             for b in BONES:
                 if b not in LOWER and b in up:
                     mix[b] = up[b]
@@ -195,8 +217,12 @@ for name, stand, upper, hclip, mode, secs in BLOCKS:
         shift = np.eye(4); shift[:3, 3] = -hips_final
         Km = [place @ shift @ k for k in Km]
         rows.append(Ks + Km + Kh)
-    clips.append((name, start, frames, secs if mode == 'time' else clip_len(*stand)))
-    print('clip', name, start, frames)
+    # 맞는 순간: 오른손이 몸 앞으로 가장 멀리 나간 장면 (휘두르기·찌르기 끝). 활·석궁은 시위를 놓는 첫 장면. 게임은 이 장면을 피해 순간에 맞춘다
+    impact = 0.0
+    if name.startswith('atk_'):
+        impact = 0.0 if 'bow' in name else int(np.argmax([h[2] for h in hand])) / frames
+    clips.append((name, start, frames, secs if mode == 'time' else clip_len(*stand), impact))
+    print('clip', name, start, frames, 'impact', round(impact, 2))
 
 NBT = NB * 2 + len(HBONES)
 tex = np.zeros((len(rows), NBT * 3, 4), dtype=np.float32)
@@ -420,15 +446,15 @@ def wstr(f, s):
     b = s.encode('utf-8'); f.write(struct.pack('<H', len(b))); f.write(b)
 
 with open(OUT, 'wb') as f:
-    f.write(b'PJU1'); f.write(struct.pack('<iii', 1, NB, len(HBONES)))
+    f.write(b'PJU1'); f.write(struct.pack('<iii', 2, NB, len(HBONES)))
     for b in BONES: wstr(f, b)
     for b in HBONES: wstr(f, b)
     for m in BIND: f.write(m[:3, :4].astype('<f4').tobytes())
     f.write(struct.pack('<iif', len(rows), NBT * 3, FPS))
     f.write(tex.astype('<f2').tobytes())   # 반정밀도 (RGBAHalf 텍스처 그대로)
     f.write(struct.pack('<i', len(clips)))
-    for name, start, frames, secs in clips:
-        wstr(f, name); f.write(struct.pack('<iif', start, frames, secs))
+    for name, start, frames, secs, impact in clips:
+        wstr(f, name); f.write(struct.pack('<iiff', start, frames, secs, impact))
     f.write(struct.pack('<i', len(PARTS)))
     tot = [0, 0, 0]
     for name, kind, lods in PARTS:

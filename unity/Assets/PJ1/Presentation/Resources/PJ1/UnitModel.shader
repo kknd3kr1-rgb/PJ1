@@ -23,13 +23,14 @@ Shader "PJ1/UnitModel"
             {
                 float4 posYaw;   // xyz = 발밑 월드 위치, w = 바라보는 방향 (라디안)
                 float4 color;    // rgb = 팀 색 (선형), a = 크기 배율
-                float4 anim;     // x = 걷기, y = 공격 진행, z = 걸음 위상, w = 맞음 번쩍임 0~1
+                float4 anim;     // x = 걷기, y = 공격 진행, z = 걸음 위상, w = 맞음 1→0 (0.45초, UnitRenderer.HitReactSeconds) — 앞 0.12초 번쩍임 0~1
             };
             StructuredBuffer<Inst> _Instances;
             int _InstanceOffset;
             Texture2D<float4> _BoneTex;
             float _VatFps;
             float4 _DeathClip;   // x = 쓰러지기 시작 행, y = 장면 수
+            float4 _HitClip;     // x = 맞고 움찔 시작 행, y = 장면 수 (0 이면 없음)
 
             struct Attributes
             {
@@ -61,6 +62,8 @@ Shader "PJ1/UnitModel"
                     row = _DeathClip.x + min(floor(inst.anim.y * _DeathClip.y), _DeathClip.y - 1.0);
                 else if (inst.anim.y < 1.0)
                     row = v.clip.x + min(floor(inst.anim.y * v.clip.y), v.clip.y - 1.0);
+                else if (inst.anim.w > 0.0 && inst.anim.x < 0.5 && _HitClip.y > 0.0)   // 서서 맞으면 움찔 동작
+                    row = _HitClip.x + min(floor((1.0 - inst.anim.w) * _HitClip.y), _HitClip.y - 1.0);
                 else if (inst.anim.x > 0.5)
                     row = v.move.x + min(floor(frac(inst.anim.z * 0.15915494) * v.move.y), v.move.y - 1.0);
                 else
@@ -78,6 +81,9 @@ Shader "PJ1/UnitModel"
                 float3 n = w * float3(dot(a0.xyz, v.normalOS), dot(a1.xyz, v.normalOS), dot(a2.xyz, v.normalOS))
                          + (1 - w) * float3(dot(b0.xyz, v.normalOS), dot(b1.xyz, v.normalOS), dot(b2.xyz, v.normalOS));
 
+                // 맞음: 윗몸을 뒤로 젖힌다 (높을수록 더, 공격·이동 중에도)
+                float flinch = inst.anim.x < -0.5 ? 0.0 : sin(3.14159265 * (1.0 - inst.anim.w)) * step(0.001, inst.anim.w);
+                p.z -= flinch * 0.14 * max(p.y, 0.0);
                 float s = sin(inst.posYaw.w), c = cos(inst.posYaw.w);
                 p *= inst.color.a;
                 float3 world = float3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c) + inst.posYaw.xyz;
@@ -87,7 +93,7 @@ Shader "PJ1/UnitModel"
                 o.positionCS = TransformWorldToHClip(world);
                 float3 base = pow(abs(v.color.rgb), 2.2);   // 팔레트 색은 sRGB 로 저장돼 있다
                 float3 col = lerp(base, saturate(v.color.rgb * 1.15) * inst.color.rgb, step(0.5, v.color.a));   // 팀 색 면: 밝기(sRGB)만 곱해 팀 색이 바래지 않게
-                o.color = lerp(col * SunShade(wn), float3(1.0, 0.95, 0.85), inst.anim.w * 0.7);   // 맞음: 잠깐 밝게 번쩍
+                o.color = lerp(col * SunShade(wn), float3(1.0, 0.95, 0.85), saturate((inst.anim.w - 0.73) / 0.27) * 0.7);   // 맞음: 잠깐 밝게 번쩍
                 o.fog = SoftFogLod(inst.posYaw.xz, 0);
                 return o;
             }

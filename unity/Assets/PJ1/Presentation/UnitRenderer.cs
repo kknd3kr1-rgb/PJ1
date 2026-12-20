@@ -122,6 +122,7 @@ namespace PJ1.Presentation
         private EntityQuery _units;
         private World _queryWorld;
         private NativeArray<float4> _teamColors;
+        private NativeArray<float2> _attackClips;   // 메시 번호마다 (공격 동작 길이 초, 맞는 순간 0~1)
         private NativeArray<byte> _noVision;
         // 맞음 표시: 엔티티 번호마다 지난 프레임 체력·판 번호·마지막으로 맞은 시각
         private NativeArray<float> _lastHp, _hitTime;
@@ -136,8 +137,29 @@ namespace PJ1.Presentation
         public const byte WorkGathering = 1, WorkCarrying = 2, WorkStone = 4;
         /// <summary>이번 프레임에 그린 일꾼 짐 수.</summary>
         public int LoadsDrawn => _loadCount.IsCreated ? _loadCount[0] : 0;
-        /// <summary>맞은 유닛이 밝게 번쩍이는 시간(초).</summary>
-        public const float HitFlashSeconds = 0.12f;
+        /// <summary>맞은 유닛이 반응하는 시간(초): 앞 0.12초 번쩍임, 서 있으면 움찔 동작, 늘 윗몸을 뒤로 젖힘 (셰이더 PJ1/UnitModel).</summary>
+        public const float HitReactSeconds = 0.45f;
+        /// <summary>근접 공격이 맞는 순간 앞으로 내딛는 거리(m).</summary>
+        public const float LungeMeters = 0.12f;
+        /// <summary>다음 공격이 늦어져도(사거리 밖 등) 맞는 자세로 기다리는 최대 시간(초).</summary>
+        public const float WindupGrace = 0.25f;
+
+        /// <summary>
+        /// 공격 동작 진행 (0~1, 1 = 공격 아님). 동작의 맞는 장면(<paramref name="impact"/>)이 피해 순간(TimeSinceAttack = 0)과 같도록
+        /// 앞부분(젖히기)은 다음 공격 전에, 뒷부분(마무리)은 공격 뒤에 둔다. 동작이 공격 간격보다 길면 빨리 튼다.
+        /// </summary>
+        public static float AttackProgress(bool hasTarget, bool moving, float timeSinceAttack, float cooldown, float attackCooldown, float clipSeconds, float impact)
+        {
+            if (!hasTarget) return 1f;
+            float len = math.max(0.05f, math.min(clipSeconds, math.max(0.3f, attackCooldown * 0.95f)));
+            if (timeSinceAttack < (1f - impact) * len) return impact + timeSinceAttack / len;
+            if (!moving && cooldown < impact * len && cooldown > -WindupGrace) return impact - math.max(cooldown, 0f) / len;
+            return 1f;
+        }
+
+        /// <summary>근접 공격 내딛기 (0~1): 맞는 장면에서 가장 크다.</summary>
+        public static float Lunge(float progress, float impact) =>
+            progress >= 1f ? 0f : math.exp(-math.square((progress - impact) / 0.15f));
 
         public void Init(TerrainRenderer terrain, RtsCameraController camera)
         {
@@ -296,7 +318,7 @@ namespace PJ1.Presentation
                     TypeCount = _typeCount,
                     Alpha = math.saturate(TickAlpha),
                     Viewer = ViewerTeam, Vision = vision,
-                    TeamColors = _teamColors,
+                    TeamColors = _teamColors, AttackClips = _attackClips,
                     Corner = _terrain.CornerHeights,
                     MapW = _terrain.Map.Width, MapH = _terrain.Map.Height, CellSize = _terrain.Map.CellSize,
                     ViewMin = new float2(view.xMin, view.yMin), ViewMax = new float2(view.xMax, view.yMax),
@@ -334,6 +356,7 @@ namespace PJ1.Presentation
             if (_instances.IsCreated) { _instances.Dispose(); _sorted.Dispose(); _keys.Dispose(); }
             if (_starts.IsCreated) _starts.Dispose();
             if (_teamColors.IsCreated) _teamColors.Dispose();
+            if (_attackClips.IsCreated) _attackClips.Dispose();
             if (_noVision.IsCreated) _noVision.Dispose();
             if (_lastHp.IsCreated) { _lastHp.Dispose(); _hitTime.Dispose(); _lastVersion.Dispose(); }
             if (_corpses.IsCreated) _corpses.Dispose();
@@ -373,6 +396,7 @@ namespace PJ1.Presentation
             public int Viewer;
             [ReadOnly] public NativeArray<byte>.ReadOnly Vision;   // 길이 0 이면 안개 없음
             [ReadOnly] public NativeArray<float4> TeamColors;
+            [ReadOnly] public NativeArray<float2> AttackClips;
             [ReadOnly] public NativeArray<float> Corner;
             public int MapW, MapH;
             public float CellSize;
@@ -414,8 +438,13 @@ namespace PJ1.Presentation
                     float yaw = math.atan2(f.x, f.y);
                     var motion = Motions[i];
                     var combat = Combats[i];
-                    // 방금 친 유닛은 0 부터 커지며 셰이더가 내려친다. 대상이 없으면 쉬는 자세
-                    float attack = combat.Target != Entity.Null ? math.min(combat.TimeSinceAttack, 1f) : 1f;
+                    int type = math.clamp(Cores[i].TypeId, 0, TypeCount - 1);   // 능력치로만 만든 유닛(-1)은 첫 병종 모양
+                    int key = math.min(team, TeamColors.Length - 1) * TypeCount + type;
+                    // 무기가 맞는 장면이 피해 순간(= 칼 궤적 효과)과 같도록 젖히기는 공격 전에, 마무리는 공격 뒤에
+                    var clip = AttackClips[key];
+                    float attack = AttackProgress(combat.Target != Entity.Null, motion.IsMoving, combat.TimeSinceAttack, combat.Cooldown,
+                        Cores[i].Stats.AttackCooldown, clip.x, clip.y);
+                    if (Cores[i].Stats.ProjectileSpeed <= 0f) p += f * (LungeMeters * Lunge(attack, clip.y));   // 근접: 맞는 순간 한 발 내딛기
                     float stride = Cores[i].Stats.Mounted ? RideStrideLength : StrideLength;
                     float phase = motion.DistanceTravelled / stride * 6.2831853f;
 
@@ -438,13 +467,12 @@ namespace PJ1.Presentation
                             };
                         }
                     }
-                    int type = math.clamp(Cores[i].TypeId, 0, TypeCount - 1);   // 능력치로만 만든 유닛(-1)은 첫 병종 모양
-                    Keys[n] = math.min(team, TeamColors.Length - 1) * TypeCount + type;
+                    Keys[n] = key;
                     Out[n++] = new InstanceData
                     {
                         PosYaw = new float4(p.x, h, p.y, yaw),
                         Color = TeamColors[math.min(team, TeamColors.Length - 1)],
-                        Anim = new float4(motion.IsMoving ? 1f : 0f, attack, phase, math.saturate(1f - (Now - HitTime[e.Index]) / HitFlashSeconds)),
+                        Anim = new float4(motion.IsMoving ? 1f : 0f, attack, phase, math.saturate(1f - (Now - HitTime[e.Index]) / HitReactSeconds)),
                     };
                 }
                 // 시체: 같은 (팀, 병종) 메시로 쓰러지는 동작(anim.x = -1, y = 진행)을 그린다
@@ -509,6 +537,8 @@ namespace PJ1.Presentation
             var skins = Skins ?? SkinSettings.ForTeams(teams, ViewerTeam >= 0 ? ViewerTeam : 0, 1u);
             var cache = new System.Collections.Generic.Dictionary<(int, UnitSkin), Mesh>();   // LOD 마다 따로
             var meshes = new Mesh[teams * _typeCount];
+            if (_attackClips.IsCreated) _attackClips.Dispose();
+            _attackClips = new NativeArray<float2>(meshes.Length, Allocator.Persistent);
             for (int t = 0; t < teams; t++)
                 for (int i = 0; i < _typeCount; i++)
                 {
@@ -516,6 +546,8 @@ namespace PJ1.Presentation
                     skin = UnitSkinCatalog.ByType[i].Sanitize(skin);
                     if (!cache.TryGetValue((i, skin), out var mesh)) cache[(i, skin)] = mesh = UnitMeshes.Build(types[i], skin, lod);
                     meshes[t * _typeCount + i] = mesh;
+                    var atk = UnitModelData.Shared.Clips[UnitMeshes.AttackClip(skin.Weapon)];
+                    _attackClips[t * _typeCount + i] = new float2(atk.Seconds, atk.Impact);
                 }
             return meshes;
         }

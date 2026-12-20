@@ -118,6 +118,10 @@ namespace PJ1.EditorTools
                 markers.ShowBuildSite(BuildingKind.Farm, corner);
                 Check(markers.SiteCellCount > 0 && markers.SiteBadCount == markers.SiteCellCount, $"탐색 안 한 맵 구석은 모든 칸이 빨강 ({markers.SiteBadCount}/{markers.SiteCellCount})");
 
+                // 유닛 공격 동작 (사용자 요청 2026-12-20): 맞는 장면이 피해 순간이고 맞음 동작이 있다
+                Check(UnitModelData.Shared.Clips.ContainsKey("hit") && UnitModelData.Shared.Clips["atk_2h_chop"].Impact > 0.1f
+                      && System.Math.Abs(UnitRenderer.AttackProgress(true, false, 0f, 1f, 1f, 1f, 0.5f) - 0.5f) < 1e-4f, "공격 동작 맞는 순간·맞음 동작");
+
                 // 전투·작업 효과 (사용자 요청 2026-12-19): 그림 묶음 9가지가 읽히고, 띄우면 그려지고, 다 돌면 사라진다
                 var fx = FxEffects.Current;
                 Check(fx != null && System.Enum.GetValues(typeof(FxKind)).Cast<FxKind>().All(fx.Loaded), $"효과 그림 묶음 {FxEffects.KindCount}가지 읽힘");

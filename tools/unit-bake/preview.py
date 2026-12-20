@@ -20,7 +20,7 @@ def load(path):
     tex = arr('<f2', rows * width * 4).astype(np.float32).reshape(rows, width, 4)
     clips = {}
     for _ in range(rd('i')[0]):
-        nm = rs(); clips[nm] = rd('iif')
+        nm = rs(); clips[nm] = rd('iiff' if ver >= 2 else 'iif')   # 판 2: 마지막 = 맞는 순간(0~1)
     parts = {}
     for _ in range(rd('i')[0]):
         nm = rs(); kind, nl = rd('ii'); lods = []
@@ -133,9 +133,26 @@ if __name__ == '__main__':
             (rg, 0, True, c['atk_bow'][0] + 12, -1.0, 1150),
             (kn, 2, True, c['ride'][0] + 9, -1.57, 1380),
         ]
-    for names, lod, mounted, row, yaw, x in scenes:
+    if len(sys.argv) > 3 and sys.argv[3] == 'strip':   # strip <동작> [<동작>...]: 동작마다 한 줄에 8장면, 맞는 장면은 빨간 밑줄
+        names = sys.argv[4:]
+        Ht = 300 * len(names)
+        img = np.full((Ht, Wd, 3), 0.45); img[:, :] = [0.42, 0.5, 0.36]
+        zb = np.full((Ht, Wd), 1e9)
+        scenes = []
+        for k, nm in enumerate(names):
+            st, fr = c[nm][0], c[nm][1]
+            imp = c[nm][3] if len(c[nm]) > 3 else 0
+            who = ranger if 'bow' in nm else rogue if '2h' in nm else knight
+            for j in range(8):
+                f = int(round(j * (fr - 1) / 7))
+                scenes.append((who, 0, False, st + f, -1.1, 95 + j * 185, 260 + k * 300))
+                if imp and abs(f / fr - imp) < 0.5 / 7 * (fr - 1) / fr + 1e-9:
+                    img[268 + k * 300:274 + k * 300, 30 + j * 185:160 + j * 185] = [0.85, 0.1, 0.1]
+    for sc in scenes:
+        names, lod, mounted, row, yaw, x = sc[:6]
+        y = sc[6] if len(sc) > 6 else 640
         P, N, C, B, I = assemble(D, names, lod, mounted, slots)
         P, N = skin(D, row, P, N, B)
-        render(img, zb, P, N, C, I, yaw, 0.45, 95, x, 640)
+        render(img, zb, P, N, C, I, yaw, 0.45, 95 if len(sc) < 7 else 75, x, y)
         print(names[0], 'lod', lod, 'tris', len(I), 'height', round(P[:, 1].max(), 2))
     Image.fromarray((img * 255).astype(np.uint8)).save(out)
