@@ -372,6 +372,14 @@ namespace PJ1.Simulation
         /// <summary>지금까지 부서진 건물 수 (확인용).</summary>
         public int BuildingsDestroyed { get; private set; }
 
+        readonly List<DestroyedBuilding> _destroyedThisTick = new List<DestroyedBuilding>();
+
+        /// <summary>
+        /// 이번 틱에 부서져 지워진 건물 (위치·종류·팀·반경·완성 여부, 건물 Id 순). 화면의 잔해 표시용 읽기 전용, 다음 틱 시작에 비운다.
+        /// <see cref="Ticked"/> 이벤트 때 채워져 있다.
+        /// </summary>
+        public IReadOnlyList<DestroyedBuilding> DestroyedBuildingsThisTick => _destroyedThisTick;
+
         /// <summary>체력이 0 이하인 건물을 없앤다 (틱마다, 건물이 있을 때만).</summary>
         void RemoveDestroyedBuildings()
         {
@@ -392,6 +400,12 @@ namespace PJ1.Simulation
             for (int i = 0; i < entities.Length; i++)
             {
                 if (healths[i].Value > 0f) continue;
+                _destroyedThisTick.Add(new DestroyedBuilding
+                {
+                    Entity = entities[i], Id = buildings[i].Id, Kind = buildings[i].Kind, Team = teams[i].Value,
+                    Position = EntityManager.GetComponentData<Position>(entities[i]).Value, Radius = buildings[i].Radius,
+                    Complete = buildings[i].Complete, Level = buildings[i].Level,
+                });
                 if (buildings[i].Complete && EconomyRules.CapacityOf(buildings[i]) > 0f) lostCapacity.Add(teams[i].Value);
                 wallsRemoved |= ClearWall(entities[i]);
                 wallsRemoved |= ClearFootprint(entities[i]);
@@ -402,6 +416,7 @@ namespace PJ1.Simulation
                 removed = true;
             }
             if (!removed) return;
+            _destroyedThisTick.Sort((a, b) => a.Id.CompareTo(b.Id));
             if (wallsRemoved) RefreshTerrain();
             RecomputeCapacity();
             foreach (var e in _economies.Values)

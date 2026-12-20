@@ -109,5 +109,32 @@ namespace PJ1.Tests
             }
             Assert.That(total, Is.EqualTo(80 - field.CountAlive(0) - field.CountAlive(1)), "죽은 기록 수가 실제로 죽은 수와 다름");
         }
+
+        [Test]
+        public void 체력이_0_인_건물은_다음_틱_부서진_건물_목록에_하나_들고_그다음_틱에_비워진다()
+        {
+            using var field = new Battlefield(new TerrainMap(40, 40, 2f));
+            field.StartEconomy(1);
+            var barracks = field.SpawnBuilding(BuildingKind.Barracks, 1, new float2(6, -4));
+            field.SpawnBuilding(BuildingKind.Farm, 1, new float2(-20, 20));   // 남는 건물
+            field.Tick();
+            Assert.That(field.DestroyedBuildingsThisTick.Count, Is.EqualTo(0));
+
+            field.EntityManager.SetComponentData(barracks, new Health { Value = 0f });
+            int seen = -1;
+            field.Ticked += () => seen = field.DestroyedBuildingsThisTick.Count;
+            field.Tick();
+            Assert.That(seen, Is.EqualTo(1), "Ticked 때 채워져 있음");
+            var d = field.DestroyedBuildingsThisTick.Single();
+            Assert.That(d.Kind, Is.EqualTo(BuildingKind.Barracks));
+            Assert.That(d.Team, Is.EqualTo(1));
+            Assert.That(math.distance(d.Position, new float2(6, -4)), Is.LessThan(0.01f));
+            Assert.That(d.Radius, Is.EqualTo(BuildingCatalog.Barracks.Radius));
+            Assert.That(d.Complete, Is.True);
+            Assert.That(field.IsBuilding(barracks), Is.False, "엔티티는 지워짐");
+
+            field.Tick();
+            Assert.That(field.DestroyedBuildingsThisTick.Count, Is.EqualTo(0), "다음 틱에 비움");
+        }
     }
 }

@@ -624,6 +624,7 @@ namespace PJ1.Simulation
             _deadThisTick.Clear();
             _hitThisTick.Clear();
             _hitsThisTick.Clear();
+            _destroyedThisTick.Clear();
             Profile?.Add(Profile.Length - 2, ref t0);
             for (int i = 0; i < _systems.Length; i++)
             {
