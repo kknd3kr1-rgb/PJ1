@@ -191,7 +191,9 @@ namespace PJ1.Presentation
                 var d = dead[i];
                 if (Seen(d.Position)) Spawn(FxKind.Fall, d.Position, Hash01(d.Id) > 0.5f, FxRules.FallScale(d.TypeId));
             }
-            // 무너진 건물 먼지 덩이·연기(FxKind.Collapse)는 부서진 건물 목록(코딩 세션 작업)이 커밋되면 여기서 띄운다
+            // 무너진 건물: 먼지 덩이·연기
+            foreach (var d in field.DestroyedBuildingsThisTick)
+                if (field.VisionOf(_game.PlayerTeam).IsVisible(d.Position)) Spawn(FxKind.Collapse, d.Position, false, math.max(1f, d.Radius / 5f));
         }
 
         static float2 Jitter(int i, float r)
