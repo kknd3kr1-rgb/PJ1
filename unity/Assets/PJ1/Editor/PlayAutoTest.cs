@@ -327,8 +327,10 @@ namespace PJ1.EditorTools
                 Object.DestroyImmediate(outline.gameObject);
             }
 
-            // 부서진 건물 잔해: 체력 0 건물 → 다음 틱 잔해 하나 → 30초 뒤 사라짐
+            // 부서진 건물 잔해: 체력 0 건물 → 다음 틱 잔해 하나 + 무너짐 먼지·연기 효과 하나 → 30초 뒤 잔해 사라짐
             {
+                var collapseFx = FxEffects.Current;
+                int collapse0 = collapseFx != null ? collapseFx.CountOf(FxKind.Collapse) : -1;
                 var rubble = new GameObject("시험 건물 잔해").AddComponent<BuildingRubble>();
                 rubble.transform.SetParent(game.transform);
                 rubble.Init(game);
@@ -337,6 +339,8 @@ namespace PJ1.EditorTools
                 field.EntityManager.SetComponentData(doomed, new Health { Value = 0f });
                 field.Tick();
                 Check(rubble.Count == 1, $"부서진 건물 1채 → 잔해 {rubble.Count}개");
+                int collapse1 = collapseFx != null ? collapseFx.CountOf(FxKind.Collapse) : -1;
+                Check(collapseFx != null && collapse1 == collapse0 + 1, $"부서진 우리 건물 1채 → 무너짐 먼지·연기 {collapse1 - collapse0}개");
                 rubble.Advance(BuildingRubble.Lifetime + 0.1f);
                 Check(rubble.Count == 0, $"{BuildingRubble.Lifetime}초 뒤 잔해 사라짐 (남은 {rubble.Count}개)");
                 Object.DestroyImmediate(rubble.gameObject);
