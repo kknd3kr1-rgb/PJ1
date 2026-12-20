@@ -21,6 +21,7 @@ namespace PJ1.Presentation
             var color = profile.Add<ColorAdjustments>(true);
             color.saturation.Override(8f);
             color.contrast.Override(6f);
+            color.postExposure.Override(0.75f);   // 풀밭 목표 0.45~0.50: 0 일 때 0.37, 0.35 일 때 0.415 (8-bright) → 화면 명도 ≈ 선형^0.5 로 잡아 0.75
             var vignette = profile.Add<Vignette>(true);
             vignette.intensity.Override(0.1f);
             vignette.smoothness.Override(0.5f);

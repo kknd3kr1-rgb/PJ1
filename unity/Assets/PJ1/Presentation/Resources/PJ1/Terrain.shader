@@ -130,7 +130,7 @@ Shader "PJ1/Terrain"
                 c = lerp(c, _SandCol.rgb * lerp(1.0, dirtT, 0.35) * (0.92 + 0.1 * m), sand * (1.0 - water));
                 float depth = smoothstep(0.88, 1.0, wv);
                 float ripple = vnoise(q * 1.3 + _Time.y * float2(0.35, 0.22)) * 0.6 + vnoise(q * 3.1 - _Time.y * float2(0.2, 0.4)) * 0.4;
-                float3 wc = lerp(_WaterShallow.rgb, _WaterDeep.rgb, depth) * 2.4;   // 빛·후처리 뒤 남색으로 가라앉지 않게 (색표 명도 0.36~0.42: ×1.35 일 때 0.28, ×1.9 일 때 0.33)
+                float3 wc = lerp(_WaterShallow.rgb, _WaterDeep.rgb, depth) * 4.3;   // 빛·후처리 뒤 남색으로 가라앉지 않게 (색표 명도 0.36~0.42: 후처리 줄인 뒤 ×2.4 는 0.22, ×3.4·노출 0.35 는 0.30)
                 wc += smoothstep(0.62, 0.85, ripple) * 0.12;                 // 반짝이는 잔물결
                 wc = lerp(wc, wc * 0.8, smoothstep(0.83, 0.86, wv) - smoothstep(0.86, 0.9, wv));   // 물가 젖은 띠
                 c = lerp(c, wc, water);

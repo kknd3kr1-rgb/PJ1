@@ -17,7 +17,7 @@ namespace PJ1.Presentation
         private PlayGame _game;
         private InstanceBatch[] _batches;
         private NativeArray<InstanceData>[] _instances;
-        private int _foundation, _frame, _roadStakes, _roadMound, _post, _gate, _smoke;
+        private int _foundation, _frame, _roadStakes, _roadMound, _post, _gate, _smoke, _shadow;
 
         /// <summary>피해 표시 (docs/building-design.md 4장): 체력이 이 비율 아래면 그을림, 다음 비율 아래면 연기 기둥.</summary>
         public const float ScorchBelow = 0.66f, SmokeBelow = 0.33f;   // 기획 기준 (graphics-plan): 그을림 66%·연기 33% 아래
@@ -31,15 +31,18 @@ namespace PJ1.Presentation
             var material = new Material(Resources.Load<Shader>("PJ1/Instanced")) { name = "PJ1 Buildings" };
             material.SetFloat("_WalkFreq", 0f);
             // 종류마다 하나 + 산성 2단계 이상은 반경이 달라 단계마다 하나 더
-            int kinds = BuildingCatalog.All.Count, batches = kinds + EconomyRules.MaxFortressLevel - 1 + 7;   // + 기초·뼈대·길 말뚝·길 흙더미·목책 기둥·성문·연기
-            _foundation = batches - 7; _frame = batches - 6; _roadStakes = batches - 5; _roadMound = batches - 4; _post = batches - 3; _gate = batches - 2; _smoke = batches - 1;
+            int kinds = BuildingCatalog.All.Count, batches = kinds + EconomyRules.MaxFortressLevel - 1 + 8;   // + 기초·뼈대·길 말뚝·길 흙더미·목책 기둥·성문·연기·발밑 그림자
+            _shadow = batches - 8; _foundation = batches - 7; _frame = batches - 6; _roadStakes = batches - 5; _roadMound = batches - 4; _post = batches - 3; _gate = batches - 2; _smoke = batches - 1;
             _batches = new InstanceBatch[batches];
             _instances = new NativeArray<InstanceData>[batches];
+            // 발밑 그림자 (그래픽 2단계): 건물은 지형 칸이 아니라 구운 그늘(SunVisibility)에 안 들어가 유닛 발밑 그림자 판을 크게 쓴다
+            var shadowMat = new Material(Resources.Load<Shader>("PJ1/UnitShadow")) { name = "PJ1 Building Shadow" };
             for (int k = 0; k < batches; k++)
             {
-                var mesh = k == _smoke ? SmokeMesh() : k == _post ? PostMesh() : k == _gate ? GateMesh() : k == _foundation ? FoundationMesh() : k == _frame ? FrameMesh() : k == _roadStakes ? RoadStakesMesh() : k == _roadMound ? RoadMoundMesh()
+                var mesh = k == _shadow ? new Mesh { name = "PJ1 Building Shadow", vertices = new[] { new Vector3(-1, 0, -1), new Vector3(1, 0, -1), new Vector3(1, 0, 1), new Vector3(-1, 0, 1) }, triangles = new[] { 0, 2, 1, 0, 3, 2 } }
+                    : k == _smoke ? SmokeMesh() : k == _post ? PostMesh() : k == _gate ? GateMesh() : k == _foundation ? FoundationMesh() : k == _frame ? FrameMesh() : k == _roadStakes ? RoadStakesMesh() : k == _roadMound ? RoadMoundMesh()
                     : k < kinds ? BuildMesh((BuildingKind)k) : FortressMesh(k - kinds + 2);
-                _batches[k] = new InstanceBatch(mesh, material);
+                _batches[k] = new InstanceBatch(mesh, k == _shadow ? shadowMat : material);
                 _instances[k] = new NativeArray<InstanceData>(64, Allocator.Persistent);
             }
         }
@@ -75,6 +78,9 @@ namespace PJ1.Presentation
                     float hp = math.saturate(field.HealthOf(e) / math.max(1f, BuildingCatalog.Of(b.Kind).MaxHp));
                     float scorch = b.Complete && hp < ScorchBelow ? 0.35f + 0.65f * (ScorchBelow - hp) / ScorchBelow : 0f;
                     Add(k, counts, new float4(p.x, y, p.y, 0f), new float4(c.r, c.g, c.b, 1f), scorch);
+                    // 그림자 판 반경 = 0.6 × a (UnitShadow.shader). 산성은 목책 안이 통째로 어두워져 뺀다.
+                    // shortcut: 판이 건물 중심 높이에 평평해 비탈에선 일부가 땅에 묻힌다, 비탈 건물이 어색해 보이면 지형 투영으로.
+                    if (GraphicsOptions.Shadows && !EconomyRules.IsFort(b.Kind)) Add(_shadow, counts, new float4(p.x, y, p.y, 0f), new float4(1f, 1f, 1f, b.Radius * 2.2f));
                     if (b.Complete && hp < SmokeBelow) Smoke(p, y, b, counts);
                     if (EconomyRules.IsFort(b.Kind)) Palisade(p, b.Radius, new float4(c.r, c.g, c.b, 1f), counts, ref min, ref max);
                 }
