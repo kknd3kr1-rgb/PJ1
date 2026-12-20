@@ -327,6 +327,21 @@ namespace PJ1.EditorTools
                 Object.DestroyImmediate(outline.gameObject);
             }
 
+            // 부서진 건물 잔해: 체력 0 건물 → 다음 틱 잔해 하나 → 30초 뒤 사라짐
+            {
+                var rubble = new GameObject("시험 건물 잔해").AddComponent<BuildingRubble>();
+                rubble.transform.SetParent(game.transform);
+                rubble.Init(game);
+                var at = game.Session.StartOf(game.PlayerTeam) + new float2(0f, -30f);
+                var doomed = field.SpawnBuilding(BuildingKind.Storehouse, game.PlayerTeam, at);
+                field.EntityManager.SetComponentData(doomed, new Health { Value = 0f });
+                field.Tick();
+                Check(rubble.Count == 1, $"부서진 건물 1채 → 잔해 {rubble.Count}개");
+                rubble.Advance(BuildingRubble.Lifetime + 0.1f);
+                Check(rubble.Count == 0, $"{BuildingRubble.Lifetime}초 뒤 잔해 사라짐 (남은 {rubble.Count}개)");
+                Object.DestroyImmediate(rubble.gameObject);
+            }
+
             // 일꾼 캐기: 일꾼을 고르고 가까운 숲을 오른쪽 클릭 (화면 밖이면 같은 명령을 직접)
             var workers = field.UnitsOf(game.PlayerTeam).Where(e => field.TypeOf(e)?.Id == UnitCatalog.Worker.Id).ToList();
             if (workers.Count > 0 && field.FindResource(ResourceKind.Wood, field.PositionOf(workers[0]), 400f) is float2 wood)

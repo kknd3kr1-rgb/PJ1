@@ -153,6 +153,7 @@ namespace PJ1.Presentation
                 if (PlayGame.Current == null) return;
                 Attach(PlayGame.Current);
                 new GameObject("PJ1 Buildings").AddComponent<BuildingRenderer>().Init(_game);
+                new GameObject("PJ1 Building Rubble").AddComponent<BuildingRubble>().Init(_game);   // 부서진 건물 잔해 30초
             }
             if (Field == null) return;
             if (_noticeTimer > 0f) _noticeTimer -= Time.unscaledDeltaTime;
