@@ -192,8 +192,12 @@ namespace PJ1.Presentation
                 if (Seen(d.Position)) Spawn(FxKind.Fall, d.Position, Hash01(d.Id) > 0.5f, FxRules.FallScale(d.TypeId));
             }
             // 무너진 건물: 먼지 덩이·연기
-            foreach (var d in field.DestroyedBuildingsThisTick)
+            var gone = field.DestroyedBuildingsThisTick;   // IReadOnlyList 를 foreach 로 돌면 틱마다 열거자가 할당된다
+            for (int i = 0; i < gone.Count; i++)
+            {
+                var d = gone[i];
                 if (field.VisionOf(_game.PlayerTeam).IsVisible(d.Position)) Spawn(FxKind.Collapse, d.Position, false, math.max(1f, d.Radius / 5f));
+            }
         }
 
         static float2 Jitter(int i, float r)
