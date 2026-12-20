@@ -342,6 +342,39 @@ namespace PJ1.EditorTools
                 Object.DestroyImmediate(rubble.gameObject);
             }
 
+            // 굶주림 단계·후방 피격 표시 (기획 할당 ②④): 부대 단계가 깃발 점·카드에 들어가고, 뒤에서 맞은 부대원 → 불꽃·카드 주황 → 시간이 지나면 사라짐
+            {
+                var squads = field.SquadsOf(game.PlayerTeam);
+                int si = squads.Squads.Select((q, k) => (q, k)).Where(t => t.q.Units.Count(field.IsAlive) >= 3).Select(t => t.k).DefaultIfEmpty(-1).First();
+                if (si >= 0)
+                {
+                    var squad = squads.Squads[si];
+                    typeof(Squad).GetProperty("Starving").SetValue(squad, true);
+                    typeof(Squad).GetProperty("StarvationStage").SetValue(squad, (byte)2);
+                    var banners = new GameObject("시험 굶주림 깃발").AddComponent<SquadBanners>();
+                    banners.transform.SetParent(game.transform);
+                    banners.Init(game, null);
+                    banners.Refresh();
+                    var flag = banners.Banners.FirstOrDefault(b => b.Mine && !b.Scout && b.Index == si);
+                    Check(flag.Starving && flag.Starvation == 2, $"F{si + 1} 심한 굶주림 → 깃발 단계 {flag.Starvation}");
+                    Check(new SquadCard { Starvation = 2 }.Stage == 2 && new SquadCard { Starving = true }.Stage == 1, "카드 굶주림 단계 (단계 2 → 2, 단계 없이 굶주림 → 1)");
+                    Object.DestroyImmediate(banners.gameObject);
+                    typeof(Squad).GetProperty("Starving").SetValue(squad, false);
+                    typeof(Squad).GetProperty("StarvationStage").SetValue(squad, (byte)0);
+
+                    var rearMarks = new GameObject("시험 후방 피격").AddComponent<RearHitMarks>();
+                    rearMarks.transform.SetParent(game.transform);
+                    rearMarks.Init(game);
+                    rearMarks.Note(squad.Units.First(field.IsAlive));
+                    rearMarks.Draw();
+                    Check(rearMarks.Drawn == 1 && rearMarks.SquadFlash(si) > 0.99f, $"뒤에서 맞은 F{si + 1} 부대원 → 불꽃 {rearMarks.Drawn}개, 카드 주황 {rearMarks.SquadFlash(si):F2}");
+                    rearMarks.Advance(RearHitMarks.CardSeconds + 0.01f);
+                    rearMarks.Draw();
+                    Check(rearMarks.Drawn == 0 && rearMarks.Active == 0 && rearMarks.SquadFlash(si) == 0f, "0.5초 뒤 불꽃·카드 주황 사라짐");
+                    Object.DestroyImmediate(rearMarks.gameObject);
+                }
+            }
+
             // 일꾼 캐기: 일꾼을 고르고 가까운 숲을 오른쪽 클릭 (화면 밖이면 같은 명령을 직접)
             var workers = field.UnitsOf(game.PlayerTeam).Where(e => field.TypeOf(e)?.Id == UnitCatalog.Worker.Id).ToList();
             if (workers.Count > 0 && field.FindResource(ResourceKind.Wood, field.PositionOf(workers[0]), 400f) is float2 wood)
@@ -392,6 +425,18 @@ namespace PJ1.EditorTools
                 Check(research == TrainResult.Ok && field.ScoutTrainingPending(game.PlayerTeam) && field.ResearchScoutTraining(home) == TrainResult.AlreadyResearched,
                     $"사령부 정찰 훈련 1단계 연구 시작 ({research}), 두 번은 안 됨");
             }
+
+            // 병영 묶음 생산·후방 공격·굶주림 단계 (사용자 결정 2026-12-18)
+            Check(EconomyRules.BatchCount(UnitCatalog.Spearman) == 4 && EconomyRules.BatchCount(UnitCatalog.Scout) == 1
+                  && EconomyRules.BatchPrice(UnitCatalog.Spearman).Food == EconomyRules.UnitPrice(UnitCatalog.Spearman).Food * 2f,
+                $"병영 묶음: 창병 4기 {EconomyRules.BatchPrice(UnitCatalog.Spearman)}, 정찰병 한 기씩");
+            var squadMembers = field.UnitsOf(game.PlayerTeam).Where(u => roster.SquadOf(u).HasValue).ToList();
+            if (squadMembers.Count > 0)
+            {
+                var fs = field.StrategyOf(squadMembers[0]);
+                Check(fs.HasFront && math.lengthsq(fs.Front) > 0.9f, $"부대원은 부대 앞 방향이 있음 ({fs.Front}) — 후방 공격 판정");
+            }
+            Check(field.UnitsOf(game.PlayerTeam).All(u => field.StrategyOf(u).StarvationStage == 0), "시작 때는 굶주림 단계 0");
         }
 
         static bool SiteOk(PlaceResult r)

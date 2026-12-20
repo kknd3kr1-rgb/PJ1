@@ -26,7 +26,7 @@ namespace PJ1.Presentation
         private static readonly Color Stale = new(0.45f, 0.45f, 0.45f);
         private static readonly Color CaptureColor = new(1f, 0.55f, 0.1f);
         private static readonly Color StealthColor = new(0.35f, 0.85f, 0.35f);
-        private static readonly Color StarvingColor = new(0.95f, 0.15f, 0.1f);
+        private static readonly Color StarvingColor = new(0.95f, 0.15f, 0.1f), Starving1Color = new(1f, 0.86f, 0.18f);   // 굶주림 2단계 빨강·1단계 노랑 (부대 카드·깃발과 같은 색)
 
         private PlayGame _game;
         private TerrainRenderer _terrain;
@@ -200,7 +200,7 @@ namespace PJ1.Presentation
 
         /// <summary>표시할 내 유닛(숨음·굶주림)을 다시 찾는 간격 (프레임). 그 사이에는 찾아 둔 유닛의 위치만 읽는다 (8,000기 전체를 매 프레임 훑지 않음).</summary>
         private const int MarkScanFrames = 15;
-        private readonly List<(Entity Entity, bool Hidden, bool Hungry)> _marked = new();
+        private readonly List<(Entity Entity, bool Hidden, bool Hungry, byte Stage)> _marked = new();
         private int _markScan;
 
         private void DrawOwnUnitMarks(Battlefield field, byte me, ref int leaf, ref int starve)
@@ -224,13 +224,14 @@ namespace PJ1.Presentation
                 {
                     if (teams[i].Value != me) continue;
                     bool hidden = stealth[i].Concealed, hungry = strategy[i].Starving;
-                    if (hidden || hungry) _marked.Add((entities[i], hidden, hungry));
+                    if (hidden || hungry) _marked.Add((entities[i], hidden, hungry, strategy[i].StarvationStage));
                 }
             }
             float alpha = _game.TickAlpha;
             var sc = StealthColor.linear;
-            var hc = StarvingColor.linear;
-            foreach (var (e, hidden, hungry) in _marked)
+            var hc2 = StarvingColor.linear;
+            var hc1 = Starving1Color.linear;
+            foreach (var (e, hidden, hungry, stage) in _marked)
             {
                 if (!em.Exists(e) || !em.HasComponent<UnitCore>(e)) continue;   // 그사이 죽음
                 float2 p = math.lerp(em.GetComponentData<TickStart>(e).Value, em.GetComponentData<Position>(e).Value, alpha);
@@ -239,7 +240,7 @@ namespace PJ1.Presentation
                 if (hidden)
                     Put(ref _bufLeaf, ref leaf, new InstanceData { PosYaw = new float4(p.x, y + (hungry ? 0.45f : 0f), p.y, 0f), Color = new float4(sc.r, sc.g, sc.b, 1f), Anim = new float4(0f, 1f, 0f, 0f) });
                 if (hungry)
-                    Put(ref _bufStarve, ref starve, new InstanceData { PosYaw = new float4(p.x, y, p.y, 0f), Color = new float4(hc.r, hc.g, hc.b, 1f), Anim = new float4(0f, 1f, 0f, 0f) });
+                    { var hc = stage >= 2 ? hc2 : hc1; Put(ref _bufStarve, ref starve, new InstanceData { PosYaw = new float4(p.x, y, p.y, 0f), Color = new float4(hc.r, hc.g, hc.b, stage >= 2 ? 1.2f : 1f), Anim = new float4(0f, 1f, 0f, 0f) }); }
             }
         }
 

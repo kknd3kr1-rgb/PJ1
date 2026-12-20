@@ -44,8 +44,9 @@ namespace PJ1.Presentation
         public static HudTip ForUnit(UnitType u, string key)
         {
             var s = u.Stats;
-            var t = new HudTip(u.Name, key).WithCost(EconomyRules.UnitPrice(u))
-                .Line($"훈련 시간 {EconomyRules.UnitCost(u).Seconds:0}초")
+            int batch = EconomyRules.BatchCount(u);
+            var t = new HudTip(batch > 1 ? $"{u.Name} ×{batch}" : u.Name, key).WithCost(EconomyRules.BatchPrice(u))
+                .Line(batch > 1 ? $"한 번에 {batch}기 · 훈련 시간 {EconomyRules.UnitCost(u).Seconds:0}초" : $"훈련 시간 {EconomyRules.UnitCost(u).Seconds:0}초")
                 .Line($"체력 {s.MaxHp} · 공격 {s.Damage:0.#}" + (s.IsRanged ? $" · 사거리 {s.AttackRange:0}m" : ""));
             if (!string.IsNullOrEmpty(u.Strength)) t.Line($"<color=#9be08a>강함:</color> {u.Strength}");
             if (!string.IsNullOrEmpty(u.Weakness)) t.Line($"<color=#f08a7a>약함:</color> {u.Weakness}");

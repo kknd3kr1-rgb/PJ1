@@ -16,19 +16,28 @@ namespace PJ1.Presentation
         public float Food;            // 식량 0~1, 음수면 막대 없음
         public FormationKind? Formation;
         public bool Selected, Starving, InCombat;
+        public float RearHit;         // 뒤에서 맞은 뒤 테두리 주황 세기 1 → 0 (0.5초, RearHitMarks.SquadFlash)
+        public byte Starvation;       // 굶주림 단계 0·1·2 (Squad.StarvationStage, 사용자 결정 2026-12-18: 1단계 공격 속도 ×0.9, 2단계 ×0.8)
+
+        /// <summary>표시할 굶주림 단계 (단계가 안 채워졌는데 굶주리면 1).</summary>
+        public int Stage => Starvation > 0 ? Starvation : Starving ? 1 : 0;
     }
 
     /// <summary>
     /// 부대 카드 (graphics-plan 7단계 17번): 카드 한 장 = 부대 하나. 위에 대표 병종 초상(내 스킨 3D, <see cref="UnitIcons"/>),
     /// 오른쪽 위 F 번호, 왼쪽 위 진형 아이콘, 아래 "남은 수/정원"과 체력·식량 막대 두 줄.
-    /// 테두리: 고름 금색, 굶주림 빨강. 교전 중이면 칼 표시. 병종별 인원은 마우스를 올린 설명 상자로.
+    /// 테두리: 고름 금색, 굶주림 1단계 노랑·2단계 빨강 (초상 아래에 "굶주림"·"심한 굶주림" 띠). 교전 중이면 칼 표시. 병종별 인원은 마우스를 올린 설명 상자로.
     /// 부대 체력·교전은 <see cref="SquadCardCache"/> 가 몇 프레임마다 모아 둔다 (9부대 × 200기를 매 프레임 돌지 않게).
     /// </summary>
     public static class SquadCardView
     {
         static readonly Color Back = HudArt.Gui(new Color(0.13f, 0.115f, 0.095f, 0.96f)), EmptyBack = HudArt.Gui(new Color(0.1f, 0.095f, 0.085f, 0.8f));   // 선형 색 공간 보정 (패널 나무색과 맞춤)
         static readonly Color Edge = HudArt.Gui(new Color(0.42f, 0.34f, 0.2f)), Gold = new(0.98f, 0.78f, 0.3f), Red = new(0.92f, 0.28f, 0.22f);
-        static GUIStyle _title, _count, _name, _empty;
+        /// <summary>굶주림 단계 색: 1단계 노랑, 2단계 빨강 (주황은 후방 피격 표시).</summary>
+        public static readonly Color Hunger1 = new(1f, 0.86f, 0.18f), Hunger2 = new(0.92f, 0.2f, 0.16f);
+        public static Color HungerColor(int stage) => stage >= 2 ? Hunger2 : Hunger1;
+        public static string HungerName(int stage) => stage >= 2 ? "심한 굶주림" : "굶주림";
+        static GUIStyle _title, _count, _name, _empty, _hunger;
         static float _styleScale = -1f;
         static Texture2D _swords;
 
@@ -37,8 +46,10 @@ namespace PJ1.Presentation
             Styles(scale);
             bool empty = c.Count == 0;
             // 테두리 색으로 칠하고 안쪽을 바탕색으로 (그리기 두 번)
-            var edge = c.Starving ? Red : c.Selected ? Gold : Edge;
-            float t = (c.Selected || c.Starving ? 2.5f : 1.2f) * scale;
+            int stage = c.Stage;
+            var edge = stage > 0 ? HungerColor(stage) : c.Selected ? Gold : Edge;
+            if (c.RearHit > 0f) edge = Color.Lerp(edge, HudArt.Gui(RearHitMarks.Orange), c.RearHit);   // 후방 피격 0.5초 주황
+            float t = (c.Selected || stage > 0 || c.RearHit > 0f ? 2.5f : 1.2f) * scale;
             Fill(r, edge);
             Fill(new Rect(r.x + t, r.y + t, r.width - 2 * t, r.height - 2 * t), empty ? EmptyBack : Back);
 
@@ -79,6 +90,14 @@ namespace PJ1.Presentation
                 var uv = new Rect(0.5f - k / 2f, 0.5f - k / 2f + (c.Lead.Stats.Mounted ? 0.06f : 0.04f), k, k);
                 GUI.DrawTextureWithTexCoords(new Rect(inner.center.x - size / 2f, top, size, size), UnitIcons.For(c.Lead), uv);
             }
+            if (stage > 0)   // 식량 막대 바로 위, 초상 아래쪽에 단계 띠
+            {
+                float hh = 12f * scale;
+                var band = new Rect(inner.x, y - hh, inner.width, hh);
+                Fill(band, new Color(0f, 0f, 0f, 0.72f));
+                _hunger.normal.textColor = HungerColor(stage);
+                GUI.Label(band, HungerName(stage), _hunger);
+            }
             if (c.InCombat)
             {
                 float s = 20f * scale;
@@ -113,7 +132,12 @@ namespace PJ1.Presentation
             }
             tip.Line(c.Capacity > 0 ? $"인원 {c.Count}/{c.Capacity}" : $"인원 {c.Count}");
             if (c.Health >= 0f) tip.Line($"체력 {c.Health * 100f:0}%");
-            if (c.Food >= 0f) tip.Line(c.Starving ? $"<color=#ff7060>굶주림</color> (식량 {c.Food * 100f:0}%)" : $"식량 {c.Food * 100f:0}%");
+            if (c.Food >= 0f) tip.Line(c.Stage switch
+            {
+                0 => $"식량 {c.Food * 100f:0}%",
+                1 => $"<color=#ffd830>굶주림</color> — 공격 속도 ×0.9 (식량 {c.Food * 100f:0}%)",
+                _ => $"<color=#ff5040>심한 굶주림</color> — 공격 속도 ×0.8 (식량 {c.Food * 100f:0}%)",
+            });
             if (c.Formation is FormationKind f) tip.Line($"진형 {Formation.Name(f)}");
             if (c.InCombat) tip.Line("<color=#ff9070>교전 중</color>");
             return tip;
@@ -169,6 +193,7 @@ namespace PJ1.Presentation
             _name.normal.textColor = new Color(0.78f, 0.75f, 0.66f);
             _empty = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(11f * scale), alignment = TextAnchor.MiddleCenter, richText = false };
             _empty.normal.textColor = new Color(0.5f, 0.5f, 0.47f);
+            _hunger = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(9.5f * scale), alignment = TextAnchor.MiddleCenter, richText = false, fontStyle = FontStyle.Bold, clipping = TextClipping.Overflow };
         }
     }
 

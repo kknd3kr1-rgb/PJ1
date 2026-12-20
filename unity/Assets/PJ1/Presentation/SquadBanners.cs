@@ -9,7 +9,7 @@ namespace PJ1.Presentation
     /// <summary>
     /// 전장 부대 깃발 (graphics-plan 7단계 18번, 2026-12-18): 부대마다 무리 중심 위에 팀 색 세로 깃발 + 번호 판.
     /// 우리 부대는 F 번호(1~9), 우리 정찰대는 작은 깃발에 정찰대 번호, 적 부대는 지금 보이는 부대원이 있는 부대만 번호 없이 팀 색으로.
-    /// 고른 부대는 금색 테두리, 굶주린 부대는 깃발 아래 빨간 점. 깃발을 누르면 그 부대를 고른다 (Shift = 더하기).
+    /// 고른 부대는 금색 테두리, 굶주린 부대는 깃발 아래 점 (1단계 노랑, 2단계 빨강·조금 크게). 깃발을 누르면 그 부대를 고른다 (Shift = 더하기).
     /// 요충지 깃발(땅에 꽂힌 삼각/마름모, StrategicOverlay)과 헷갈리지 않게 세로로 긴 사각 깃발 + 둥근 번호 판.
     /// 화면 크기는 거의 일정 (줌인하면 조금만 작아짐). 부대 중심·보임은 몇 프레임마다 다시 세고, 그 사이는 부드럽게 따라간다.
     /// </summary>
@@ -23,6 +23,7 @@ namespace PJ1.Presentation
             public byte Team;
             public int Index;          // 부대 번호(0부터) 또는 정찰대 번호
             public bool Scout, Mine, Selected, Starving;
+            public byte Starvation;    // 굶주림 단계 0·1·2 (점 색: 1 노랑, 2 빨강)
             public float2 Target;      // 이번에 센 중심
             public Vector3 Shown;      // 부드럽게 따라가는 그릴 자리 (월드)
             public Rect Screen;        // 지난번 그린 깃발 자리 (GUI 좌표, 클릭 판정)
@@ -87,7 +88,7 @@ namespace PJ1.Presentation
             {
                 var squad = roster.Squads[i];
                 if (!Center(squad.Units, -1, out var c, out bool selected)) continue;
-                Add(new Banner { Team = me, Index = i, Mine = true, Selected = selected, Starving = squad.Starving, Target = c });
+                Add(new Banner { Team = me, Index = i, Mine = true, Selected = selected, Starving = squad.Starving, Starvation = squad.StarvationStage, Target = c });
             }
             // 우리 정찰대
             foreach (var team in field.ScoutsOf(me).Teams)
@@ -214,8 +215,9 @@ namespace PJ1.Presentation
                 }
                 if (b.Starving)
                 {
-                    GUI.color = HudArt.Gui(new Color(0.95f, 0.25f, 0.2f));
-                    float d = 7f * s;
+                    int stage = b.Starvation > 0 ? b.Starvation : 1;
+                    GUI.color = HudArt.Gui(SquadCardView.HungerColor(stage));
+                    float d = (stage >= 2 ? 8.5f : 7f) * s;   // 심한 굶주림은 조금 크게
                     GUI.DrawTexture(new Rect(rect.x - d * 0.5f + 1f, rect.yMax + 1f, d, d), BannerArt.Dot);
                 }
             }

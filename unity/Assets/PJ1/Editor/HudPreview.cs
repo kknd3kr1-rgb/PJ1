@@ -51,7 +51,8 @@ namespace PJ1.EditorTools
             bool cards = System.Array.IndexOf(args, "-cards") >= 0;   // 부대 카드 9 상태 (graphics-plan 7단계 17번)
             bool banners = System.Array.IndexOf(args, "-banners") >= 0;   // 전장 부대 깃발 (graphics-plan 7단계 18번)
             bool outlines = System.Array.IndexOf(args, "-outlines") >= 0;   // 진형 덩어리 테두리 (graphics-plan 7단계 19번)
-            var game = PlayGame.Create(new PlaySession.Options { Seed = 12345, Teams = 2, UnitsPerTeam = cards ? 2000 : banners || outlines ? 0 : 200 }, cam);
+            bool rear = System.Array.IndexOf(args, "-rear") >= 0;   // 후방 피격 표시 (기획 할당 ④)
+            var game = PlayGame.Create(new PlaySession.Options { Seed = 12345, Teams = 2, UnitsPerTeam = cards ? 2000 : banners || outlines || rear ? 0 : 200 }, cam);
             var field = game.Battlefield;
             var root = PresentationBootstrap.Attach(cam, field, game.PlayerTeam, out var units);
             units.Game = game;
@@ -92,9 +93,10 @@ namespace PJ1.EditorTools
                 Debug.Log($"[HudPreview] {name} → 마우스 {mouse}, 설명 상자: {tip}");
             }
 
-            if (cards || banners || outlines)
+            if (cards || banners || outlines || rear)
             {
                 if (cards) Cards(game, hud, onGui, scale, W, H, Shot);
+                else if (rear) Rear(game, cam, Shot);
                 else if (outlines) Outlines(game, root.GetComponentInChildren<TerrainRenderer>(), cam, Shot);
                 else Banners(game, hud, root.GetComponentInChildren<TerrainRenderer>(), cam, Shot);
                 GameHud.ScreenOverride = null;
@@ -218,6 +220,53 @@ namespace PJ1.EditorTools
         }
 
         /// <summary>
+        /// 후방 피격 표시: 우리 창병 5부대(1,000기)가 앞을 보고 선 뒤로 적 검병 1,000기가 붙어 등을 친다.
+        /// 뒤에서 맞은 유닛 머리 위 주황 불꽃과 부대 카드 주황 테두리를 찍고, 불꽃 그리기 시간을 잰다 (한도: 2,000기 교전에서 추가 0.2ms).
+        /// </summary>
+        static void Rear(PlayGame game, Camera cam, System.Action<string, Vector2> shot)
+        {
+            var field = game.Battlefield;
+            byte me = game.PlayerTeam, foe = (byte)(1 - me);
+            var start = game.Session.StartOf(me);
+            var forward = math.normalizesafe(-start, new float2(0, 1));
+            var side = new float2(-forward.y, forward.x);
+            var roster = field.SquadsOf(me);
+            for (int s = 0; s < 5; s++)
+            {
+                if (roster.Squads[s].Preset != null) roster.SetPreset(s, null);
+                var c = start + forward * 30f + side * ((s - 2) * 12f);
+                for (int k = 0; k < 200; k++)
+                {
+                    var u = field.Spawn(UnitCatalog.Spearman, me, c + side * ((k % 10 - 4.5f) * 1.1f) - forward * ((k / 10) * 1.1f), forward);
+                    int idx = s;
+                    roster.EnlistNew(u, q => q == roster.Squads[idx], idx);
+                }
+            }
+            field.SetSquadFront(roster.Squads.Take(5).SelectMany(q => q.Units).ToList(), forward);   // 부대 앞 = 앞쪽 (이동 명령이 없으니 직접)
+            // 적: 우리 맨 뒷줄(30 - 19×1.1m) 바로 뒤에서 같은 쪽을 보고 선다 = 우리 등을 친다
+            for (int k = 0; k < 1000; k++)
+                field.Spawn(UnitCatalog.Swordsman, foe, start + forward * (30f - 22.5f) + side * ((k % 50 - 24.5f) * 1.15f) - forward * ((k / 50) * 1.1f), forward);
+            var marks = new GameObject("Rear Hit Marks").AddComponent<RearHitMarks>();
+            marks.Init(game);
+            int rearHits = 0, ticks = 0;
+            while (ticks < 200 && marks.Active < 150) { field.Tick(); rearHits += field.RearHitThisTick.Length; ticks++; }
+            Debug.Log($"[HudPreview] 후방 피격: {ticks}틱 동안 {rearHits}번, 지금 불꽃 {marks.Active}개, F1~F5 카드 주황 {string.Join(",", Enumerable.Range(0, 5).Select(i => marks.SquadFlash(i).ToString("F1")))}");
+            marks.Advance(0.08f);
+            const int Runs = 200;
+            marks.Draw();
+            var sw = Stopwatch.StartNew();
+            for (int i = 0; i < Runs; i++) marks.Draw();
+            Debug.Log($"[HudPreview] 후방 불꽃 그리기 ({marks.Drawn}개, 유닛 2,000기 교전): 평균 {sw.Elapsed.TotalMilliseconds / Runs:F3}ms (한도 0.2ms)");
+            var rts = cam.GetComponent<RtsCameraController>();
+            cam.orthographicSize = 16f;
+            rts.CenterOn(start + forward * 12f);
+            shot("rear_zoom16", new Vector2(-100, -100));
+            cam.orthographicSize = 40f;
+            marks.Draw();
+            shot("rear_zoom40", new Vector2(-100, -100));
+        }
+
+        /// <summary>
         /// 전장 부대 깃발: 우리 부대 5(F2 고름, F4 굶주림)·적 부대 3(보이는 곳)·우리 정찰대 2, 줌 60·22 그림과 그리기 시간.
         /// </summary>
         static void Banners(PlayGame game, GameHud hud, TerrainRenderer terrain, Camera cam, System.Action<string, Vector2> shot)
@@ -252,7 +301,9 @@ namespace PJ1.EditorTools
             }
             for (int t = 0; t < 10; t++) field.Tick();   // 시야 갱신 (AI 는 돌리지 않음)
             var starving = typeof(Squad).GetProperty("Starving");
-            starving.SetValue(roster.Squads[3], true);
+            var stageProp = typeof(Squad).GetProperty("StarvationStage");
+            starving.SetValue(roster.Squads[3], true); stageProp.SetValue(roster.Squads[3], (byte)2);   // F4 심한 굶주림
+            starving.SetValue(roster.Squads[4], true); stageProp.SetValue(roster.Squads[4], (byte)1);   // F5 굶주림
             game.Selection.SetSelection(roster.Squads[1].Units);
 
             var banners = new GameObject("Squad Banners").AddComponent<SquadBanners>();
@@ -320,6 +371,9 @@ namespace PJ1.EditorTools
             for (int t = 0; t < 100; t++) game.Session.Tick();   // 죽은 병사가 부대에서 빠질 때까지
             foreach (var e in sq[6].Units) em.SetComponentData(e, new Health { Value = field.TypeOf(e).Stats.MaxHp * 0.4f });
             typeof(Squad).GetProperty("Starving").SetValue(sq[7], true);
+            typeof(Squad).GetProperty("StarvationStage").SetValue(sq[7], (byte)2);   // F8 심한 굶주림
+            typeof(Squad).GetProperty("Starving").SetValue(sq[4], true);
+            typeof(Squad).GetProperty("StarvationStage").SetValue(sq[4], (byte)1);   // F5 굶주림
             sq[7].SetFood(sq[7].FoodCapacity * 0.05f);
             var enemy = killer;
             foreach (var e in sq[3].Units.Take(20))

@@ -889,7 +889,8 @@ namespace PJ1.Presentation
                     Health = health,
                     Food = squad.FoodCapacity > 0f ? Mathf.Clamp01(squad.Food / squad.FoodCapacity) : 0f,
                     Formation = squad.Formation,
-                    Selected = all, Starving = squad.Starving, InCombat = combat,
+                    Selected = all, Starving = squad.Starving, Starvation = squad.StarvationStage, InCombat = combat,
+                    RearHit = RearHitMarks.Current != null ? RearHitMarks.Current.SquadFlash(i) : 0f,
                 };
                 SquadCardView.Draw(cell, card, Scale);
                 if (cell.Contains(Event.current.mousePosition)) Hover(cell, r, SquadCardView.Tip(card, squad));   // 설명 글은 마우스를 올린 카드만 만든다
