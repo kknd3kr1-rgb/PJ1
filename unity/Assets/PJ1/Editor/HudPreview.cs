@@ -70,11 +70,8 @@ namespace PJ1.EditorTools
             var mine = field.UnitsOf(game.PlayerTeam);
             var workers = mine.Where(e => field.TypeOf(e)?.Id == UnitCatalog.Worker.Id).ToList();
 
-            // 패널 단추 자리 (GameHud.PanelRect 와 같은 계산)
             float scale = Mathf.Clamp(H / 1080f, 0.75f, 1.6f);
-            float pw = 3 * 72f * scale + 16f * scale, ph = 4 * 56f * scale + 16f * scale, m = 10f * scale;
-            var panel = new Rect(W - m - pw, H - m - ph, pw, ph);
-            Vector2 Cell(int i) => new(panel.x + 8f * scale + (i % 3 + 0.5f) * 72f * scale, panel.y + 8f * scale + (i / 3 + 0.5f) * 56f * scale);
+            Vector2 Cell(int i) => hud.PanelCell(i).center;
 
             void Shot(string name, Vector2 mouse)
             {
@@ -121,9 +118,7 @@ namespace PJ1.EditorTools
             game.Selection.SelectArmy();
             Shot("4_army_attack", Cell(0));
             // ⑤ 진형 줄 (패널 위 스킬 줄 위) 학익진 칸: GameHud.FormationBarRect 와 같은 계산
-            float fy = panel.y - 52f * scale - 6f * scale - 106f * scale - 6f * scale;
-            float fw = (pw - 5f * scale) / 3f, fh = (106f * scale - 22f * scale - 5f * scale) / 3f;
-            Shot("5_army_formation", new Vector2(panel.x + 5f * scale + 1.5f * fw, fy + 21f * scale + 1.5f * fh));
+            Shot("5_army_formation", hud.FormationCell(4).center);
 
             GameHud.ScreenOverride = null;
             Object.DestroyImmediate(hud.gameObject);
@@ -387,13 +382,7 @@ namespace PJ1.EditorTools
                 Debug.Log($"[HudPreview] F{i + 1}: {sq[i].Preset?.Name} {sq[i].Count}기, 대표 {SquadCardMath.Lead(sq[i].CountsByType)?.Name}, 체력 {SquadCardMath.HealthFraction(em, sq[i].Units):P0}");
 
             // 카드 줄 자리 (GameHud.SquadBarRect 와 같은 계산)
-            float mmR = 10f * scale + 240f * scale;
-            float pw = 3 * 72f * scale + 16f * scale, panelX = W - 10f * scale - pw;
-            var info = new Rect(mmR + 10f * scale, H - 10f * scale - 110f * scale, panelX - mmR - 20f * scale, 110f * scale);
-            float bh = 104f * scale;
-            var bar = new Rect(info.x, info.y - bh - 6f * scale, info.width, bh);
-            float cw = (bar.width - 4f * scale) / (sq.Count + 2);
-            Vector2 CardCenter(int cell) => new(bar.x + 4f * scale + (cell + 0.5f) * cw, bar.center.y);
+            Vector2 CardCenter(int cell) => hud.CardRect(cell).center;
 
             shot("cards_hover_f2", CardCenter(3));
             shot("cards_hover_f8", CardCenter(9));

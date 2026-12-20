@@ -53,17 +53,15 @@ namespace PJ1.Presentation
             Fill(r, edge);
             Fill(new Rect(r.x + t, r.y + t, r.width - 2 * t, r.height - 2 * t), empty ? EmptyBack : Back);
 
-            float pad = 4f * scale;
+            float pad = 3f * scale;
             var inner = new Rect(r.x + pad, r.y + pad, r.width - 2 * pad, r.height - 2 * pad);
-            // 오른쪽 위 F 번호, 왼쪽 위 진형 아이콘
-            GUI.Label(new Rect(inner.x, inner.y - 1f * scale, inner.width, 16f * scale), c.Title, _title);
             if (empty)
             {
+                GUI.Label(new Rect(inner.x, inner.y - 1f * scale, inner.width, 18f * scale), c.Title, _title);
                 GUI.Label(new Rect(inner.x, inner.y + 14f * scale, inner.width, inner.height - 14f * scale), "비어 있음", _empty);
                 return;
             }
-            float fi = 16f * scale;
-            if (c.Formation is FormationKind f) GUI.DrawTexture(new Rect(inner.x, inner.y, fi, fi), FormationIcons.Of(f), ScaleMode.ScaleToFit);
+            float fi = 18f * scale;
 
             // 아래: 막대 두 줄, 그 위 "남은/정원"
             float barH = 4f * scale, gap = 2f * scale;
@@ -77,22 +75,26 @@ namespace PJ1.Presentation
             }
             if (food) { y -= barH; Fill(new Rect(inner.x, y, inner.width * Mathf.Clamp01(c.Food), barH), new Color(0.95f, 0.78f, 0.25f)); y -= gap; }
             if (health) { y -= barH; Fill(new Rect(inner.x, y, inner.width * Mathf.Clamp01(c.Health), barH), HealthColor(c.Health)); y -= gap; }
-            float countH = 15f * scale;
+            float countH = 17f * scale;
             y -= countH;
-            GUI.Label(new Rect(inner.x, y, inner.width, countH), CountText(c.Count, c.Capacity), _count);
 
-            // 가운데: 대표 병종 초상 (남은 높이를 다 쓴다)
-            float top = inner.y + 2f * scale, size = Mathf.Max(8f, Mathf.Min(y - top, inner.width - 2f * fi));
-            if (c.Lead != null)
+            // 세로 초상 카드: 대표 병종 초상이 카드 위쪽을 다 채우고, 번호·진형·인원을 그 위에 얹는다 (사용자 요청 2026-12-20)
+            var pic = new Rect(inner.x, inner.y, inner.width, y + countH - inner.y);
+            if (c.Lead != null && pic.height > 4f)
             {
-                // 아이콘(96px)은 둘레가 비어 있으므로 가운데만 잘라 크게 (말 탄 병종은 조금 덜 자른다)
-                float k = c.Lead.Stats.Mounted ? 0.5f : 0.58f;
-                var uv = new Rect(0.5f - k / 2f, 0.5f - k / 2f + (c.Lead.Stats.Mounted ? 0.06f : 0.04f), k, k);
-                GUI.DrawTextureWithTexCoords(new Rect(inner.center.x - size / 2f, top, size, size), UnitIcons.For(c.Lead), uv);
+                // 아이콘(96px, 정사각)은 둘레가 비어 있으므로 가운데를 칸 비율대로 잘라 크게 (말 탄 병종은 조금 덜 자른다)
+                float kh = c.Lead.Stats.Mounted ? 0.62f : 0.66f, kw = kh * pic.width / pic.height;
+                var uv = new Rect(0.5f - kw / 2f, 0.5f - kh / 2f + (c.Lead.Stats.Mounted ? 0.04f : 0.02f), kw, kh);
+                GUI.DrawTextureWithTexCoords(pic, UnitIcons.For(c.Lead), uv);
             }
+            Fill(new Rect(inner.x, y, inner.width, countH), new Color(0f, 0f, 0f, 0.55f));   // 인원 글자 바탕 (초상 위에서도 읽히게)
+            GUI.Label(new Rect(inner.x, y, inner.width, countH), CountText(c.Count, c.Capacity), _count);
+            // 오른쪽 위 F 번호, 왼쪽 위 진형 아이콘 (초상 위에)
+            GUI.Label(new Rect(inner.x, inner.y - 1f * scale, inner.width - 2f * scale, 18f * scale), c.Title, _title);
+            if (c.Formation is FormationKind f) GUI.DrawTexture(new Rect(inner.x, inner.y, fi, fi), FormationIcons.Of(f), ScaleMode.ScaleToFit);
             if (stage > 0)   // 식량 막대 바로 위, 초상 아래쪽에 단계 띠
             {
-                float hh = 12f * scale;
+                float hh = 14f * scale;
                 var band = new Rect(inner.x, y - hh, inner.width, hh);
                 Fill(band, new Color(0f, 0f, 0f, 0.72f));
                 _hunger.normal.textColor = HungerColor(stage);
@@ -185,15 +187,15 @@ namespace PJ1.Presentation
             if (_title != null && Mathf.Approximately(_styleScale, scale)) return;
             _styleScale = scale;
             var baseStyle = GUI.skin.label;
-            _title = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(12f * scale), alignment = TextAnchor.UpperRight, richText = false, fontStyle = FontStyle.Bold, clipping = TextClipping.Overflow };
+            _title = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(15f * scale), alignment = TextAnchor.UpperRight, richText = false, fontStyle = FontStyle.Bold, clipping = TextClipping.Overflow };
             _title.normal.textColor = new Color(1f, 0.92f, 0.7f);
-            _count = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(12f * scale), alignment = TextAnchor.MiddleCenter, richText = false, fontStyle = FontStyle.Bold, clipping = TextClipping.Overflow };
+            _count = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(14f * scale), alignment = TextAnchor.MiddleCenter, richText = false, fontStyle = FontStyle.Bold, clipping = TextClipping.Overflow };
             _count.normal.textColor = new Color(0.95f, 0.95f, 0.9f);
             _name = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(10f * scale), alignment = TextAnchor.LowerLeft, richText = false, clipping = TextClipping.Clip };
             _name.normal.textColor = new Color(0.78f, 0.75f, 0.66f);
-            _empty = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(11f * scale), alignment = TextAnchor.MiddleCenter, richText = false };
+            _empty = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(13f * scale), alignment = TextAnchor.MiddleCenter, richText = false, wordWrap = true };
             _empty.normal.textColor = new Color(0.5f, 0.5f, 0.47f);
-            _hunger = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(9.5f * scale), alignment = TextAnchor.MiddleCenter, richText = false, fontStyle = FontStyle.Bold, clipping = TextClipping.Overflow };
+            _hunger = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(11f * scale), alignment = TextAnchor.MiddleCenter, richText = false, fontStyle = FontStyle.Bold, clipping = TextClipping.Overflow };
         }
     }
 

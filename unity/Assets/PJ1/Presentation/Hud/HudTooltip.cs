@@ -157,9 +157,9 @@ namespace PJ1.Presentation
             if (_white == null) _white = Texture2D.whiteTexture;
             if (_title != null && Mathf.Approximately(_styleScale, scale)) return;
             _styleScale = scale;
-            _title = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(15f * scale), richText = true, wordWrap = true };
+            _title = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(17f * scale), richText = true, wordWrap = true };
             _title.normal.textColor = new Color(1f, 0.93f, 0.75f);
-            _body = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(12.5f * scale), richText = true, wordWrap = true };
+            _body = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(14f * scale), richText = true, wordWrap = true };
             _body.normal.textColor = new Color(0.88f, 0.88f, 0.84f);
         }
     }

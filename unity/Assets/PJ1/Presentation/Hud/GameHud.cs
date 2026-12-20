@@ -98,13 +98,49 @@ namespace PJ1.Presentation
 
         // ── 배치 (GUI 좌표: 왼쪽 위 원점) ─────────────────────────
 
-        private Rect MinimapRect { get { float s = 240f * Scale, m = 10f * Scale; return new Rect(m, ScreenHeight - m - s, s, s); } }
-        private Rect PanelRect { get { float w = 3 * 72f * Scale + 16f * Scale, h = 4 * 56f * Scale + 16f * Scale, m = 10f * Scale; return new Rect(ScreenWidth - m - w, ScreenHeight - m - h, w, h); } }
-        private Rect InfoRect { get { var mm = MinimapRect; var p = PanelRect; float h = 110f * Scale; return new Rect(mm.xMax + 10f * Scale, ScreenHeight - 10f * Scale - h, p.xMin - mm.xMax - 20f * Scale, h); } }
+        /// <summary>아래 띠 높이 (1080p 기준 px): 미니맵·부대 카드+정보·명령판의 윗변을 한 줄로 맞춘다 (사용자 요청 2026-12-20 "높낮이 일정하게").</summary>
+        public const float BandHeight = 220f;
+        private const float InfoHeight = 84f, CardAspect = 0.68f;   // 부대 카드는 세로 초상 카드 (너비 = 높이 × 0.68)
+
+        private Rect MinimapRect { get { float s = BandHeight * Scale, m = 10f * Scale; return new Rect(m, ScreenHeight - m - s, s, s); } }
+        public Rect PanelRect { get { float w = 3 * 72f * Scale + 16f * Scale, h = BandHeight * Scale, m = 10f * Scale; return new Rect(ScreenWidth - m - w, ScreenHeight - m - h, w, h); } }
+        private Rect InfoRect { get { var mm = MinimapRect; var p = PanelRect; float h = InfoHeight * Scale; return new Rect(mm.xMax + 10f * Scale, ScreenHeight - 10f * Scale - h, p.xMin - mm.xMax - 20f * Scale, h); } }
         private Rect TopRect => new Rect(0, 0, ScreenWidth, 30f * Scale);
-        private Rect SquadBarRect { get { var i = InfoRect; float h = 104f * Scale; return new Rect(i.x, i.y - h - 6f * Scale, i.width, h); } }
+        /// <summary>부대 카드 줄: 정보판 위, 윗변은 아래 띠와 같다. 카드 수만큼만 넓다 (남는 자리는 전장 클릭).</summary>
+        public Rect SquadBarRect
+        {
+            get
+            {
+                var i = InfoRect;
+                float pad = 4f * Scale, h = BandHeight * Scale - i.height - 6f * Scale;
+                float need = pad + CardCount * ((h - 2f * pad) * CardAspect + pad);
+                return new Rect(i.x, ScreenHeight - 10f * Scale - BandHeight * Scale, Mathf.Min(i.width, need), h);
+            }
+        }
+        private int CardCount => Field != null ? Roster.Squads.Count + 2 : SquadRoster.DefaultSquadCount + 2;   // [대기][정찰][F1…]
+        /// <summary>카드 줄의 n번째 칸 (0 = 대기, 1 = 정찰, 2 = F1 …).</summary>
+        public Rect CardRect(int cell)
+        {
+            var r = SquadBarRect;
+            float pad = 4f * Scale, w = (r.width - pad) / CardCount;
+            return new Rect(r.x + pad + cell * w, r.y + pad, w - pad, r.height - 2f * pad);
+        }
         private Rect SkillBarRect { get { var p = PanelRect; float h = 52f * Scale; return new Rect(p.x, p.y - h - 6f * Scale, p.width, h); } }
-        private Rect FormationBarRect { get { var k = SkillBarRect; float h = 106f * Scale; return new Rect(k.x, k.y - h - 6f * Scale, k.width, h); } }   // 진형 7가지를 3칸씩 3줄 (4칸씩이면 이름이 잘림)
+        private Rect FormationBarRect { get { var k = SkillBarRect; float h = 112f * Scale; return new Rect(k.x, k.y - h - 6f * Scale, k.width, h); } }   // 진형 7가지를 3칸씩 3줄 (4칸씩이면 이름이 잘림)
+        /// <summary>명령판 i번째 단추 (3칸 × 4줄).</summary>
+        public Rect PanelCell(int i)
+        {
+            var r = PanelRect;
+            float pad = 8f * Scale, bw = 72f * Scale, bh = (r.height - 2f * pad) / 4f;
+            return new Rect(r.x + pad + i % 3 * bw, r.y + pad + i / 3 * bh, bw - 4f * Scale, bh - 4f * Scale);
+        }
+        /// <summary>진형 줄 i번째 단추 (3칸씩).</summary>
+        public Rect FormationCell(int i)
+        {
+            var r = FormationBarRect;
+            float pad = 5f * Scale, w = (r.width - pad) / 3f, h = (r.height - 26f * Scale - pad) / 3f;
+            return new Rect(r.x + pad + i % 3 * w, r.y + 25f * Scale + i / 3 * h, w - pad, h - pad * 0.6f);
+        }
 
         private static Rect Gui(Vector2 screen) => new Rect(screen.x, ScreenHeight - screen.y, 0, 0);
 
@@ -550,17 +586,17 @@ namespace PJ1.Presentation
 
         private void Styles()
         {
-            int fs = Mathf.RoundToInt(15 * Scale);
+            int fs = Mathf.RoundToInt(17 * Scale);   // 글자 크기 한 단계 키움 (사용자 요청 2026-12-20: 1600×900 에서 9~10px 로 너무 작았음)
             if (_label != null && _label.fontSize == fs) return;
             _label = new GUIStyle(GUI.skin.label) { fontSize = fs, richText = true };
             _label.normal.textColor = Color.white;
-            _small = new GUIStyle(_label) { fontSize = Mathf.RoundToInt(12 * Scale) };
+            _small = new GUIStyle(_label) { fontSize = Mathf.RoundToInt(14 * Scale) };
             _smallRight = new GUIStyle(_small) { alignment = TextAnchor.UpperRight };
             _labelRight = new GUIStyle(_label) { alignment = TextAnchor.LowerRight };
-            _tiny = new GUIStyle(_label) { fontSize = Mathf.RoundToInt(11 * Scale) };
+            _tiny = new GUIStyle(_label) { fontSize = Mathf.RoundToInt(13 * Scale) };
             _tinyWrap = new GUIStyle(_tiny) { wordWrap = true };
-            _buttonCaption = new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter, fontSize = Mathf.RoundToInt(11 * Scale), clipping = TextClipping.Clip };
-            _button = HudArt.Button(new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(12 * Scale), wordWrap = true, alignment = TextAnchor.MiddleCenter, richText = true });   // 청동 테두리 나무 버튼
+            _buttonCaption = new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter, fontSize = Mathf.RoundToInt(13 * Scale), clipping = TextClipping.Clip };
+            _button = HudArt.Button(new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(14 * Scale), wordWrap = true, alignment = TextAnchor.MiddleCenter, richText = true });   // 청동 테두리 나무 버튼
         }
 
         /// <summary>이번 OnGUI 에서 마우스를 올린 버튼의 설명 (버튼이 있는 패널 위에 띄운다).</summary>
@@ -848,8 +884,6 @@ namespace PJ1.Presentation
             var r = SquadBarRect;
             Panel(r);
             var roster = Roster;
-            int cells = roster.Squads.Count + 2;
-            float pad = 4f * Scale, w = (r.width - pad) / cells, h = r.height - 2f * pad;
             // 고른 유닛 집합·대기 칸은 10프레임마다(고른 유닛이 바뀌면 바로), 부대 체력·교전은 한 프레임에 한 부대씩 돌아가며 다시 센다 — 카드 줄 그리기 1ms 이하
             bool refresh = _cardCache.Begin(Selection != null ? Selection.Version : 0, roster.Squads.Count);
             if (refresh || _cardSelected == null || ++_waitFrame % 10 == 0)
@@ -867,17 +901,17 @@ namespace PJ1.Presentation
             var selected = _cardSelected;
 
             // 대기 칸: 부대에 들지 않은 병사 (일꾼 제외), 같은 카드 모양 (graphics-plan 7단계 17번)
-            var wait = new Rect(r.x + pad, r.y + pad, w - pad, h);
+            var wait = CardRect(0);
             SquadCardView.Draw(wait, _waitCard, Scale);
             Hover(wait, r, new HudTip("대기").Line("어느 부대에도 들지 않은 병사").Line($"{_waitCard.Count}기"));
 
-            DrawScoutCell(new Rect(r.x + pad + w, r.y + pad, w - pad, h), selected);
+            DrawScoutCell(CardRect(1), selected);
 
             var em = Field.EntityManager;
             for (int i = 0; i < roster.Squads.Count; i++)
             {
                 var squad = roster.Squads[i];
-                var cell = new Rect(r.x + pad + (i + 2) * w, r.y + pad, w - pad, h);
+                var cell = CardRect(i + 2);
                 var (health, combat, all) = squad.Count > 0 ? _cardCache.Get(em, i, squad.Units, selected) : (0f, false, false);
                 var card = new SquadCard
                 {
@@ -912,10 +946,10 @@ namespace PJ1.Presentation
             Card(cell, ScoutPicking ? new Color(0.55f, 0.8f, 0.95f) : any ? new Color(0.98f, 0.78f, 0.3f) : HudArt.Gui(new Color(0.42f, 0.34f, 0.2f)), ScoutPicking || any);
             float x = cell.x + 5f * Scale, y = cell.y + 2f * Scale, cw = cell.width - 10f * Scale;
             GUI.Label(new Rect(x, y, cw, 20f * Scale), "<b>정찰 `</b>", _small);
-            GUI.Label(new Rect(x, y, cw, 20f * Scale), $"<color=#c8c0a8>팀당 {scouts.Cap}</color>", _smallRight);
+            GUI.Label(new Rect(x, y + 20f * Scale, cw, 18f * Scale), $"<color=#c8c0a8>팀당 {scouts.Cap}</color>", _tiny);   // 세로 카드는 좁아 둘째 줄에
             string list = teams.Count == 0 ? "<color=#808080>없음</color>"
                 : string.Join(" ", teams.Select(t => $"<color={(t.Mounted ? "#e8c860" : "#e8e8e0")}>{t.Index + 1}{(t.Mounted ? "기" : "보")}{t.Count}</color>"));
-            GUI.Label(new Rect(x, y + 20f * Scale, cw, cell.height - 24f * Scale), list, _tinyWrap);
+            GUI.Label(new Rect(x, y + 38f * Scale, cw, cell.height - 42f * Scale), list, _tinyWrap);
             if (GUI.Button(cell, new GUIContent(""), GUIStyle.none)) PickScoutSlot();
         }
 
@@ -983,14 +1017,11 @@ namespace PJ1.Presentation
             FormationState();
             var r = FormationBarRect;
             Panel(r);
-            float pad = 5f * Scale;
-            GUI.Label(new Rect(r.x + pad, r.y + 1f * Scale, r.width, 20f * Scale), $"<b>{_formationTitle}</b>", _small);
+            GUI.Label(new Rect(r.x + 5f * Scale, r.y + 2f * Scale, r.width, 24f * Scale), $"<b>{_formationTitle}</b>", _small);
             var kinds = Formation.All;
-            int perRow = 3, rows = (kinds.Length + perRow - 1) / perRow;
-            float w = (r.width - pad) / perRow, h = (r.height - 22f * Scale - pad) / rows;
             for (int i = 0; i < kinds.Length; i++)
             {
-                var cell = new Rect(r.x + pad + (i % perRow) * w, r.y + 21f * Scale + (i / perRow) * h, w - pad, h - pad * 0.6f);
+                var cell = FormationCell(i);
                 var old = GUI.backgroundColor;
                 if (_formationNow == kinds[i]) GUI.backgroundColor = new Color(0.4f, 1f, 0.4f);
                 // 아이콘(실제 진형 계산으로 찍은 점, FormationIcons) 왼쪽 + 이름 한 줄 (칸이 좁으면 글자를 줄여 잘리지 않게)
@@ -1024,12 +1055,10 @@ namespace PJ1.Presentation
         {
             var r = PanelRect;
             Panel(r);
-            float bw = 72f * Scale, bh = 56f * Scale, pad = 8f * Scale;
             var buttons = PanelButtons();
             for (int i = 0; i < buttons.Count && i < 12; i++)
             {
-                int col = i % 3, row = i / 3;
-                var cell = new Rect(r.x + pad + col * bw, r.y + pad + row * bh, bw - 4f * Scale, bh - 4f * Scale);
+                var cell = PanelCell(i);
                 var (label, active, action, tip) = buttons[i];
                 var old = GUI.backgroundColor;
                 if (active) GUI.backgroundColor = new Color(0.4f, 1f, 0.4f);
