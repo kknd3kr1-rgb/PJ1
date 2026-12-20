@@ -83,6 +83,10 @@ class TodoView {
     if (!this.view) return
     let sections = []
     try { sections = parseTodo(fs.readFileSync(this.file, 'utf8')) } catch { /* 파일 없음 */ }
+    // 완료 항목은 보이지 않게 한다 (완료 섹션과 체크된 항목 숨김)
+    sections = sections
+      .filter(s => !s.title.startsWith('완료'))
+      .map(s => ({ ...s, items: s.items.filter(i => !i.done) }))
     const body = sections.length
       ? sections.map(s => {
           const open = s.items.filter(i => !i.done).length

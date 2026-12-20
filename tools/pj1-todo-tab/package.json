@@ -2,7 +2,7 @@
 	"name": "pj1-todo-tab",
 	"displayName": "PJ1 할 일",
 	"description": "PJ1 작업 폴더의 docs/TODO.md 를 오른쪽 사이드바에 표시 (PJ1 창에서만 동작)",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"publisher": "local",
 	"engines": {
 		"vscode": "^1.100.0"
