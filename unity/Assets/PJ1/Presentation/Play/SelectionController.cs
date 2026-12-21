@@ -41,11 +41,18 @@ namespace PJ1.Presentation
         private Vector2? _dragStart;
         private Vector2? _rightStart;    // 오른쪽 버튼을 누른 화면 지점 (HUD 가 가져갔으면 null)
         private bool _rightDragged;      // 누른 뒤 좌우로 문턱을 넘게 끌었는지 (= 카메라 회전)
+        private float _lastCommandTime = -10f;   // 뛰기 판정: 바로 앞 명령의 시각·화면 자리·버튼(왼쪽 = A+클릭)
+        private Vector2 _lastCommandPos;
+        private bool _lastCommandLeft;
+
+        /// <summary>명령 두 번(뛰기)으로 볼 시간 간격 (초)·거리 (픽셀) — 설계 12장 "행군과 뛰기".</summary>
+        public const float SprintClickSeconds = 0.35f, SprintClickPixels = 30f;
 
         public void Init(PlayGame game, Camera camera)
         {
             _game = game;
             Camera = camera;
+            if (camera != null && camera.TryGetComponent(out RtsCameraController rts)) rts.Selection = this;   // 고른 유닛이 있으면 우클릭 두 번 = 뛰기 (화면 되돌리기 아님)
         }
 
         private Battlefield Field => _game != null ? _game.Battlefield : null;
@@ -207,6 +214,37 @@ namespace PJ1.Presentation
             return true;
         }
 
+        /// <summary>
+        /// 끌지 않은 오른쪽 클릭 (A 대기 중의 왼쪽 클릭은 left): 바로 앞 명령과 같은 버튼으로 가깝고 빠르게 다시 눌렀으면
+        /// 그 명령을 뛰기로 바꾸고(새 명령 없음), 아니면 새 명령을 낸다. 세 번째 클릭은 다시 새 명령. 명령·뛰기를 했으면 true.
+        /// </summary>
+        public bool ClickCommand(Vector2 screen, bool left, float now)
+        {
+            if (SecondClick(screen, left, now)) return SprintSelected();
+            if (!(left ? AttackMoveAt(screen) : CommandAt(screen))) return false;
+            _lastCommandTime = now;
+            _lastCommandPos = screen;
+            _lastCommandLeft = left;
+            return true;
+        }
+
+        /// <summary>바로 앞 명령과 같은 버튼으로 가깝고 빠르게 다시 눌렀는지. 보고 나면 기록을 지운다.</summary>
+        bool SecondClick(Vector2 screen, bool left, float now)
+        {
+            bool twice = left == _lastCommandLeft && now - _lastCommandTime <= SprintClickSeconds && (screen - _lastCommandPos).magnitude <= SprintClickPixels;
+            _lastCommandTime = -10f;
+            return twice;
+        }
+
+        /// <summary>뛰기: 고른 유닛이 받은 이동·공격 이동을 각자 속도로 바꾼다 (적 공격은 원래 각자 속도).</summary>
+        public bool SprintSelected()
+        {
+            PruneDead();
+            if (_selected.Count == 0) return false;
+            Field.Sprint(_selected);
+            return true;
+        }
+
         public void StopSelected()
         {
             PruneDead();
@@ -256,7 +294,8 @@ namespace PJ1.Presentation
 
             if (mouse.leftButton.wasPressedThisFrame)
             {
-                if (PendingAttackMove) AttackMoveAt(pos);
+                if (PendingAttackMove) ClickCommand(pos, left: true, Time.unscaledTime);
+                else if (SecondClick(pos, left: true, Time.unscaledTime)) SprintSelected();   // A+클릭 뒤 빠르게 한 번 더 = 돌격
                 else _dragStart = pos;
             }
             if (_dragStart is { } start)
@@ -294,7 +333,7 @@ namespace PJ1.Presentation
             if (Mathf.Abs(pos.x - start.x) >= DragThreshold) _rightDragged = true;
             if (mouse.rightButton.isPressed) return;
             _rightStart = null;
-            if (!_rightDragged && !PendingAttackMove) CommandAt(start);
+            if (!_rightDragged && !PendingAttackMove) ClickCommand(start, left: false, Time.unscaledTime);
         }
     }
 }

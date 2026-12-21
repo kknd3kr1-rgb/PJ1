@@ -305,6 +305,23 @@ namespace PJ1.Simulation
             Changed();
         }
 
+        /// <summary>
+        /// 뛰기 (오른쪽 클릭 두 번, 설계 12장 "행군과 뛰기"): 이미 받은 이동·공격 이동을 그대로 두고 함께 가는 속도 제한만 풀어
+        /// 각자 자기 속도로 진형 자리에 뛰어간다. 흐름장·자리는 새로 만들지 않는다.
+        /// </summary>
+        public void Sprint(IEnumerable<Entity> units)
+        {
+            Changed();
+            var em = EntityManager;
+            foreach (var unit in units.Where(IsAlive))
+            {
+                var order = em.GetComponentData<UnitOrder>(unit);
+                if (order.Kind != OrderKind.Move && order.Kind != OrderKind.AttackMove) continue;
+                order.GroupSpeed = 0f;
+                em.SetComponentData(unit, order);
+            }
+        }
+
         /// <summary>정지: 명령과 대상, 교전 기록을 지우고 그 자리에 선다.</summary>
         public void Stop(IEnumerable<Entity> units)
         {

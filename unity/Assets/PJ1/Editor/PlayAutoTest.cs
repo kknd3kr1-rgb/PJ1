@@ -202,6 +202,24 @@ namespace PJ1.EditorTools
             bool reset2 = rts.RightClick(new Vector2(605, 302), 51.3f);
             Check(reset2 && Mathf.Approximately(rts.Yaw, RtsCameraController.DefaultYaw), $"오른쪽 클릭 두 번이면 화면 정방향 ({rts.Yaw})");
 
+            // 행군과 뛰기: 우클릭 한 번 = 가장 느린 속도로 함께(GroupSpeed > 0), 빠르게 두 번 = 각자 속도(GroupSpeed 0), 고른 유닛이 있으면 화면은 안 되돌림
+            {
+                selection.SetSelection(field.UnitsOf(game.PlayerTeam).Where(e => !field.IsScoutUnit(e) && field.TypeOf(e)?.Id != UnitCatalog.Worker.Id));
+                Check(rts.Selection == selection && selection.Selected.Count > 1, $"카메라가 선택을 앎 (우클릭 두 번 = 뛰기, {selection.Selected.Count}기)");
+                rts.CenterOn(field.PositionOf(selection.Selected[0]));
+                var marchAt = selection.ScreenOf(field.PositionOf(selection.Selected[0]) + new float2(10, 0)).Value;
+                List<UnitOrder> Moving() => selection.Selected.Select(e => field.OrderOf(e)).Where(o => o.Kind == OrderKind.Move || o.Kind == OrderKind.AttackMove).ToList();
+                bool march = selection.ClickCommand(marchAt, left: false, 200f);
+                var marching = Moving();
+                Check(march && marching.Any(o => o.GroupSpeed > 0f), $"우클릭 한 번 = 행군 ({marching.Count}기, 함께 가는 속도)");
+                bool sprint = selection.ClickCommand(marchAt + new Vector2(8, 4), left: false, 200.2f);
+                var sprinting = Moving();
+                Check(sprint && sprinting.Count == marching.Count && sprinting.All(o => o.GroupSpeed == 0f), $"우클릭 두 번 = 뛰기 ({sprinting.Count}기 각자 속도)");
+                selection.ClickCommand(marchAt, left: false, 200.4f);
+                Check(Moving().Any(o => o.GroupSpeed > 0f), "세 번째 클릭은 새 행군 명령");
+                field.Stop(selection.Selected);
+            }
+
             // 부대 지정: Ctrl+1 지정 → 다른 선택 → 1 로 되부르기 → 곧바로 다시 1 이면 화면 이동
             var groups = game.Groups;
             selection.SetSelection(field.UnitsOf(game.PlayerTeam));   // 군대가 움직였으므로 드래그 대신 전체를 고른다

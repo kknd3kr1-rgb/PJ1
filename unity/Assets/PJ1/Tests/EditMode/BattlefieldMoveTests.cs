@@ -32,6 +32,25 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 뛰기면_각자_속도로_가고_명령은_그대로다()
+        {
+            using var field = OpenField();
+            var cavalry = field.Spawn(UnitCatalog.SwordCavalry, 0, new float2(-40, 0));
+            var hammer = field.Spawn(UnitCatalog.Hammerman, 0, new float2(-40, 3));
+            field.IssueMove(new[] { cavalry, hammer }, new float2(40, 1.5f));
+            var slot = field.OrderOf(cavalry).Slot;
+            field.Sprint(new[] { cavalry, hammer });
+
+            field.Run(4f);
+
+            float slowest = UnitCatalog.Hammerman.Stats.MoveSpeed * 4f;
+            float cav = field.MotionOf(cavalry).DistanceTravelled;
+            Assert.That(cav, Is.GreaterThan(slowest * 1.5f), $"기병 {cav:F1}m (함께 가면 {slowest:F1}m)");
+            Assert.That(field.OrderOf(cavalry).Kind, Is.EqualTo(OrderKind.Move));
+            Assert.That(field.OrderOf(cavalry).Slot, Is.EqualTo(slot), "진형 자리는 그대로");
+        }
+
+        [Test]
         public void 병종마다_이동_속도가_모두_다르다()
         {
             var speeds = UnitCatalog.All.Select(t => t.Stats.MoveSpeed).ToList();

@@ -33,6 +33,9 @@ namespace PJ1.Presentation
         public float3 Focus { get; private set; }
         public float Yaw { get; private set; } = DefaultYaw;
 
+        /// <summary>고른 유닛이 있으면 오른쪽 클릭 두 번은 뛰기라 화면을 되돌리지 않는다 (SelectionController.Init 이 채운다).</summary>
+        public SelectionController Selection;
+
         private float _lastRightClickTime = -10f;
         private Vector2 _lastRightClickPos;
 
@@ -126,7 +129,7 @@ namespace PJ1.Presentation
                 _rotateLastX = p.x;
                 _rotating = false;
             }
-            if (mouse.rightButton.wasReleasedThisFrame && _rotateStart is { } clicked && !_rotating)
+            if (mouse.rightButton.wasReleasedThisFrame && _rotateStart is { } clicked && !_rotating && (Selection == null || Selection.Selected.Count == 0))
                 RightClick(clicked, Time.unscaledTime);
             if (!mouse.rightButton.isPressed)
             {
