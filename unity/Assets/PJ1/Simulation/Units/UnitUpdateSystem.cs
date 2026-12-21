@@ -141,12 +141,15 @@ namespace PJ1.Simulation
                 var core = baseCore;
                 byte hunger = Strategies[self].StarvationStage;
                 if (hunger > 0) core.Stats.AttackCooldown /= EconomyRules.StarvingAttackSpeed(hunger);
+                // 진형별 이동 속도 (원진 ×0.9, 무리 속도에 맞춘 뒤 곱해 진형이 흩어지지 않게)
+                var strategy = Strategies[self];
+                float speedScale = CombatRules.FormationMoveSpeed(strategy.HasFront, strategy.Formation);
 
                 combat.Ignored.Tick(Dt);
 
                 if (order.Kind == OrderKind.Move)
                 {
-                    if (UnitMovement.FollowOrder(ref order, ref position.Value, ref facing.Value, ref motion, core.Stats, Terrain, Flows, Dt, team.Value))
+                    if (UnitMovement.FollowOrder(ref order, ref position.Value, ref facing.Value, ref motion, core.Stats, Terrain, Flows, Dt, team.Value, speedScale))
                         UnitCombatRules.ClearOrders(ref order, ref combat);
                 }
                 else
@@ -160,7 +163,7 @@ namespace PJ1.Simulation
                         order.StallTime = 0f;
                     }
                     else if (order.Kind == OrderKind.AttackMove
-                             && UnitMovement.FollowOrder(ref order, ref position.Value, ref facing.Value, ref motion, core.Stats, Terrain, Flows, Dt, team.Value))
+                             && UnitMovement.FollowOrder(ref order, ref position.Value, ref facing.Value, ref motion, core.Stats, Terrain, Flows, Dt, team.Value, speedScale))
                     {
                         if (order.Patrolling)
                         {
@@ -190,13 +193,13 @@ namespace PJ1.Simulation
             UnitStats TargetStats(Entity target)
                 => Cores.TryGetComponent(target, out var c) ? c.Stats : EconomyRules.BuildingTargetStats(Buildings[target].Radius);
 
-            /// <summary>대상이 받는 피해 배율 (협로·협곡 주둔 보너스, 부대 뒤쪽에서 치면 후방 공격, 건물은 1).</summary>
+            /// <summary>대상이 받는 피해 배율 (협로·협곡 주둔 보너스, 부대 뒤쪽에서 치면 후방 공격, 진형별 방향 효과, 건물은 1).</summary>
             float TakenMultiplier(Entity target, float2 attacker, out bool rear)
             {
                 rear = false;
                 if (!Strategies.TryGetComponent(target, out var s)) return 1f;
-                rear = s.HasFront && CombatRules.IsRear(attacker, Starts[target].Value, s.Front);
-                return s.DamageTakenMultiplier * (rear ? CombatRules.RearDamageMultiplier : 1f);
+                float facing = s.HasFront ? CombatRules.FacingDamageTaken(s.Formation, attacker, Starts[target].Value, s.Front, out rear) : 1f;
+                return s.DamageTakenMultiplier * facing;
             }
 
             /// <summary>지형 높이와 요충지(고지) 주둔 보너스를 반영한 시야.</summary>
@@ -385,7 +388,8 @@ namespace PJ1.Simulation
                     var next = Flows.NextWaypoint(chase, Terrain, position);
                     if (!math.all(next == Flows.Goal(chase))) waypoint = next;
                 }
-                UnitMovement.MoveToward(ref position, ref facing, ref motion, stats, Terrain, waypoint, Dt, 0f, myTeam);
+                UnitMovement.MoveToward(ref position, ref facing, ref motion, stats, Terrain, waypoint, Dt, 0f, myTeam,
+                    CombatRules.FormationMoveSpeed(Strategies[self].HasFront, Strategies[self].Formation));   // 원진은 쫓을 때도 느림
             }
 
             void PerformAttack(Entity self, float2 position, ref UnitMotion motion, ref UnitCombat combat, in UnitCore core,
@@ -422,7 +426,10 @@ namespace PJ1.Simulation
                 else
                 {
                     bool charging = motion.RunDistance >= CombatRules.ChargeDistance;
-                    float damage = CombatRules.ComputeDamage(stats, TargetStats(target), myTerrain, Terrain.InfoAt(Starts[target].Value), charging)
+                    var targetStats = TargetStats(target);
+                    var me = Strategies[self];
+                    float damage = CombatRules.ComputeDamage(stats, targetStats, myTerrain, Terrain.InfoAt(Starts[target].Value), charging)
+                                   * CombatRules.FormationChargeMultiplier(me.HasFront, me.Formation, charging, stats, targetStats, myTerrain)   // 추행진 돌격
                                    * TakenMultiplier(target, start, out bool rear);
                     Damage.Enqueue(new DamageEvent
                     {

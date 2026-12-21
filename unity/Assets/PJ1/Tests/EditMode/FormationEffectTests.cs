@@ -1,0 +1,105 @@
+using NUnit.Framework;
+using PJ1.Simulation;
+using Unity.Mathematics;
+
+namespace PJ1.Tests
+{
+    /// <summary>진형별 전투 효과 (사용자 결정 2026-12-22, docs/game-design.md 13-3): 방진 옆·어린진 앞 피해 감소, 원진 후방 없음·느림, 추행진 돌격.</summary>
+    public class FormationEffectTests
+    {
+        static readonly float2 North = new float2(0, 1);
+
+        [Test]
+        public void 방향별_받는_피해_배율()
+        {
+            float2 v = float2.zero;
+            float2 front = new float2(0, 2), side = new float2(2, 0), rear = new float2(0, -2);
+            bool r;
+            Assert.That(CombatRules.FacingDamageTaken(FormationKind.Box, side, v, North, out r), Is.EqualTo(CombatRules.BoxSideDamageTaken));
+            Assert.That(r, Is.False);
+            Assert.That(CombatRules.FacingDamageTaken(FormationKind.Box, front, v, North, out r), Is.EqualTo(1f));
+            Assert.That(CombatRules.FacingDamageTaken(FormationKind.Box, rear, v, North, out r), Is.EqualTo(CombatRules.RearDamageMultiplier));
+            Assert.That(r, Is.True);
+
+            Assert.That(CombatRules.FacingDamageTaken(FormationKind.Circle, rear, v, North, out r), Is.EqualTo(1f), "원진은 뒤가 없음");
+            Assert.That(r, Is.False);
+            Assert.That(CombatRules.FacingDamageTaken(FormationKind.Circle, side, v, North, out r), Is.EqualTo(1f));
+
+            Assert.That(CombatRules.FacingDamageTaken(FormationKind.FishScale, front, v, North, out r), Is.EqualTo(CombatRules.FishScaleFrontDamageTaken));
+            Assert.That(CombatRules.FacingDamageTaken(FormationKind.FishScale, side, v, North, out r), Is.EqualTo(1f));
+            Assert.That(CombatRules.FacingDamageTaken(FormationKind.FishScale, rear, v, North, out r), Is.EqualTo(CombatRules.RearDamageMultiplier));
+
+            foreach (var k in new[] { FormationKind.Line, FormationKind.Column, FormationKind.Wedge, FormationKind.Crane })
+            {
+                Assert.That(CombatRules.FacingDamageTaken(k, side, v, North, out _), Is.EqualTo(1f), $"{k} 옆");
+                Assert.That(CombatRules.FacingDamageTaken(k, front, v, North, out _), Is.EqualTo(1f), $"{k} 앞");
+                Assert.That(CombatRules.FacingDamageTaken(k, rear, v, North, out _), Is.EqualTo(CombatRules.RearDamageMultiplier), $"{k} 뒤");
+            }
+        }
+
+        [Test]
+        public void 원진만_느리고_추행진만_돌격이_세다()
+        {
+            Assert.That(CombatRules.FormationMoveSpeed(true, FormationKind.Circle), Is.EqualTo(CombatRules.CircleMoveSpeed));
+            Assert.That(CombatRules.FormationMoveSpeed(false, FormationKind.Circle), Is.EqualTo(1f), "부대 밖");
+            Assert.That(CombatRules.FormationMoveSpeed(true, FormationKind.Box), Is.EqualTo(1f));
+
+            var sword = UnitCatalog.Swordsman.Stats;
+            var spear = UnitCatalog.Spearman.Stats;
+            var archer = UnitCatalog.Archer.Stats;
+            var field = TerrainTable.Of(TerrainType.Field);
+            Assert.That(CombatRules.FormationChargeMultiplier(true, FormationKind.Wedge, true, sword, sword, field), Is.EqualTo(CombatRules.WedgeChargeDamage), "보병도 받음");
+            Assert.That(CombatRules.FormationChargeMultiplier(true, FormationKind.Wedge, false, sword, sword, field), Is.EqualTo(1f), "돌격 아님");
+            Assert.That(CombatRules.FormationChargeMultiplier(true, FormationKind.Wedge, true, sword, spear, field), Is.EqualTo(1f), "창병이 막음");
+            Assert.That(CombatRules.FormationChargeMultiplier(true, FormationKind.Wedge, true, archer, sword, field), Is.EqualTo(1f), "원거리");
+            Assert.That(CombatRules.FormationChargeMultiplier(true, FormationKind.Box, true, sword, sword, field), Is.EqualTo(1f));
+            Assert.That(CombatRules.FormationChargeMultiplier(false, FormationKind.Wedge, true, sword, sword, field), Is.EqualTo(1f), "부대 밖");
+        }
+
+        /// <summary>북쪽을 보는 kind 진형 부대의 병사 하나를 from 쪽 적 검병이 처음 친 피해.</summary>
+        static float FirstHit(FormationKind kind, float2 from)
+        {
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            var victim = field.Spawn(UnitCatalog.Spearman, 0, float2.zero, North);
+            field.SquadsOf(0).EnlistNew(victim, s => s.Index == 0);
+            field.SquadsOf(0).Squads[0].Formation = kind;
+            field.SetSquadFront(new[] { victim }, North);
+            Assert.That(field.StrategyOf(victim).Formation, Is.EqualTo(kind), "부대 진형이 유닛에 적힘");
+            var attacker = field.Spawn(UnitCatalog.Swordsman, 1, from, -from);
+            field.Stop(new[] { victim, attacker });
+            field.IssueAttack(new[] { attacker }, victim);
+            float before = field.HealthOf(victim);
+            for (int i = 0; i < 200 && field.HealthOf(victim) == before; i++) field.Tick();
+            return before - field.HealthOf(victim);
+        }
+
+        [Test]
+        public void 방진은_옆에서_맞는_피해가_줄고_원진은_뒤에서_맞아도_그대로()
+        {
+            var side = new float2(1.4f, 0);
+            float lineSide = FirstHit(FormationKind.Line, side);
+            Assert.That(lineSide, Is.GreaterThan(0f));
+            Assert.That(FirstHit(FormationKind.Box, side), Is.EqualTo(lineSide * CombatRules.BoxSideDamageTaken).Within(0.02f));
+            Assert.That(FirstHit(FormationKind.Circle, new float2(0, -1.4f)), Is.EqualTo(lineSide).Within(0.02f), "원진은 후방 배율 없음");
+        }
+
+        static float Travel(FormationKind kind)
+        {
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            var unit = field.Spawn(UnitCatalog.Spearman, 0, new float2(0, -40), North);
+            field.SquadsOf(0).EnlistNew(unit, s => s.Index == 0);
+            field.SquadsOf(0).Squads[0].Formation = kind;
+            field.IssueMove(new[] { unit }, new float2(0, 40));
+            for (int i = 0; i < 20; i++) field.Tick();
+            return field.PositionOf(unit).y + 40f;
+        }
+
+        [Test]
+        public void 원진_부대는_이동이_0_9배()
+        {
+            float box = Travel(FormationKind.Box);
+            Assert.That(box, Is.GreaterThan(1f));
+            Assert.That(Travel(FormationKind.Circle), Is.EqualTo(box * CombatRules.CircleMoveSpeed).Within(box * 0.03f));
+        }
+    }
+}

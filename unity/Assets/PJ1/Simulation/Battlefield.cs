@@ -416,19 +416,21 @@ namespace PJ1.Simulation
                 var squad = roster.SquadOf(u);
                 s.HasFront = squad.HasValue;
                 s.Front = forward;
+                s.Formation = squad is int q ? roster.Squads[q].Formation : default;   // 진형별 전투 효과
                 em.SetComponentData(u, s);
                 if (squad is int k) roster.Squads[k].Front = forward;   // 새 부대원이 물려받을 부대 앞
             }
         }
 
         /// <summary>부대원 한 명의 앞 방향을 정한다 (null 이면 후방 판정 끔). 부대 편입·이탈 때 <see cref="SquadRoster"/> 가 부른다.</summary>
-        internal void SetFrontOfMember(Entity unit, float2? front)
+        internal void SetFrontOfMember(Entity unit, float2? front, FormationKind formation = default)
         {
             var em = EntityManager;
             if (!IsAlive(unit) || !em.HasComponent<UnitStrategy>(unit)) return;
             var s = em.GetComponentData<UnitStrategy>(unit);
             s.HasFront = front.HasValue;
             if (front is float2 f) s.Front = f;
+            s.Formation = formation;
             em.SetComponentData(unit, s);
         }
 

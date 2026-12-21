@@ -23,6 +23,51 @@ namespace PJ1.Simulation
             return len > 1e-4f && math.dot(d, front) <= -RearHalfAngleCos * len;
         }
 
+        /// <summary>
+        /// 진형별 전투 효과 (사용자 결정 2026-12-22, docs/game-design.md 13-3): 부대 앞 방향 기준 방향별로 받는 피해 배율과 후방 여부.
+        /// 앞 = 정면 ±45°, 뒤 = 정 뒤 ±45° (<see cref="IsRear"/> 와 같음), 그 사이 = 옆.
+        /// 방진: 옆 ×<see cref="BoxSideDamageTaken"/>. 어린진: 앞 ×<see cref="FishScaleFrontDamageTaken"/>.
+        /// 원진: 뒤가 없어 후방 배율 없음. 나머지 진형: 뒤 ×<see cref="RearDamageMultiplier"/> 만. 상수 시간 (Burst).
+        /// </summary>
+        public static float FacingDamageTaken(FormationKind formation, float2 attacker, float2 victim, float2 front, out bool rear)
+        {
+            rear = false;
+            var d = attacker - victim;
+            float len = math.length(d);
+            if (len <= 1e-4f) return 1f;
+            float c = math.dot(d, front);
+            if (c <= -RearHalfAngleCos * len)
+            {
+                if (formation == FormationKind.Circle) return 1f;
+                rear = true;
+                return RearDamageMultiplier;
+            }
+            if (c >= RearHalfAngleCos * len) return formation == FormationKind.FishScale ? FishScaleFrontDamageTaken : 1f;
+            return formation == FormationKind.Box ? BoxSideDamageTaken : 1f;
+        }
+
+        /// <summary>방진: 옆(정면에서 45°~135°)에서 받는 피해 배율.</summary>
+        public const float BoxSideDamageTaken = 0.85f;
+        /// <summary>어린진: 앞(정면 ±45°)에서 받는 피해 배율.</summary>
+        public const float FishScaleFrontDamageTaken = 0.9f;
+        /// <summary>원진: 이동 속도 배율 (뒤가 없는 대신 느리다).</summary>
+        public const float CircleMoveSpeed = 0.9f;
+        /// <summary>추행진: 돌격으로 인정된 근접 타격 피해 배율 (병종 돌격 배율에 곱함, 보병도 받음).</summary>
+        public const float WedgeChargeDamage = 1.15f;
+
+        /// <summary>진형에 따른 이동 속도 배율 (부대 밖이면 1).</summary>
+        public static float FormationMoveSpeed(bool inSquad, FormationKind formation)
+            => inSquad && formation == FormationKind.Circle ? CircleMoveSpeed : 1f;
+
+        /// <summary>
+        /// 진형에 따른 근접 타격 배율: 추행진 부대원이 돌격(달린 거리 ≥ <see cref="ChargeDistance"/>)으로 친 첫 타 ×<see cref="WedgeChargeDamage"/>.
+        /// 돌격이 안 되는 지형(숲 등)이거나 창병처럼 돌격을 막는 적이면 없음.
+        /// </summary>
+        public static float FormationChargeMultiplier(bool inSquad, FormationKind formation, bool charging, in UnitStats attacker,
+            in UnitStats defender, in TerrainInfo attackerTerrain)
+            => inSquad && formation == FormationKind.Wedge && charging && !attacker.IsRanged
+               && attackerTerrain.AllowCharge && !defender.BracesAgainstCharge ? WedgeChargeDamage : 1f;
+
         /// <summary>돌격으로 인정되는 최소 달린 거리 (m).</summary>
         public const float ChargeDistance = 6f;
 

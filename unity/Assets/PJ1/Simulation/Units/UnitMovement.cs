@@ -26,7 +26,7 @@ namespace PJ1.Simulation
         public static float SpreadDelay(int teamIndex) => (teamIndex % 30) / 60f;
 
         /// <summary>한 틱 이동 거리: 자기 속도(그룹 속도 상한) × 지금 칸 지형 배율 × dt.</summary>
-        public static float StepLength(in UnitStats stats, in TerrainGrid terrain, float2 position, float dt, float groupSpeed)
+        public static float StepLength(in UnitStats stats, in TerrainGrid terrain, float2 position, float dt, float groupSpeed, float speedScale = 1f)
         {
             float speed = stats.MoveSpeed;
             if (groupSpeed > 0f) speed = math.min(speed, groupSpeed);
@@ -34,18 +34,18 @@ namespace PJ1.Simulation
             float factor = info.Type == TerrainType.Forest && stats.ForestSpeed > 0f ? stats.ForestSpeed : info.SpeedFor(stats.Mounted);
             // 기병이 밀려서 못 가는 칸(높은 산)에 들어가 있으면 빠져나올 수 있게 산 1단계 속도로 움직인다
             if (factor <= 0f) factor = TerrainTable.Mountain(1).SpeedFor(stats.Mounted);
-            return speed * factor * dt;
+            return speed * speedScale * factor * dt;
         }
 
         /// <summary>한 지점을 향해 이동. 다음 위치가 통행 불가면 방향만 돌리고 멈춘다.</summary>
         public static void MoveToward(ref float2 position, ref float2 facing, ref UnitMotion motion, in UnitStats stats,
-                                      in TerrainGrid terrain, float2 point, float dt, float groupSpeed, byte team)
+                                      in TerrainGrid terrain, float2 point, float dt, float groupSpeed, byte team, float speedScale = 1f)
         {
             var toPoint = point - position;
             float distance = math.length(toPoint);
             if (distance < 1e-6f) return;
 
-            float step = math.min(StepLength(stats, terrain, position, dt, groupSpeed), distance);
+            float step = math.min(StepLength(stats, terrain, position, dt, groupSpeed, speedScale), distance);
             var direction = toPoint / distance;
             var next = step >= distance ? point : position + direction * step;
             facing = direction;
@@ -64,7 +64,7 @@ namespace PJ1.Simulation
         /// 슬롯이 통행 불가 칸 옆이거나 멈춘 아군에 막히면 영원히 못 닿으므로, 진척이 없으면 도착으로 처리한다.
         /// </summary>
         public static bool FollowOrder(ref UnitOrder order, ref float2 position, ref float2 facing, ref UnitMotion motion,
-                                       in UnitStats stats, in TerrainGrid terrain, in FlowFieldSet flows, float dt, byte team)
+                                       in UnitStats stats, in TerrainGrid terrain, in FlowFieldSet flows, float dt, byte team, float speedScale = 1f)
         {
             var slot = order.Slot;
             bool hasFlow = flows.IsReady(order.FlowSlot);
@@ -82,7 +82,7 @@ namespace PJ1.Simulation
             // 흐름장이 그룹 목표 칸에 닿으면 각자 슬롯으로
             if (hasFlow && math.all(waypoint == flows.Goal(order.FlowSlot))) waypoint = slot;
 
-            MoveToward(ref position, ref facing, ref motion, stats, terrain, waypoint, dt, order.GroupSpeed, team);
+            MoveToward(ref position, ref facing, ref motion, stats, terrain, waypoint, dt, order.GroupSpeed, team, speedScale);
 
             float distance = math.distance(position, slot);
             if (distance < 1e-3f) return true;

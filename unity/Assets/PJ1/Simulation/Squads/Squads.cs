@@ -275,7 +275,7 @@ namespace PJ1.Simulation
             _squadOf[unit] = squad.Index;
             _keyOf[unit] = unitKey;
             squad.Food = Math.Min(squad.FoodCapacity, squad.Food + SquadRules.FoodPerMember);   // 새 부대원은 제 몫을 지니고 온다
-            _field.SetFrontOfMember(unit, squad.Front ?? _field.DefaultSquadFront(Team));   // 후방 공격 판정: 부대 앞 방향을 물려받는다
+            _field.SetFrontOfMember(unit, squad.Front ?? _field.DefaultSquadFront(Team), squad.Formation);   // 후방 공격 판정: 부대 앞 방향을 물려받는다
         }
 
         void Remove(Squad squad, Entity unit)

@@ -67,6 +67,9 @@ namespace PJ1.Simulation
         public float2 Front;
         public bool HasFront;
 
+        /// <summary>부대 진형 (<see cref="HasFront"/> 일 때만 뜻이 있음): 진형별 전투 효과 (<see cref="CombatRules.FacingDamageTaken"/>).</summary>
+        public FormationKind Formation;
+
         /// <summary>굶주림 단계 0·1·2: 공격 속도 ×0.9·×0.8 (<see cref="EconomyRules.StarvingAttackSpeed"/>). 이동 속도는 그대로.</summary>
         public byte StarvationStage;
 
