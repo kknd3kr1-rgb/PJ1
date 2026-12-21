@@ -15,6 +15,8 @@ namespace PJ1.Simulation
     /// · 산성 (2026-12-16): 병영이 있고 식량이 넉넉하면 본진에서 가까운 탐색한 높은 산 꼭대기에 하나 짓고, 남으면 증설한다.
     ///   자기 산성 목책 안에는 <see cref="FortressGarrison"/> 기를 남겨 성문을 닫아 두고,
     ///   성문이 열린(방어 병력이 없는) 적 산성을 보면 <see cref="CaptureSquad"/> 기를 안으로 보내 점령한다.
+    /// · 평야 성채 (사용자 결정 2026-12-21 "짓기+지키기+점령"): 완성된 밭이 <see cref="MinPlainFortFarms"/> 개 이상이고 식량이 넉넉하면
+    ///   밭을 가장 많이 둘러싸는 탐색한 들판 자리에 하나 짓는다 (산성이 먼저). 증설·주둔·점령은 산성과 같다.
     /// · 나무·돌 (2026-12-16): 짓는 중인 건물이 있으면 일꾼 <see cref="BuildersKept"/> 기는 건설에 남기고, 나머지 놀고 있는 일꾼은
     ///   본진에서 <see cref="GatherSearchRadius"/> 안의 숲·산에서 나무 2 : 돌 1 로 캔다. 캐는 일꾼만 남았는데 지을 것이 생기면 한 기를 불러온다.
     /// · 길 (2026-12-17): 병영이 있고 짓는 길이 없고 식량이 <see cref="RoadFoodReserve"/> 넘게 남으면, 사령부에서 산성(없으면 맵 가운데) 쪽으로
@@ -35,6 +37,10 @@ namespace PJ1.Simulation
         public const int FortressGarrison = 10;
         public const int CaptureSquad = 8;
 
+        /// <summary>평야 성채: 최대 개수, 목책 안에 들어와야 하는 완성된 우리 밭 수.</summary>
+        public const int MaxPlainForts = 1;
+        public const int MinPlainFortFarms = 2;
+
         public const int BuildersKept = 2;
 
         public const int MaxAiRoads = 2;
@@ -50,6 +56,8 @@ namespace PJ1.Simulation
         /// <summary>산성 자리 후보: 이만큼 칸을 건너뛰며 고르고, 본진에서 가까운 순으로 최대 이만큼만 자리 확인.</summary>
         const int FortressSiteStride = 3;
         const int MaxFortressSiteChecks = 80;
+        /// <summary>평야 성채 자리 후보: 밭 둘레를 이만큼 칸 건너 고른다.</summary>
+        const int PlainFortSiteStride = 2;
 
         static readonly UnitType[] TrainOrder =
         {
@@ -62,6 +70,7 @@ namespace PJ1.Simulation
         public int BuildingsPlaced { get; private set; }
         public int FortressesPlaced { get; private set; }
         public int FortressUpgrades { get; private set; }
+        public int PlainFortsPlaced { get; private set; }
         public int CaptureUnitsSent { get; private set; }
 
         /// <summary>산성마다 지키러·점령하러 보낸 유닛 (가는 중).</summary>
@@ -104,9 +113,21 @@ namespace PJ1.Simulation
                 BuildingsPlaced++;
                 FortressesPlaced++;
             }
-            // 산성 증설: 짓는 중인 것이 없고 증설 비용 + 여유가 있으면
+            // 평야 성채: 산성 다음. 병영이 있고 완성된 밭을 둘러쌀 들판 자리가 있으면
+            int plainForts = buildings.Count(b => b.Info.Kind == BuildingKind.PlainFort);
+            if (unfinished.Count == 0 && workers.Count > 0 && plainForts < MaxPlainForts
+                && buildings.Any(b => b.Info.Kind == BuildingKind.Barracks && b.Info.Complete)
+                && economy.Food >= BuildingCatalog.PlainFort.FoodCost + FortressFoodReserve && economy.CanAfford(BuildingCatalog.PlainFort.Cost)
+                && FindPlainFortSite(home, buildings) is float2 plainSite
+                && _world.PlaceBuilding(Team, BuildingKind.PlainFort, plainSite, out var plainFort) == PlaceResult.Ok)
+            {
+                unfinished.Add(plainFort);
+                BuildingsPlaced++;
+                PlainFortsPlaced++;
+            }
+            // 산성·평야 성채 증설: 짓는 중인 것이 없고 증설 비용 + 여유가 있으면
             if (unfinished.Count == 0 && workers.Count > 0)
-                foreach (var b in buildings.Where(b => b.Info.Kind == BuildingKind.Fortress && b.Info.Complete && b.Info.Level < EconomyRules.MaxFortressLevel))
+                foreach (var b in buildings.Where(b => EconomyRules.IsFort(b.Info.Kind) && b.Info.Complete && b.Info.Level < EconomyRules.MaxFortressLevel))
                     if (economy.Food >= EconomyRules.Fortress(b.Info.Level + 1).UpgradeFood + FortressFoodReserve
                         && economy.CanAfford(EconomyRules.Fortress(b.Info.Level + 1).UpgradeCost) && _world.Upgrade(b.Entity) == PlaceResult.Ok)
                     {
@@ -306,13 +327,45 @@ namespace PJ1.Simulation
         }
 
         /// <summary>
-        /// 산성 지키기·점령 (판단마다, 대기 유닛에서 뽑아 idle 에서 뺀다):
+        /// 평야 성채 자리: 완성된 우리 밭 둘레를 <see cref="PlainFortSiteStride"/> 칸 건너 고르고,
+        /// 1단계 목책 안에 통째로 들어오는 밭이 많은 순 → 본진에서 가까운 순으로 자리 조건을 확인한다.
+        /// 밭이 <see cref="MinPlainFortFarms"/> 개 이상 들어오는 자리만 (식량 기지).
+        /// </summary>
+        float2? FindPlainFortSite(float2 home, List<(Entity Entity, Building Info)> buildings)
+        {
+            var farms = buildings.Where(b => b.Info.Kind == BuildingKind.Farm && b.Info.Complete)
+                .Select(b => (Pos: _world.PositionOf(b.Entity), b.Info.Radius)).ToList();
+            if (farms.Count < MinPlainFortFarms) return null;
+            var map = _world.Terrain;
+            var vision = _world.VisionOf(Team);
+            float radius = EconomyRules.FortRadius(BuildingKind.PlainFort, 1);
+            float2 lo = farms[0].Pos, hi = farms[0].Pos;
+            foreach (var f in farms) { lo = math.min(lo, f.Pos); hi = math.max(hi, f.Pos); }
+            int2 c0 = math.max(map.CellOf(lo - radius), 0), c1 = math.min(map.CellOf(hi + radius), new int2(map.Width - 1, map.Height - 1));
+            var candidates = new List<(int Farms, float Dist, float2 Pos)>();
+            for (int y = c0.y; y <= c1.y; y += PlainFortSiteStride)
+                for (int x = c0.x; x <= c1.x; x += PlainFortSiteStride)
+                {
+                    if (vision.At(x, y) == Visibility.Unexplored) continue;
+                    var p = map.CenterOf(x, y);
+                    int inside = 0;
+                    foreach (var f in farms)
+                        if (math.distance(p, f.Pos) + f.Radius + 1f <= radius) inside++;
+                    if (inside >= MinPlainFortFarms) candidates.Add((inside, math.distancesq(p, home), p));
+                }
+            foreach (var c in candidates.OrderByDescending(c => c.Farms).ThenBy(c => c.Dist).ThenBy(c => c.Pos.x).ThenBy(c => c.Pos.y).Take(MaxFortressSiteChecks))
+                if (_world.CanPlace(Team, BuildingKind.PlainFort, c.Pos) == PlaceResult.Ok) return c.Pos;
+            return null;
+        }
+
+        /// <summary>
+        /// 산성·평야 성채 지키기·점령 (판단마다, 대기 유닛에서 뽑아 idle 에서 뺀다):
         /// 자기 완성된 산성 안에는 전투 병력 <see cref="FortressGarrison"/> 기를 남기고 모자라면 가까운 대기 유닛을 보낸다.
         /// 성문이 열린 아는 적 산성에는 <see cref="CaptureSquad"/> 기를 목책 안 한가운데로 이동시켜 점령한다.
         /// </summary>
         void ManageFortresses(List<UnitView> idle, IReadOnlyList<UnitView> units)
         {
-            var forts = _world.AllBuildingEntities().Where(b => { var i = _world.BuildingOf(b); return i.Kind == BuildingKind.Fortress && i.Complete; }).ToList();
+            var forts = _world.AllBuildingEntities().Where(b => { var i = _world.BuildingOf(b); return EconomyRules.IsFort(i.Kind) && i.Complete; }).ToList();
             foreach (var key in _fortressOrders.Keys.ToList())
                 if (!forts.Contains(key)) _fortressOrders.Remove(key);
             if (forts.Count == 0) return;

@@ -1,5 +1,7 @@
+using System.Linq;
 using NUnit.Framework;
 using PJ1.Simulation;
+using Unity.Entities;
 using Unity.Mathematics;
 
 namespace PJ1.Tests
@@ -125,6 +127,82 @@ namespace PJ1.Tests
             Run(field, EconomyRules.Fortress(2).UpgradeSeconds * 0.5f + 1f);
             Assert.That(field.BuildingOf(fort).Level, Is.EqualTo(2));
             Assert.That(field.BuildingOf(fort).Radius, Is.EqualTo(EconomyRules.FortRadius(BuildingKind.PlainFort, 2)));
+        }
+
+        [Test]
+        public void 경제가_있는_AI_는_완성된_밭을_둘러_평야_성채를_짓고_병력을_남겨_지킨다()
+        {
+            // 들판 (산 없음 → 산성 자리 없음), 본진 서쪽, 동쪽에 완성된 밭 3개
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            field.StartEconomy(0, food: 3000f, wood: 2000f, stone: 2000f);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-40, 0));
+            field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(-40, 20));
+            var farms = new[] { new float2(20, -5), new float2(20, 5), new float2(28, 0) }
+                .Select(p => field.SpawnBuilding(BuildingKind.Farm, 0, p)).ToList();
+            var lookout = field.Spawn(UnitCatalog.Scout, 0, new float2(24, 0));   // 밭 둘레를 탐색해 둔다
+            field.Stop(new[] { lookout });
+            for (int i = 0; i < 4; i++) field.Spawn(UnitCatalog.Worker, 0, new float2(10, -20 + i * 2));
+            var army = new System.Collections.Generic.List<Entity>();
+            for (int i = 0; i < 16; i++) army.Add(field.Spawn(UnitCatalog.Spearman, 0, new float2(-10 + (i % 4) * 1.5f, 20 + (i / 4) * 1.5f)));
+            field.Stop(army);
+            Run(field, 0.2f);
+
+            var ai = new TeamAi(field, 0);
+            Entity fort = Entity.Null;
+            for (int s = 0; s < 450; s++)
+            {
+                Run(field, 1f);
+                ai.Think();
+                if (fort == Entity.Null) fort = field.BuildingsOf(0).FirstOrDefault(b => field.BuildingOf(b).Kind == BuildingKind.PlainFort);
+                else if (field.BuildingOf(fort).Complete && s % 10 == 0
+                         && field.UnitsOf(0).Count(u => field.TypeOf(u).Id == UnitCatalog.Spearman.Id
+                                                        && math.distance(field.PositionOf(u), field.PositionOf(fort)) < field.BuildingOf(fort).Radius) >= TeamAi.FortressGarrison - 2)
+                    break;
+            }
+            Assert.That(ai.PlainFortsPlaced, Is.EqualTo(1));
+            Assert.That(ai.FortressesPlaced, Is.EqualTo(0), "산이 없어 산성은 없음");
+            Assert.That(fort, Is.Not.EqualTo(Entity.Null));
+            Assert.That(field.BuildingOf(fort).Complete, Is.True);
+            Assert.That(farms.Count(f => field.FarmInPlainFort(f)), Is.EqualTo(3), "밭 3개를 모두 목책 안에 둘러쌈");
+            float r = field.BuildingOf(fort).Radius;
+            int inside = field.UnitsOf(0).Count(u => field.TypeOf(u).Id == UnitCatalog.Spearman.Id && math.distance(field.PositionOf(u), field.PositionOf(fort)) < r);
+            Assert.That(inside, Is.GreaterThanOrEqualTo(TeamAi.FortressGarrison - 2), "목책 안에 지키는 병력");
+            Assert.That(field.GateOpen(fort), Is.False, "지키는 병력이 있어 성문이 닫힘");
+        }
+
+        [Test]
+        public void AI_는_밭이_모자라면_평야_성채를_짓지_않는다()
+        {
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            field.StartEconomy(0, food: 3000f, wood: 2000f, stone: 2000f);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-40, 0));
+            field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(-40, 20));
+            field.SpawnBuilding(BuildingKind.Farm, 0, new float2(20, 0));   // 완성된 밭 1개뿐
+            field.Spawn(UnitCatalog.Worker, 0, new float2(10, -20));
+            Run(field, 0.2f);
+            var ai = new TeamAi(field, 0);
+            Run(field, 1f);
+            ai.Think();
+            Assert.That(ai.PlainFortsPlaced, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void AI_는_방어_병력_없는_적_평야_성채에_들어가_점령한다()
+        {
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            field.StartEconomy(0);
+            var fort = field.SpawnBuilding(BuildingKind.PlainFort, 0, new float2(1, 1));
+            var raiders = new System.Collections.Generic.List<Entity>();
+            for (int i = 0; i < 10; i++) raiders.Add(field.Spawn(UnitCatalog.Spearman, 1, new float2(-4 + (i % 5) * 2f, -30 + (i / 5) * 2f)));
+            field.Stop(raiders);
+            var ai = new TeamAi(field, 1);
+            for (int s = 0; s < 60 && field.TeamOf(fort) != 1; s++)
+            {
+                Run(field, 1f);
+                ai.Think();
+            }
+            Assert.That(field.TeamOf(fort), Is.EqualTo(1), "점령");
+            Assert.That(ai.CaptureUnitsSent, Is.GreaterThan(0));
         }
     }
 }
