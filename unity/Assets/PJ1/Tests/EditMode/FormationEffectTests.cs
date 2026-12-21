@@ -101,5 +101,53 @@ namespace PJ1.Tests
             Assert.That(box, Is.GreaterThan(1f));
             Assert.That(Travel(FormationKind.Circle), Is.EqualTo(box * CombatRules.CircleMoveSpeed).Within(box * 0.03f));
         }
+        [Test]
+        public void 부대_앞은_목표_쪽으로_최대_각도만큼만_돈다()
+        {
+            float ten = math.radians(10f);
+            var east = new float2(1, 0);
+            var r = SquadRules.TurnFront(North, east, ten);
+            Assert.That(math.degrees(math.acos(math.dot(r, North))), Is.EqualTo(10f).Within(0.01f));
+            Assert.That(r.x, Is.GreaterThan(0f), "동쪽으로 돎");
+            Assert.That(SquadRules.TurnFront(North, -east, ten).x, Is.LessThan(0f), "서쪽으로 돎");
+            var near = new float2(math.sin(math.radians(5f)), math.cos(math.radians(5f)));
+            Assert.That(math.distance(SquadRules.TurnFront(North, near * 3f, ten), near), Is.LessThan(1e-4f), "각도 안이면 바로 맞춤");
+            Assert.That(SquadRules.TurnFront(North, float2.zero, ten), Is.EqualTo(North));
+            Assert.That(SquadRules.TurnFront(North, new float2(0.001f, 1f), ten), Is.EqualTo(North), "1° 안은 그대로");
+        }
+
+        [Test]
+        public void 교전하면_부대_앞이_적_쪽으로_천천히_돌아선다()
+        {
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            var victim = field.Spawn(UnitCatalog.Spearman, 0, float2.zero, North);
+            field.SquadsOf(0).EnlistNew(victim, s => s.Index == 0);
+            field.SetSquadFront(new[] { victim }, North);
+            var enemy = field.Spawn(UnitCatalog.Swordsman, 1, new float2(1.4f, 0), new float2(-1, 0));   // 동쪽 옆
+            field.Stop(new[] { victim, enemy });
+
+            for (int i = 0; i < 60; i++) field.Tick();   // 1초
+            float after1 = math.degrees(math.acos(math.clamp(math.dot(field.StrategyOf(victim).Front, North), -1f, 1f)));
+            Assert.That(after1, Is.GreaterThan(5f), "돌기 시작");
+            Assert.That(after1, Is.LessThanOrEqualTo(SquadRules.FrontTurnDegreesPerSecond * 1.5f + 0.1f), "한 번에 돌지 않음");
+            Assert.That(field.StrategyOf(victim).Front.x, Is.GreaterThan(0f), "적이 있는 동쪽으로");
+
+            for (int i = 0; i < 300 && field.IsAlive(victim) && field.IsAlive(enemy); i++) field.Tick();   // 최대 5초 더
+            if (field.IsAlive(victim) && field.IsAlive(enemy))
+                Assert.That(field.StrategyOf(victim).Front.x, Is.GreaterThan(0.95f), "결국 적을 마주봄");
+            Assert.That(field.SquadsOf(0).Squads[0].Front.Value.x, Is.GreaterThan(0f), "부대 앞도 같이 (새 부대원이 물려받음)");
+        }
+
+        [Test]
+        public void 이동_명령으로_행군_중인_부대는_앞을_돌리지_않는다()
+        {
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            var unit = field.Spawn(UnitCatalog.Spearman, 0, new float2(0, -40), North);
+            field.SquadsOf(0).EnlistNew(unit, s => s.Index == 0);
+            field.Spawn(UnitCatalog.Swordsman, 1, new float2(3f, -38), North);   // 옆에 적
+            field.IssueMove(new[] { unit }, new float2(0, 40));
+            for (int i = 0; i < 90; i++) field.Tick();
+            Assert.That(field.StrategyOf(unit).Front.y, Is.GreaterThan(0.99f), "앞 = 가는 방향 그대로");
+        }
     }
 }

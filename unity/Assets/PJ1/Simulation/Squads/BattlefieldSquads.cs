@@ -84,6 +84,41 @@ namespace PJ1.Simulation
             return squad;
         }
 
+        /// <summary>부대 앞 돌리기 주기 (틱, 0.5초).</summary>
+        public const int FrontTurnIntervalTicks = 30;
+
+        /// <summary>
+        /// 교전 중 부대 앞 돌리기 (사용자 지시 2026-12-22, 진형별 전투 효과의 앞·옆·뒤 판정을 실제 싸우는 방향에 맞춘다):
+        /// 부대원 중 공격 대상이 있는 유닛들의 (대상 위치 평균 − 자기 위치 평균) 쪽으로 부대 앞을 <see cref="SquadRules.FrontTurnDegreesPerSecond"/> 씩 돌린다.
+        /// 부대원 절반 넘게 이동 명령(행군) 중이면 돌리지 않는다 (앞 = 가는 방향). 부대원 수만큼만 훑는다.
+        /// </summary>
+        void UpdateSquadFronts()
+        {
+            var em = EntityManager;
+            float maxTurn = math.radians(SquadRules.FrontTurnDegreesPerSecond) * SimTime.TickSeconds * FrontTurnIntervalTicks;
+            foreach (var roster in _rosters.Values)
+                foreach (var squad in roster.Squads)
+                {
+                    if (!(squad.Front is float2 front)) continue;
+                    int alive = 0, marching = 0, fighting = 0;
+                    float2 selfSum = float2.zero, targetSum = float2.zero;
+                    foreach (var u in squad.Units)
+                    {
+                        if (!IsAlive(u)) continue;
+                        alive++;
+                        if (em.GetComponentData<UnitOrder>(u).Kind == OrderKind.Move) { marching++; continue; }
+                        var target = em.GetComponentData<UnitCombat>(u).Target;
+                        if (target == Entity.Null || !em.Exists(target) || !em.HasComponent<Position>(target)) continue;
+                        fighting++;
+                        selfSum += PositionOf(u);
+                        targetSum += em.GetComponentData<Position>(target).Value;
+                    }
+                    if (fighting == 0 || marching * 2 > alive) continue;
+                    var turned = SquadRules.TurnFront(front, (targetSum - selfSum) / fighting, maxTurn);
+                    if (!math.all(turned == front)) SetSquadFront(squad.Units, turned);
+                }
+        }
+
         /// <summary>죽은 부대원을 빼고, 사령부 근처 미지정 병력을 사령부 근처 부대에 넣는다 (보급 판정과 같은 주기).</summary>
         void UpdateSquads()
         {

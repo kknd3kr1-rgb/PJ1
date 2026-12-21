@@ -713,6 +713,7 @@ namespace PJ1.Simulation
             Changed();
 
             // 요충지 주둔, 숲 은신, 팀별 시야는 몇 틱에 한 번만 (사람 눈에는 충분히 자주, 수천 기에서도 싸게)
+            if (TickNumber % FrontTurnIntervalTicks == 4 && _rosters.Count > 0) UpdateSquadFronts();   // 교전 중 부대 앞 돌리기
             if (TickNumber % HoldIntervalTicks == 2 && (Strategic != null || _garrisonApplied || HasGarrisonBuilding())) ApplyHolds();
             if (TickNumber % VisionIntervalTicks == 1)
             {

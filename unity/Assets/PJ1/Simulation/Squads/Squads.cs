@@ -84,6 +84,30 @@ namespace PJ1.Simulation
         /// <summary>산성 창고는 팀 식량에서 초당 이만큼 옮겨 채운다. 목책 밖 <see cref="SiegeReach"/> 안에 적이 있으면 (포위) 끊긴다.</summary>
         public const float FortressRefillPerSecond = 2f;
         public const float SiegeReach = 20f;
+
+        /// <summary>
+        /// 교전 중 부대 앞 돌리기 (사용자 지시 2026-12-22): 부대원들이 싸우는 적 쪽으로 부대 앞을 초당 이만큼(도)까지 돌린다.
+        /// 천천히 돌아서므로 뒤·옆을 친 쪽은 몇 초 동안 후방·옆 공격 효과를 본다 (정 뒤에서 치면 약 7초 동안 후방).
+        /// </summary>
+        public const float FrontTurnDegreesPerSecond = 20f;
+
+        /// <summary>1° 보다 작은 차이는 돌리지 않는다.</summary>
+        public const float FrontTurnDeadZoneRadians = 0.0175f;
+
+        /// <summary>
+        /// 부대 앞 front 를 desired 쪽으로 최대 maxRadians 만큼 돌린 방향 (단위 벡터). desired 가 0 이거나 차이가 아주 작으면 front 그대로.
+        /// </summary>
+        public static Unity.Mathematics.float2 TurnFront(Unity.Mathematics.float2 front, Unity.Mathematics.float2 desired, float maxRadians)
+        {
+            if (Unity.Mathematics.math.lengthsq(desired) < 1e-6f) return front;
+            desired = Unity.Mathematics.math.normalize(desired);
+            float angle = Unity.Mathematics.math.atan2(front.x * desired.y - front.y * desired.x, Unity.Mathematics.math.dot(front, desired));
+            if (Unity.Mathematics.math.abs(angle) < FrontTurnDeadZoneRadians) return front;
+            if (Unity.Mathematics.math.abs(angle) <= maxRadians) return desired;
+            float a = angle > 0f ? maxRadians : -maxRadians;
+            Unity.Mathematics.math.sincos(a, out float sn, out float cs);
+            return Unity.Mathematics.math.normalize(new Unity.Mathematics.float2(front.x * cs - front.y * sn, front.x * sn + front.y * cs));
+        }
     }
 
     /// <summary>부대 하나 (카드 한 장). 프리셋이 있으면 맞는 병종만, 없으면 아무 병종이나 <see cref="SquadRoster.MaxSquadSize"/> 까지 받는다 (자동 편입).</summary>
