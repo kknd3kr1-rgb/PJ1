@@ -22,10 +22,10 @@ namespace PJ1.Presentation
         private const float EdgeBottom = -3f;
         private const int RoadTexScale = 4;
 
-        /// <summary>산 1단계당 화면 높이 (m). 5단계 = 6m.</summary>
-        public const float MountainStepHeight = 1.2f;
-        /// <summary>절벽 높이 (m).</summary>
-        public const float CliffHeight = 7f;
+        /// <summary>산 1단계당 화면 높이 (m). 5단계 = 12.5m. 화면에서 높낮이가 그림자로 읽히게 과장 (1.2 → 2.5, graphics-rebuild.md R2). 규칙상 높이 단계는 시뮬레이션의 Elevation 이 정한다.</summary>
+        public const float MountainStepHeight = 2.5f;
+        /// <summary>절벽 화면 높이 (m). 7 → 14: 가장 높은 산(12.5m)보다 높게, 현실보다 과장해서라도 높낮이 차가 확실한 곳이 있게 (사용자 2026-12-21, graphics-rebuild.md R2).</summary>
+        public const float CliffHeight = 14f;
 
         // 색 (sRGB, 그래픽 3단계: docs/graphics-redesign.md 4장 색표 — 라임 대신 올리브, 채도 0.45 이하, 흙길은 풀밭보다 밝게). 문자열 해석은 느리므로 한 번만 만든다
         private static readonly Color[] MountainColors = { Hex(0x758552), Hex(0x8a8558), Hex(0x8e7b5f), Hex(0x857b6e), Hex(0xa9a397) };
@@ -116,6 +116,7 @@ namespace PJ1.Presentation
             _material.SetTexture("_TypeTex", _typeTex = BuildTypeTexture());
             _material.SetTexture("_GrassTex", Resources.Load<Texture2D>("PJ1/terrain_grass"));
             _material.SetTexture("_DetailTex", Resources.Load<Texture2D>("PJ1/terrain_detail"));
+            _material.SetTexture("_MatArr", TerrainMaterials.Shared);   // R5 지형 스플랫: 수채 재질 배열 (무늬·높이)
             _material.SetVector("_CellUV", new Vector4(1f / map.Width, 1f / map.Height));
             _material.SetColor("_DirtCol", DirtColor.linear);
             _material.SetColor("_RockCol", RockColor.linear);
@@ -571,6 +572,13 @@ namespace PJ1.Presentation
             _checkTimer += Time.unscaledDeltaTime;
             if (_checkTimer < ChangeCheckInterval) return;
             _checkTimer = 0f;
+            CheckChangesNow();
+        }
+
+        /// <summary>타이머를 기다리지 않고 지형 변화(길 등)를 바로 반영한다. 촬영 도구(SceneShots)가 찍기 직전에 부른다.</summary>
+        public void CheckChangesNow()
+        {
+            if (Map == null || _snapshot.Length == 0) return;
             if (Map.Version == _seenVersion) return;
             _seenVersion = Map.Version;
             int w = Map.Width, h = Map.Height;

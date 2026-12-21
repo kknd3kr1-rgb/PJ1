@@ -14,7 +14,7 @@ namespace PJ1.Presentation
         /// <summary>내려다보는 각도 (도).</summary>
         public float Pitch = 35f;
         /// <summary>기본(가장 넓은) 화면 세로 절반 크기 (m).</summary>
-        public float DefaultSize = 60f;
+        public float DefaultSize = 40f;   // 기본(가장 넓은) 줌: 60 은 1m≈7.5px 라 그림이 평균색 얼룩이 됨 → 40 (graphics-rebuild.md 9장 결정 1, 2026-12-21)
         /// <summary>가장 가까운 줌 (m).</summary>
         public float MinSize = 12f;
         /// <summary>오른쪽 끌기 회전 감도 (도/픽셀). 끌지 않고 떼면 오른쪽 클릭 명령이다 (<see cref="SelectionController.DragThreshold"/>).</summary>

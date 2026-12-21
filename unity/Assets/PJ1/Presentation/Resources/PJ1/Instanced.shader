@@ -8,6 +8,10 @@ Shader "PJ1/Instanced"
     {
         // 깊이 비교 (기본 LessEqual = 4). 짓기 자리의 못 짓는 칸은 Always(8) 로 건물·나무 위에도 보이게.
         [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest ("ZTest", Float) = 4
+        // 나무 머티리얼(ForestRenderer)만 쓴다: _Tree 1 = 나무, _TreeTop = 메시 꼭대기 로컬 높이(명암 기준), _TreeSway = 꼭대기 흔들림 (로컬 단위, 개체 크기 배율이 곱해진다)
+        [HideInInspector] _Tree ("Tree", Float) = 0
+        [HideInInspector] _TreeTop ("Tree top (local y)", Float) = 1.5
+        [HideInInspector] _TreeSway ("Tree sway", Float) = 0.05
     }
     SubShader
     {
@@ -33,7 +37,7 @@ Shader "PJ1/Instanced"
             StructuredBuffer<Inst> _Instances;
             int _InstanceOffset;   // 여러 메시가 버퍼 하나를 나눠 쓸 때 이 메시의 시작 위치 (없으면 0)
             float _HipY, _ShoulderY, _WalkFreq, _MountLift, _HorseHipY;
-            float _Tree;   // 1 = 나무 (ForestRenderer 머티리얼): 바람 흔들림·잇 높이 명암 (그래픽 4단계). 건물·표식은 0
+            float _Tree, _TreeTop, _TreeSway;   // _Tree 1 = 나무 (ForestRenderer 머티리얼): 바람 흔들림·잎 높이 명암·정점 AO(색 a). 건물·표식은 0
 
             struct Attributes { float4 positionOS : POSITION; float4 color : COLOR; float2 part : TEXCOORD0; uint id : SV_InstanceID; };
             struct Varyings { float4 positionCS : SV_POSITION; float4 color : COLOR; float fog : TEXCOORD0; float4 scorch : TEXCOORD1; };   // scorch.xyz = 월드 위치, w = 그을림
@@ -71,10 +75,10 @@ Shader "PJ1/Instanced"
                 float treeShade = 1.0;
                 if (_Tree > 0.5)
                 {
-                    float hgt = saturate(p.y / 1.5);   // 나무 메시 꼭대기 로컬 0.5(덤불)~1.5(전나무)
-                    treeShade = lerp(0.78, 1.12, hgt);
+                    float hgt = saturate(p.y / _TreeTop);   // 나무 메시 꼭대기 로컬 높이 (옛 코드 메시 0.5~1.5, 새 나무 메시는 1.0 = 키로 정규화)
+                    treeShade = lerp(0.78, 1.12, hgt) * (0.3 + 0.7 * v.color.a);   // 정점 AO (a): 안쪽·아래 가지는 어둡게
                     float phase = dot(inst.posYaw.xz, float2(0.37, 0.53));
-                    p.xz += float2(sin(_Time.y * 1.3 + phase), cos(_Time.y * 1.1 + phase * 1.7)) * 0.05 * hgt * hgt;   // 꼭대기에서 약 0.05 (그래픽 세션 권장 0.04~0.06)
+                    p.xz += float2(sin(_Time.y * 1.3 + phase), cos(_Time.y * 1.1 + phase * 1.7)) * _TreeSway * hgt * hgt;   // 꼭대기에서 _TreeSway × 크기 배율 (월드 약 0.05~0.06m)
                 }
                 p *= inst.color.a;
                 float3 world = float3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c) + inst.posYaw.xyz;
