@@ -20,7 +20,7 @@ namespace PJ1.Presentation
     /// 자리를 고르는 명령(공격 이동·스킬·건설·길)은 땅이나 미니맵을 왼쪽 클릭해 정하고, 오른쪽 클릭·Esc 로 취소한다.
     /// 판단·명령은 모두 Simulation(Battlefield) 공개 API 를 부른다.
     /// </summary>
-    public sealed class GameHud : MonoBehaviour
+    public sealed partial class GameHud : MonoBehaviour
     {
         public const int MinimapPixels = 256;
 
@@ -193,6 +193,7 @@ namespace PJ1.Presentation
             }
             if (Field == null) return;
             if (_noticeTimer > 0f) _noticeTimer -= Time.unscaledDeltaTime;
+            _alertAge += Time.unscaledDeltaTime;
             if (_building != Entity.Null && (!Field.IsBuilding(_building) || Field.TeamOf(_building) != _game.PlayerTeam))
             {
                 if (Field.IsBuilding(_building)) Notice("산성을 빼앗겼다");   // 점령당한 산성
@@ -222,6 +223,7 @@ namespace PJ1.Presentation
             var cam = game.Selection != null ? game.Selection.Camera : Camera.main;
             _rts = cam != null ? cam.GetComponent<RtsCameraController>() : null;
             _white = Texture2D.whiteTexture;
+            AttachAlerts();   // 경고 알림 (13-15)
         }
 
         private void HandleKeys()
@@ -233,6 +235,7 @@ namespace PJ1.Presentation
                 if (_pending != Pending.None || (Selection != null && Selection.PendingAttackMove)) CancelPending();
                 else OptionsMenu.Toggle();
             }
+            if (kb.spaceKey.wasPressedThisFrame) JumpToAlert();
             if (HasUnits)
             {
                 var skills = SkillSlots;
@@ -678,6 +681,8 @@ namespace PJ1.Presentation
             DrawSkillBar();
             DrawFormationBar();
             DrawVictory();
+            DrawAlert();
+            DrawPointVictory();
             if (_tip != null) HudTip.Draw(_tip.Value.Tip, _tip.Value.Anchor, Event.current.mousePosition, Scale, Field.EconomyOf(_game.PlayerTeam));   // 마우스를 올린 버튼의 이름·비용·설명
             if (_cursorHint != null && Mouse.current != null)
             {
@@ -765,6 +770,7 @@ namespace PJ1.Presentation
             var r = MinimapRect;
             Panel(new Rect(r.x - 3, r.y - 3, r.width + 6, r.height + 6));
             if (_minimap != null) GUI.DrawTexture(r, _minimap);
+            DrawAlertBlink(r);
             if (_rts == null) return;
 
             // 카메라가 보는 지면 사각형

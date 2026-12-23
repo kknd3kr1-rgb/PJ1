@@ -34,6 +34,15 @@ namespace PJ1.Simulation
             public int MapCells = DefaultMapCells;
             public byte PlayerTeam = 0;
 
+            /// <summary>게임 설정 (13-13): 지형 성격, 시작 자원, 요충지 점령 승리, 팀별 색 번호 (화면이 읽음, 없으면 기본 순서).</summary>
+            public TerrainStyle Terrain;
+            public StartResources Resources;
+            public bool PointVictory;
+            public int[] ColorIndices;
+
+            /// <summary>플레이어 부대 번호별 프리셋 (<see cref="SquadPresetPlan"/>). 본 게임에서만 쓴다 (전투 연습은 시작 군대 구성이 프리셋).</summary>
+            public SquadPreset[] SquadPresets;
+
             /// <summary>플레이어 팀에도 AI 를 붙인다 (자동 테스트·관전용).</summary>
             public bool PlayerAi;
 
@@ -63,6 +72,9 @@ namespace PJ1.Simulation
         public int Teams { get; }
         public int UnitsPerTeam { get; }
 
+        /// <summary>팀별 색 번호 (화면이 읽음, null = 기본 순서).</summary>
+        public int[] ColorIndices { get; internal set; }
+
         /// <summary>맵을 만든 시드 (화면은 AI 팀 스킨을 고를 때도 쓴다).</summary>
         public int Seed { get; }
         public IReadOnlyList<TeamAi> Ais => _ais;
@@ -84,6 +96,7 @@ namespace PJ1.Simulation
             Teams = math.clamp(o.Teams, 2, 4);
             UnitsPerTeam = math.max(0, o.UnitsPerTeam);
             PlayerTeam = o.PlayerTeam;
+            ColorIndices = o.ColorIndices;
             Seed = o.Seed;
 
             // 시작 위치: 맵 중심에서 같은 거리의 모서리 방향. 군대 크기에 맞춰 평지 반경과 거리를 정한다
@@ -101,17 +114,17 @@ namespace PJ1.Simulation
                     SourceCellMeters = o.RealTerrainCellMeters,
                     FlatZones = flatZones,
                 })
-                : MapGenerator.Generate(new MapGenOptions
+                : MapGenerator.Generate(GameSetup.Apply(o.Terrain, new MapGenOptions
                 {
                     Width = o.MapCells,
                     Height = o.MapCells,
                     Seed = o.Seed,
                     MountainStepCells = 3,   // 넓은 맵: 산 한 단계 폭 6m
                     FlatZones = flatZones,
-                });
+                }));
             if (!string.IsNullOrEmpty(o.RealTerrainPath))   // 실제 지형은 높이만 있으므로 숲은 무작위로 (사용자 결정 2026-12-16)
                 MapGenerator.ScatterForest(Map, o.Seed, flatZones);
-            Battlefield = new Battlefield(Map) { Strategic = StrategicPoints.Find(Map), VictoryRulesOn = o.Economy };   // 승리·패배 (13-1 B)
+            Battlefield = new Battlefield(Map) { Strategic = StrategicPoints.Find(Map), VictoryRulesOn = o.Economy, PointVictoryOn = o.PointVictory };   // 승리·패배 (13-1 B)
 
             for (int t = 0; t < Teams; t++)   // 시작 군대(전투 연습·테스트용)는 혼성 부대(F1 부터, 부대당 최대 200기)로 만들어 넣는다 (부대 단위 운용)
             {
@@ -125,9 +138,12 @@ namespace PJ1.Simulation
                         roster.SetPreset(i, new SquadPreset(StartSquadName(i), roster.Squads[i].CountsByType.Select(kv => new SquadSlot(kv.Key, kv.Value)).ToList()));
                 Battlefield.SetSquadFront(Battlefield.UnitsOf((byte)t), -StartOf(t));   // 후방 공격 판정: 시작 부대 앞 = 맵 가운데 쪽
             }
+            if (UnitsPerTeam == 0) SquadPresetPlan.Apply(Battlefield.SquadsOf(PlayerTeam), o.SquadPresets);
+            float rich = GameSetup.ResourceScale(o.Resources);
             if (o.Economy)   // 사령부는 군대 대열 뒤쪽 시작 평지 안에 (EconomySetup.cs)
                 for (int t = 0; t < Teams; t++)
-                    EconomySetup.StartTeam(Battlefield, (byte)t, EconomySetup.HomeBehind(Map, StartOf(t), -StartOf(t), side / 2f + 8f), -StartOf(t));
+                    EconomySetup.StartTeam(Battlefield, (byte)t, EconomySetup.HomeBehind(Map, StartOf(t), -StartOf(t), side / 2f + 8f), -StartOf(t),
+                        EconomyRules.StartFood * rich, wood: EconomyRules.StartWood * rich, stone: EconomyRules.StartStone * rich);
             for (int t = 0; t < Teams; t++) SpawnStartScouts((byte)t);
             for (int t = 0; t < Teams; t++)
                 if (t != PlayerTeam || o.PlayerAi)

@@ -17,9 +17,10 @@ namespace PJ1.Simulation
         /// 사령부 자리는 지을 수 있는 지형이어야 한다 (시작 평지 안). 만든 사령부를 돌려준다.
         /// </summary>
         public static Entity StartTeam(Battlefield field, byte team, float2 home, float2 forward,
-                                       float food = EconomyRules.StartFood, int workers = StartWorkers)
+                                       float food = EconomyRules.StartFood, int workers = StartWorkers,
+                                       float wood = EconomyRules.StartWood, float stone = EconomyRules.StartStone)
         {
-            field.StartEconomy(team, food);
+            field.StartEconomy(team, food, wood, stone);
             var center = field.SpawnBuilding(BuildingKind.CommandCenter, team, home);
             var f = math.normalizesafe(forward, new float2(0f, 1f));
             var side = new float2(-f.y, f.x);

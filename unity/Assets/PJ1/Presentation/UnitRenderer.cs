@@ -30,7 +30,21 @@ namespace PJ1.Presentation
         /// <summary>화면 안 유닛이 이보다 많으면 한 단계 간단한 LOD 를 쓴다 (내장 그래픽 기준 삼각형 수 제한).</summary>
         public const int Lod0MaxUnits = 400, Lod1MaxUnits = 2500;
 
-        /// <summary>팀 색 (sRGB): 파랑(플레이어), 빨강, 노랑, 보라.</summary>
+        /// <summary>고를 수 있는 팀 색 (sRGB, 게임 설정 13-13).</summary>
+        public static readonly (string Name, Color Color)[] Palette =
+        {
+            ("파랑", new(0.12f, 0.28f, 0.85f)), ("빨강", new(0.8f, 0.15f, 0.15f)), ("노랑", new(0.85f, 0.72f, 0.1f)), ("보라", new(0.55f, 0.2f, 0.75f)),
+            ("하늘", new(0.15f, 0.7f, 0.8f)), ("주황", new(0.9f, 0.42f, 0.08f)), ("분홍", new(0.9f, 0.4f, 0.62f)), ("흰색", new(0.85f, 0.85f, 0.85f)),
+        };
+
+        /// <summary>팀 색을 정한다 (화면을 차리기 전에). null 이면 기본 순서.</summary>
+        public static void SetTeamColors(int[] indices)
+        {
+            var picked = GameSetup.DistinctColors(indices, TeamColors.Length, Palette.Length);
+            for (int t = 0; t < TeamColors.Length; t++) TeamColors[t] = Palette[picked[t]].Color;
+        }
+
+        /// <summary>지금 판의 팀 색 (sRGB): 기본은 파랑(플레이어), 빨강, 노랑, 보라.</summary>
         public static readonly Color[] TeamColors =
         {
             new(0.12f, 0.28f, 0.85f), new(0.8f, 0.15f, 0.15f), new(0.85f, 0.72f, 0.1f), new(0.55f, 0.2f, 0.75f),

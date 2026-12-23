@@ -40,6 +40,7 @@ namespace PJ1.Presentation
             float sinceStart = Time.realtimeSinceStartup;
             var game = PlayGame.Create(options, cam, loaded);
             long tGame = sw.ElapsedMilliseconds;
+            UnitRenderer.SetTeamColors(game.Session.ColorIndices);
             var skins = SkinSettings.ForTeams(UnitRenderer.TeamColors.Length, game.PlayerTeam, (uint)game.Session.Seed);
             Attach(cam, game.Battlefield, game.PlayerTeam, out var units, skins);
             units.Game = game;

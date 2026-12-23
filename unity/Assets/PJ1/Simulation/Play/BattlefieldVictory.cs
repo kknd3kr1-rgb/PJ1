@@ -71,11 +71,15 @@ namespace PJ1.Simulation
             }
             var alive = _economies.Keys.Where(t => !_defeated.Contains(t)).OrderBy(t => t).ToList();
             if (VictoryRules.IsOver(_economies.Count, alive, out int winner))
-            {
-                GameOver = true;
-                Winner = winner;
-                GameOverTime = TickNumber * SimTime.TickSeconds;
-            }
+                EndGame(winner);
+            else UpdatePointVictory(dt);   // 요충지 점령 승리 (13-1 C, 설정에서 켰을 때만)
+        }
+
+        void EndGame(int winner)
+        {
+            GameOver = true;
+            Winner = winner;
+            GameOverTime = TickNumber * SimTime.TickSeconds;
         }
 
         /// <summary>
