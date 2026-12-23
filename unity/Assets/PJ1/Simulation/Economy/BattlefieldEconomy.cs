@@ -698,25 +698,50 @@ namespace PJ1.Simulation
         }
 
         /// <summary>
+        /// 보급망 (사용자 결정 2026-12-22, docs/game-design.md 13-2 B): 팀마다 완성된 사령부·저장소·성 중 보급 반경이 겹쳐
+        /// 사령부까지 이어진 것만 보급원 (<see cref="EconomyRules.SupplyNetwork"/>). 가운데 건물을 부수면 그 너머가 끊긴다.
+        /// 건물이 팀당 수십 개라 보급 판정 때마다 다시 계산해도 싸다.
+        /// </summary>
+        Dictionary<byte, List<(float2 Position, float Radius)>> SupplySources()
+        {
+            var nodes = new Dictionary<byte, List<(float2 Position, float Radius, bool Root)>>();
+            foreach (var b in AllBuildings())
+            {
+                if (!b.Building.Complete) continue;
+                float radius = EconomyRules.SupplyRadiusOf(b.Building.Kind, b.Building.Level);
+                if (radius <= 0f) continue;
+                if (!nodes.TryGetValue(b.Team, out var list)) nodes[b.Team] = list = new List<(float2, float, bool)>();
+                list.Add((b.Position, radius, b.Building.Kind == BuildingKind.CommandCenter));
+            }
+            var sources = new Dictionary<byte, List<(float2 Position, float Radius)>>();
+            foreach (var kv in nodes)
+            {
+                var linked = EconomyRules.SupplyNetwork(kv.Value);
+                var list = new List<(float2 Position, float Radius)>();
+                for (int i = 0; i < linked.Length; i++)
+                    if (linked[i]) list.Add((kv.Value[i].Position, kv.Value[i].Radius));
+                sources[kv.Key] = list;
+            }
+            return sources;
+        }
+
+        /// <summary>팀의 보급원 (사령부까지 이어진 보급망의 건물 위치·보급 반경). 화면·확인용.</summary>
+        public IReadOnlyList<(float2 Position, float Radius)> SupplySourcesOf(byte team)
+            => SupplySources().TryGetValue(team, out var list) ? list : new List<(float2 Position, float Radius)>();
+
+        /// <summary>
         /// 보급 판정 (<see cref="EconomyRules.SupplyIntervalTicks"/> 마다):
-        /// · 부대에 든 유닛: 보급 범위(사령부·저장소·주둔한 요충지) 밖이면 부대 식량을 쓰고, 부대 식량이 떨어지면 굶주린다.
+        /// · 부대에 든 유닛: 보급 범위(사령부까지 이어진 보급망의 사령부·저장소·성, 주둔한 요충지) 밖이면 부대 식량을 쓰고, 부대 식량이 떨어지면 굶주린다.
         ///   부대원 절반 이상이 보급 범위 안이면 팀 식량으로, 자기 산성 목책 밖 <see cref="SquadRules.FortressReach"/> 안이면 산성 창고로 부대 식량을 채운다.
         /// · 부대 밖 유닛(일꾼·미지정): 전처럼 보급 범위 밖이면 팀 식량을 쓰고, 팀 식량이 떨어지면 굶주린다.
         /// · 산성 창고는 포위(목책 밖 <see cref="SquadRules.SiegeReach"/> 안에 적)되지 않았으면 팀 식량에서 조금씩 채운다.
         /// </summary>
         void UpdateSupply(float elapsed)
         {
-            var sources = new Dictionary<byte, List<(float2 Position, float Radius)>>();
             var forts = new List<BuildingInfo>();
             foreach (var b in AllBuildings())
-            {
-                if (!b.Building.Complete) continue;
-                if (EconomyRules.IsFort(b.Building.Kind)) forts.Add(b);
-                float radius = BuildingCatalog.Of(b.Building.Kind).SupplyRadius;
-                if (radius <= 0f) continue;
-                if (!sources.TryGetValue(b.Team, out var list)) sources[b.Team] = list = new List<(float2, float)>();
-                list.Add((b.Position, radius));
-            }
+                if (b.Building.Complete && EconomyRules.IsFort(b.Building.Kind)) forts.Add(b);
+            var sources = SupplySources();
 
             using var entities = _supplyQuery.ToEntityArray(Allocator.Temp);
             using var positions = _supplyQuery.ToComponentDataArray<Position>(Allocator.Temp);

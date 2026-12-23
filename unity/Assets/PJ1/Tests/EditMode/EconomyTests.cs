@@ -197,6 +197,12 @@ namespace PJ1.Tests
 
             field.SpawnBuilding(BuildingKind.Storehouse, 0, new float2(70, 10));
             Run(field, 1f);
+            Assert.That(field.StrategyOf(front).OutOfSupply, Is.True, "사령부와 보급망이 끊긴 저장소는 보급하지 않음 (2026-12-22)");
+
+            // 사령부(반경 40)에서 저장소(반경 30)를 반경이 겹치게 이어 지으면 보급된다
+            field.SpawnBuilding(BuildingKind.Storehouse, 0, new float2(-15, -20));
+            field.SpawnBuilding(BuildingKind.Storehouse, 0, new float2(42, -20));
+            Run(field, 1f);
             Assert.That(field.StrategyOf(front).OutOfSupply, Is.False);
         }
 
@@ -236,7 +242,7 @@ namespace PJ1.Tests
             Run(field, 8f);
             Assert.That(field.StrategyOf(hungry).StarvationStage, Is.EqualTo(2), "60초가 지나면 2단계");
 
-            field.SpawnBuilding(BuildingKind.Storehouse, 0, new float2(-50, -15));   // 보급 범위 안으로
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-50, 5));   // 보급 범위 안으로 (저장소만으로는 보급망이 없음)
             Run(field, 1f);
             Assert.That(field.StrategyOf(hungry).StarvationStage, Is.EqualTo(0));
             Assert.That(field.StrategyOf(hungry).Starving, Is.False);

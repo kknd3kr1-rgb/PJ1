@@ -367,6 +367,38 @@ namespace PJ1.Simulation
         /// <summary>이 성을 이 단계로 올리는 시간(초) (평야 성채는 1.5배).</summary>
         public static float UpgradeSecondsOf(BuildingKind kind, int level) => Fortress(level).UpgradeSeconds * BuildingCatalog.Of(kind).UpgradeTimeScale;
 
+        /// <summary>보급망 (사용자 결정 2026-12-22, docs/game-design.md 13-2 B): 성(산성·평야 성채)의 보급 반경 = 목책 반경 + 이만큼 (m).</summary>
+        public const float FortSupplyExtra = 15f;
+
+        /// <summary>건물의 보급 반경 (m): 사령부 40, 저장소 30, 성은 목책 반경 + <see cref="FortSupplyExtra"/> (단계마다 넓어짐), 나머지 0.</summary>
+        public static float SupplyRadiusOf(BuildingKind kind, int level)
+            => IsFort(kind) ? FortRadius(kind, level) + FortSupplyExtra : BuildingCatalog.Of(kind).SupplyRadius;
+
+        /// <summary>
+        /// 보급망: 보급 반경이 서로 겹치는(중심 거리 ≤ 두 반경의 합) 건물끼리 이어지고, 뿌리(사령부)에서 이어진 건물만 보급한다.
+        /// 반환값[i] = nodes[i] 가 사령부까지 이어졌는지. 건물 수 n 에 O(n²) (팀당 건물 수십 개).
+        /// </summary>
+        public static bool[] SupplyNetwork(IReadOnlyList<(float2 Position, float Radius, bool Root)> nodes)
+        {
+            var linked = new bool[nodes.Count];
+            var queue = new Queue<int>();
+            for (int i = 0; i < nodes.Count; i++)
+                if (nodes[i].Root) { linked[i] = true; queue.Enqueue(i); }
+            while (queue.Count > 0)
+            {
+                var a = nodes[queue.Dequeue()];
+                for (int j = 0; j < nodes.Count; j++)
+                {
+                    if (linked[j]) continue;
+                    float reach = a.Radius + nodes[j].Radius;
+                    if (math.distancesq(a.Position, nodes[j].Position) > reach * reach) continue;
+                    linked[j] = true;
+                    queue.Enqueue(j);
+                }
+            }
+            return linked;
+        }
+
         /// <summary>완성된 우리 평야 성채 목책 안(밭 중심이 반경 안) 밭의 생산 배율.</summary>
         public const float PlainFortFarmBonus = 1.5f;
 
