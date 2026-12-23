@@ -53,8 +53,8 @@ Shader "PJ1/Terrain"
                 float4 _DirtCol, _RockCol, _RockDark, _DirtRoadCol, _PavedCol, _SandCol, _WaterDeep, _WaterShallow, _DryCol, _LushCol;
             CBUFFER_END
 
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 color : COLOR; float2 rock : TEXCOORD0; };
-            struct Varyings { float4 positionCS : SV_POSITION; float3 worldPos : TEXCOORD0; float3 worldNrm : TEXCOORD1; float rock : TEXCOORD2; float4 color : COLOR; };
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 color : COLOR; };
+            struct Varyings { float4 positionCS : SV_POSITION; float3 worldPos : TEXCOORD0; float3 worldNrm : TEXCOORD1; float4 color : COLOR; };
 
             Varyings vert(Attributes v)
             {
@@ -63,7 +63,6 @@ Shader "PJ1/Terrain"
                 o.worldNrm = TransformObjectToWorldNormal(v.normalOS);
                 o.positionCS = TransformWorldToHClip(o.worldPos);
                 o.color = v.color;
-                o.rock = v.rock.x;
                 return o;
             }
 
@@ -129,8 +128,8 @@ Shader "PJ1/Terrain"
                 float rockH = lerp(rk.a, sideH, steep);
                 float rock = max(HBlend(smoothstep(0.12, 0.42, slope), rockH), steep);   // R9b 사용자 지적: 산비탈 풀밭에 검붉은 바위 조각이 점점이 → 완만한 비탈(0.05~)은 풀로 두고 더 가파른 곳부터.   // R7a: 가파른 면에서 바위 높이가 낮은 곳이 풀색 구멍으로 보였다 → 가파르면 바위만
                 // R9a ⑦: 절벽 꼭대기(높은 곳)는 둘레 풀 칸 색이 번져 풀빛 구멍으로 보였다 → 절벽 둘레이면서 2m 넘게 솟은 곳은 바위
-                // R10d: 칸 텍스처(_TypeTex.b)로는 구멍이 그대로였다 → 메시 꼭짓점 값(TerrainRenderer.RockCorner)으로 받아 땅 모양과 어긋날 수 없게 한다
-                float cliffAround = i.rock;
+                // R10d·R10e 의 풀 구멍은 촬영 도구가 _PJ1MapHalf 를 500 으로 덮어써 uv 가 밀린 탓이었다 (UnitPortrait.ClearFog, 2026-12-24)
+                float cliffAround = SAMPLE_TEXTURE2D(_TypeTex, sampler_TypeTex, uv).b;
                 rock = max(rock, HBlend(smoothstep(0.1, 0.6, cliffAround), rockH) * smoothstep(1.0, 2.0, i.worldPos.y));   // 경계는 바위 높이로 들쭉날쭉하게
                 // R9b 사용자 지적: 절벽이 풀밭·숲 사이에 떠 있는 덩어리로 보임 → 발치 한두 칸은 부스러진 돌·흙이 풀 사이로 번지게 이어 준다
                 float scree = HBlend(smoothstep(0.0, 0.3, cliffAround) * 0.75, dt.a) * (1.0 - rock);

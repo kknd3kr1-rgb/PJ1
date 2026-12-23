@@ -21,20 +21,5 @@ namespace PJ1.Tests
             map.SetMountainLevel(8, 8, 4);
             Assert.IsTrue(TerrainRenderer.IsCrag(map, 8, 8), "이웃보다 두 단 넘게 솟은 산");
         }
-
-        /// <summary>R10d: 평평한 절벽 꼭대기와 절벽에 둘러싸인 협곡 칸도 바위, 떨어진 들판은 풀.</summary>
-        [Test]
-        public void 절벽_꼭대기와_사이에_낀_칸은_바위()
-        {
-            var map = new TerrainMap(12, 12, 2f);
-            map.Fill(2, 2, 6, 6, TerrainType.Cliff);
-            map[4, 4] = TerrainType.Canyon;
-            Assert.IsTrue(TerrainRenderer.IsRockTop(map, 4, 4), "절벽 사이 협곡");
-            for (int cy = 2; cy <= 7; cy++)
-                for (int cx = 2; cx <= 7; cx++) Assert.AreEqual(1f, TerrainRenderer.RockCorner(map, cx, cy), $"절벽 모서리 {cx},{cy}");
-            Assert.AreEqual(0f, TerrainRenderer.RockCorner(map, 9, 9), "떨어진 들판");
-            map[10, 10] = TerrainType.Canyon;
-            Assert.IsFalse(TerrainRenderer.IsRockTop(map, 10, 10), "들판 속 협곡");
-        }
     }
 }

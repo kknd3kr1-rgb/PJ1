@@ -395,24 +395,6 @@ namespace PJ1.Presentation
             bool Drop(int nx, int ny) => map.InBounds(nx, ny) && math.abs(HeightOf(map, nx, ny) - h) >= MountainStepHeight * 2f;
         }
 
-        /// <summary>
-        /// 바위로 칠할 칸: 깎아지른 칸이거나, 그런 칸에 네 면 넘게 둘러싸인 협곡·산 칸 (절벽 사이에 낀 칸도 높이가 7m 넘게 끌려 올라간다).
-        /// </summary>
-        public static bool IsRockTop(TerrainMap map, int x, int y)
-        {
-            if (IsCrag(map, x, y)) return true;
-            if (!map.InBounds(x, y) || (map[x, y] != TerrainType.Canyon && map[x, y] != TerrainType.Mountain)) return false;
-            int around = 0;
-            for (int yy = y - 1; yy <= y + 1; yy++)
-                for (int xx = x - 1; xx <= x + 1; xx++)
-                    if (IsCrag(map, xx, yy)) around++;
-            return around >= 4;
-        }
-
-        /// <summary>모서리 (cx, cy) 에 닿은 네 칸 중 하나라도 바위로 칠할 칸이면 1 (지형 메시 UV.x).</summary>
-        public static float RockCorner(TerrainMap map, int cx, int cy)
-            => IsRockTop(map, cx - 1, cy - 1) || IsRockTop(map, cx, cy - 1) || IsRockTop(map, cx - 1, cy) || IsRockTop(map, cx, cy) ? 1f : 0f;
-
         private Color32 TypePixel(int x, int y)
         {
             int valley = 0, canyon = 0, cliff = 0, n = 0;
@@ -792,7 +774,6 @@ namespace PJ1.Presentation
             var verts = new List<Vector3>((cw + 1) * (ch + 1) + cw * ch);
             var colors = new List<Color>(verts.Capacity);
             var normals = new List<Vector3>(verts.Capacity);
-            var rock = new List<Vector2>(verts.Capacity);   // UV.x = 깎아지른 바위 (셰이더가 평평한 절벽 꼭대기도 바위로 칠한다)
             var indices = new List<int>(cw * ch * 12);
 
             // 모서리 꼭짓점 → 중심 꼭짓점 순서
@@ -803,7 +784,6 @@ namespace PJ1.Presentation
                     verts.Add(new Vector3(gx * cs - Map.HalfWidth, Corner(gx, gy), gy * cs - Map.HalfHeight));
                     colors.Add(_cornerColor[gy * (w + 1) + gx]);
                     normals.Add(_cornerNormal[gy * (w + 1) + gx]);
-                    rock.Add(new Vector2(RockCorner(Map, gx, gy), 0f));
                 }
             int centerBase = verts.Count;
             for (int cy = 0; cy < ch; cy++)
@@ -814,7 +794,6 @@ namespace PJ1.Presentation
                     colors.Add(_cellColor[gy * w + gx]);
                     int k = gy * (w + 1) + gx;
                     normals.Add((_cornerNormal[k] + _cornerNormal[k + 1] + _cornerNormal[k + w + 1] + _cornerNormal[k + w + 2]).normalized);
-                    rock.Add(new Vector2(IsRockTop(Map, gx, gy) ? 1f : 0f, 0f));
                 }
 
             // 칸마다 중심을 꼭짓점으로 하는 삼각형 4개 (Unity 는 시계 방향이 앞면이지만 양면으로 그린다)
@@ -833,12 +812,10 @@ namespace PJ1.Presentation
             if (x0 == 0) for (int cy = 0; cy < ch; cy++) AddSkirt(verts, colors, normals, indices, 0, y0 + cy, 0, y0 + cy + 1, skirt);
             if (x0 + cw == w) for (int cy = 0; cy < ch; cy++) AddSkirt(verts, colors, normals, indices, w, y0 + cy, w, y0 + cy + 1, skirt);
 
-            while (rock.Count < verts.Count) rock.Add(Vector2.zero);   // 가장자리 단면
             var mesh = new Mesh { name = $"Terrain_{x0}_{y0}" };
             mesh.SetVertices(verts);
             mesh.SetColors(colors);
             mesh.SetNormals(normals);
-            mesh.SetUVs(0, rock);
             mesh.SetIndices(indices, MeshTopology.Triangles, 0);
             mesh.RecalculateBounds();
             mesh.UploadMeshData(true);

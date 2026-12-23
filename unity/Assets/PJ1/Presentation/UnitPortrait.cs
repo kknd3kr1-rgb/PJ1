@@ -30,7 +30,8 @@ namespace PJ1.Presentation
         public static void ClearFog()
         {
             Shader.SetGlobalTexture("_PJ1FogTex", Texture2D.whiteTexture);
-            Shader.SetGlobalVector("_PJ1MapHalf", new Vector4(500, 500, 0, 0));
+            // 지형이 이미 넣은 맵 크기는 그대로 둔다: 지형 셰이더도 이 값으로 칸·물·길 텍스처를 읽어, 덮어쓰면 땅 그림이 칸과 어긋난다 (2026-12-24)
+            if (Shader.GetGlobalVector("_PJ1MapHalf").x <= 0f) Shader.SetGlobalVector("_PJ1MapHalf", new Vector4(500, 500, 0, 0));
         }
 
         /// <summary>
