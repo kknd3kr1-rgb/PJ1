@@ -48,7 +48,7 @@ namespace PJ1.Simulation
             if (_economyQueries) return;
             var em = EntityManager;
             _buildingQuery = em.CreateEntityQuery(typeof(Building), typeof(Position), typeof(Team), typeof(Health));
-            _supplyQuery = em.CreateEntityQuery(typeof(Position), typeof(Team), typeof(UnitStrategy), typeof(UnitCore));
+            _supplyQuery = em.CreateEntityQuery(typeof(Position), typeof(Team), typeof(UnitStrategy), typeof(UnitCore), typeof(Health), typeof(UnitCombat));
             _workerQuery = em.CreateEntityQuery(typeof(Position), typeof(Team), typeof(UnitCore));
             _economyQueries = true;
         }
@@ -893,7 +893,37 @@ namespace PJ1.Simulation
             }
             _supplyQuery.CopyFromComponentDataArray(strategies);
             strategies.Dispose();
+            Recover(elapsed, isOut, economyOf);
             Changed();
+        }
+
+        /// <summary>
+        /// 부상 회복 (docs/game-design.md 13-4 A): 보급 범위 안에서 쉰 유닛의 체력을 채우고 팀 식량을 쓴다.
+        /// 회복은 체력을 올리기만 하므로 화면의 맞음 번쩍임(체력 감소로 판정)을 일으키지 않는다.
+        /// </summary>
+        void Recover(float elapsed, bool[] isOut, TeamEconomy[] economyOf)
+        {
+            using var cores = _supplyQuery.ToComponentDataArray<UnitCore>(Allocator.Temp);
+            using var combats = _supplyQuery.ToComponentDataArray<UnitCombat>(Allocator.Temp);
+            using var teams = _supplyQuery.ToComponentDataArray<Team>(Allocator.Temp);
+            var healths = _supplyQuery.ToComponentDataArray<Health>(Allocator.Temp);
+            bool any = false;
+            for (int i = 0; i < healths.Length; i++)
+            {
+                var economy = economyOf[teams[i].Value];
+                if (economy == null) continue;
+                float hp = healths[i].Value, max = cores[i].Stats.MaxHp;
+                if (!EconomyRules.CanRecover(hp, max, !isOut[i], combats[i].TimeSinceAttack, combats[i].TimeSinceHit)) continue;
+                float add = EconomyRules.RecoveryAmount(hp, max, elapsed, economy.Food);
+                if (add <= 0f) continue;
+                float food = add * EconomyRules.RecoveryFoodPerHp;
+                economy.Food -= food;
+                economy.Consumed += food;
+                healths[i] = new Health { Value = hp + add };
+                any = true;
+            }
+            if (any) _supplyQuery.CopyFromComponentDataArray(healths);
+            healths.Dispose();
         }
     }
 }

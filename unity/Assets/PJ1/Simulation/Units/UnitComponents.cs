@@ -172,8 +172,11 @@ namespace PJ1.Simulation
 
         public float Cooldown;
 
-        /// <summary>마지막 공격 후 지난 시간 (초). 공격 연출용.</summary>
+        /// <summary>마지막 공격 후 지난 시간 (초). 공격 연출용, 부상 회복의 비전투 판정 (<see cref="EconomyRules.CanRecover"/>).</summary>
         public float TimeSinceAttack;
+
+        /// <summary>마지막으로 피해를 받은 뒤 지난 시간 (초). 부상 회복의 비전투 판정용.</summary>
+        public float TimeSinceHit;
 
         /// <summary>체력을 0 이하로 만든 마지막 타격의 공격자 (화살은 쏜 유닛). 부대 숙련 처치 집계용 (<see cref="DeadUnit.Killer"/>).</summary>
         public Entity LastAttacker;
@@ -202,6 +205,7 @@ namespace PJ1.Simulation
         public static UnitCombat Initial => new UnitCombat
         {
             TimeSinceAttack = 999f,
+            TimeSinceHit = 999f,
             ChaseDirect = true,
             ChaseKey = -1,
             ChaseBestDistance = float.MaxValue,

@@ -35,6 +35,7 @@ namespace PJ1.Simulation
                 start.Value = position.Value;
                 combat.Cooldown -= Dt;
                 combat.TimeSinceAttack += Dt;
+                combat.TimeSinceHit += Dt;
             }
         }
     }
@@ -281,6 +282,7 @@ namespace PJ1.Simulation
                     {
                         var c = Combats[d.Target];
                         c.HasEngaged = true;
+                        c.TimeSinceHit = 0f;
                         if (wasAlive && h.Value <= 0f) c.LastAttacker = d.Attacker;   // 죽인 타격 (부대 숙련 처치 집계, 피해는 정렬돼 있어 순서가 정해짐)
                         Combats[d.Target] = c;
                     }

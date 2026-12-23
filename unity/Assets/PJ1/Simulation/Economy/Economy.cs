@@ -188,6 +188,20 @@ namespace PJ1.Simulation
         /// <summary>굶주림 단계의 공격 속도 배율 (공격 간격은 이 값으로 나눈다).</summary>
         public static float StarvingAttackSpeed(int stage) => stage >= 2 ? StarvingAttackSpeed2 : stage == 1 ? StarvingAttackSpeed1 : 1f;
 
+        /// <summary>
+        /// 부상 회복 (사용자 결정 2026-12-22, docs/game-design.md 13-4 A): 보급 범위 안에서 <see cref="RecoveryRestSeconds"/> 초 동안
+        /// 때리지도 맞지도 않은 유닛은 초당 최대 체력 × <see cref="RecoveryPerSecond"/> 를 회복하고, 회복 1 마다 팀 식량 <see cref="RecoveryFoodPerHp"/> 를 쓴다.
+        /// </summary>
+        public const float RecoveryRestSeconds = 10f, RecoveryPerSecond = 0.01f, RecoveryFoodPerHp = 0.05f;
+
+        /// <summary>회복할 수 있는지: 살아 있고, 다쳤고, 보급 범위 안이고, 쉰 시간이 충분한지.</summary>
+        public static bool CanRecover(float hp, float maxHp, bool inSupply, float timeSinceAttack, float timeSinceHit)
+            => hp > 0f && hp < maxHp && inSupply && math.min(timeSinceAttack, timeSinceHit) >= RecoveryRestSeconds;
+
+        /// <summary>seconds 동안 회복할 체력 (최대 체력을 넘지 않음, 팀 식량 food 로 살 수 있는 만큼만).</summary>
+        public static float RecoveryAmount(float hp, float maxHp, float seconds, float food)
+            => math.max(0f, math.min(math.min(maxHp * RecoveryPerSecond * seconds, maxHp - hp), food / RecoveryFoodPerHp));
+
         /// <summary>건설·생산·훈련 갱신 간격, 보급 판정 간격 (틱).</summary>
         public const int UpdateIntervalTicks = 6;
         public const int SupplyIntervalTicks = 30;
