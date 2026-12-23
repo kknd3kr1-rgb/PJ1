@@ -658,11 +658,51 @@ namespace PJ1.Presentation
             DrawPanel();
             DrawSkillBar();
             DrawFormationBar();
+            DrawVictory();
             if (_tip != null) HudTip.Draw(_tip.Value.Tip, _tip.Value.Anchor, Event.current.mousePosition, Scale, Field.EconomyOf(_game.PlayerTeam));   // 마우스를 올린 버튼의 이름·비용·설명
             if (_cursorHint != null && Mouse.current != null)
             {
                 var g = Gui(Mouse.current.position.ReadValue());
                 GUI.Label(new Rect(g.x + 18f, g.y + 8f, 420f * Scale, 26f * Scale), _cursorHint, _label);
+            }
+        }
+
+        /// <summary>
+        /// 승리·패배 (사용자 결정 2026-12-22, docs/game-design.md 13-1 B): 사령부를 잃으면 패배까지 남은 시간을 경고하고,
+        /// 판이 끝나면 가운데에 결과(시간, 팀별 만든·잃은 병력, 모은 식량)를 띄운다.
+        /// </summary>
+        private void DrawVictory()
+        {
+            var f = Field;
+            byte me = _game.PlayerTeam;
+            var r = TopRect;
+            if (!f.GameOver && f.DefeatCountdown(me) is float left)
+                GUI.Label(new Rect(r.width * 0.5f - 260f * Scale, r.height + 6f * Scale, 520f * Scale, 26f * Scale),
+                    $"<color=#ff7060>사령부가 없습니다: {Mathf.CeilToInt(Mathf.Max(0f, left))}초 안에 새 사령부를 짓기 시작하지 않으면 패배</color>", _label);
+            if (!f.GameOver) return;
+
+            float w = 520f * Scale, rowH = 26f * Scale;
+            var teams = Enumerable.Range(0, _game.Session.Teams).Where(t => f.EconomyOf((byte)t) != null).ToList();
+            float h = rowH * (4 + teams.Count) + 24f * Scale;
+            var box = new Rect((ScreenWidth - w) * 0.5f, (ScreenHeight - h) * 0.4f, w, h);
+            var old = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.78f);
+            GUI.DrawTexture(box, _white);
+            GUI.color = old;
+            string title = f.Winner < 0 ? "무승부" : f.Winner == me ? "<color=#ffd060>승리</color>" : "<color=#ff7060>패배</color>";
+            int secs = (int)f.GameOverTime;
+            float x = box.x + 18f * Scale, y = box.y + 12f * Scale;
+            GUI.Label(new Rect(x, y, w, rowH * 1.4f), $"<size={Mathf.RoundToInt(26 * Scale)}>{title}</size>", _label);
+            y += rowH * 1.6f;
+            GUI.Label(new Rect(x, y, w, rowH), $"게임 시간 {secs / 60:00}:{secs % 60:00}", _label);
+            y += rowH * 1.2f;
+            GUI.Label(new Rect(x, y, w, rowH), "팀              만든 병력    잃은 병력    모은 식량", _label);
+            foreach (int t in teams)
+            {
+                y += rowH;
+                var e = f.EconomyOf((byte)t);
+                string name = $"팀 {t + 1}{(t == me ? " (나)" : "")}{(f.IsDefeated((byte)t) ? " · 패배" : t == f.Winner ? " · 승리" : "")}";
+                GUI.Label(new Rect(x, y, w, rowH), $"{name,-14}  {e.UnitsTrained,8}    {e.UnitsLost,8}    {e.Produced,9:0}", _label);
             }
         }
 

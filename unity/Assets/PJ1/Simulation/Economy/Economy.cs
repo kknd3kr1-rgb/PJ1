@@ -595,6 +595,10 @@ namespace PJ1.Simulation
         public float Produced { get; internal set; }
         public float Consumed { get; internal set; }
 
+        /// <summary>훈련으로 만든 병력·일꾼 수, 죽은 유닛 수 (결과 화면, 승리·패배 13-1 B).</summary>
+        public int UnitsTrained { get; internal set; }
+        public int UnitsLost { get; internal set; }
+
         /// <summary>지난 판정 때 보급 범위 밖·굶주린 유닛 수 (확인용).</summary>
         public int OutOfSupplyUnits { get; internal set; }
         public int StarvingUnits { get; internal set; }

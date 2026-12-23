@@ -721,6 +721,7 @@ namespace PJ1.Simulation
                 UpdateVisions();
             }
             UpdateEconomy();   // 건설·식량 생산·훈련·보급 (자원·건물 1차)
+            UpdateVictory();   // 잃은 병력, 사령부 유예·패배·승리 (13-1 B)
             Profile?.Add(Profile.Length - 1, ref t0);
             Ticked?.Invoke();
         }

@@ -71,6 +71,8 @@ namespace PJ1.Simulation
         public int FortressesPlaced { get; private set; }
         public int FortressUpgrades { get; private set; }
         public int PlainFortsPlaced { get; private set; }
+        /// <summary>사령부를 잃고 다시 지은 수 (승리·패배 13-1 B).</summary>
+        public int CommandCentersRebuilt { get; private set; }
         public int CaptureUnitsSent { get; private set; }
 
         /// <summary>산성마다 지키러·점령하러 보낸 유닛 (가는 중).</summary>
@@ -92,13 +94,31 @@ namespace PJ1.Simulation
             if (economy == null) return;
             var buildings = _world.BuildingsOf(Team).Select(b => (Entity: b, Info: _world.BuildingOf(b))).ToList();
             var center = buildings.Where(b => b.Info.Kind == BuildingKind.CommandCenter && b.Info.Complete).Select(b => b.Entity).FirstOrDefault();
-            if (center == Entity.Null) return;   // 본진이 없으면 아무것도 못 한다
-            var home = _world.PositionOf(center);
-
             var workers = _world.UnitsOf(Team).Where(u => _world.TypeOf(u)?.Id == UnitCatalog.Worker.Id).ToList();
+            float2 home;
+            if (center != Entity.Null) home = _world.PositionOf(center);
+            else
+            {
+                // 사령부 재건 (승리·패배 2026-12-22, docs/game-design.md 13-1 B): 사령부가 없으면 60초 안에 새로 짓기 시작해야 진다.
+                // 짓는 중인 사령부가 있으면 그 자리를 본진으로 삼아 일꾼을 보내고, 없으면 일꾼들 가운데 근처에 하나 정한다
+                var ccSite = buildings.Where(b => b.Info.Kind == BuildingKind.CommandCenter).Select(b => b.Entity).FirstOrDefault();
+                if (ccSite != Entity.Null) home = _world.PositionOf(ccSite);
+                else
+                {
+                    if (workers.Count == 0) return;   // 일꾼도 없으면 아무것도 못 한다
+                    home = float2.zero;
+                    foreach (var w in workers) home += _world.PositionOf(w);
+                    home /= workers.Count;
+                    if (!economy.CanAfford(BuildingCatalog.CommandCenter.Cost) || !(FindSpot(BuildingKind.CommandCenter, home) is float2 spotCc)
+                        || _world.PlaceBuilding(Team, BuildingKind.CommandCenter, spotCc, out var cc) != PlaceResult.Ok) return;
+                    buildings.Add((cc, _world.BuildingOf(cc)));
+                    BuildingsPlaced++;
+                    CommandCentersRebuilt++;
+                }
+            }
 
             // ① 일꾼
-            if (workers.Count + _world.QueueLength(center) < TargetWorkers && _world.QueueLength(center) == 0)
+            if (center != Entity.Null && workers.Count + _world.QueueLength(center) < TargetWorkers && _world.QueueLength(center) == 0)
                 _world.Train(center, UnitCatalog.Worker);
 
             // ② 건물: 짓는 중인 것(증설 중인 산성 포함)이 없을 때만 하나 더. 산성은 병영이 있고 식량이 넉넉할 때 먼저

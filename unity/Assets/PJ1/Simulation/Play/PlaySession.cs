@@ -102,7 +102,7 @@ namespace PJ1.Simulation
                 });
             if (!string.IsNullOrEmpty(o.RealTerrainPath))   // 실제 지형은 높이만 있으므로 숲은 무작위로 (사용자 결정 2026-12-16)
                 MapGenerator.ScatterForest(Map, o.Seed, flatZones);
-            Battlefield = new Battlefield(Map) { Strategic = StrategicPoints.Find(Map) };
+            Battlefield = new Battlefield(Map) { Strategic = StrategicPoints.Find(Map), VictoryRulesOn = o.Economy };   // 승리·패배 (13-1 B)
 
             for (int t = 0; t < Teams; t++)   // 시작 군대(전투 연습·테스트용)는 혼성 부대(F1 부터, 부대당 최대 200기)로 만들어 넣는다 (부대 단위 운용)
             {

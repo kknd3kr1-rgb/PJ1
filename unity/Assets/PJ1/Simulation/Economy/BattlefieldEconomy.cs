@@ -691,6 +691,7 @@ namespace PJ1.Simulation
             {
                 var at = info.Position + new float2((k - (count - 1) * 0.5f) * 1.2f, -(b.Radius + 2f));
                 var trained = Spawn(type, info.Team, at, new float2(0f, -1f));
+                if (_economies.TryGetValue(info.Team, out var owner)) owner.UnitsTrained++;
                 EnlistNewUnit(trained, info.Entity);   // 사령부 근처 부대로 자동 편입해 뛰어간다 (부대 단위 운용)
             }
             b.Training = -1;
