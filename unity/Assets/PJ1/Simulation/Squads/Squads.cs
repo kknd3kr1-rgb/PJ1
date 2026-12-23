@@ -91,6 +91,28 @@ namespace PJ1.Simulation
         /// </summary>
         public const float FrontTurnDegreesPerSecond = 20f;
 
+        /// <summary>
+        /// 부대 숙련 (사용자 결정 2026-12-22, docs/game-design.md 13-6 A): 부대 처치 수가 부대 인원 × 이 값 이상이면 1·2·3 단계.
+        /// 단계는 내려가지 않는다 (부대원이 늘면 다음 단계 요구치만 늘어남).
+        /// </summary>
+        public static readonly float[] VeterancyKillsPerMember = { 0.5f, 1.5f, 3f };
+        public const int MaxVeterancy = 3;
+
+        /// <summary>처치 수·인원으로 정한 숙련 단계 (지금 단계보다 내려가지 않음).</summary>
+        public static int VeterancyLevel(int kills, int members, int current)
+        {
+            int level = current;
+            if (members <= 0) return level;
+            for (int i = level; i < MaxVeterancy; i++)
+                if (kills >= members * VeterancyKillsPerMember[i]) level = i + 1;
+                else break;
+            return level;
+        }
+
+        /// <summary>다음 단계까지 필요한 처치 수 (최고 단계면 0).</summary>
+        public static int NextVeterancyKills(int level, int members)
+            => level >= MaxVeterancy ? 0 : (int)Math.Ceiling(Math.Max(1, members) * VeterancyKillsPerMember[level]);
+
         /// <summary>1° 보다 작은 차이는 돌리지 않는다.</summary>
         public const float FrontTurnDeadZoneRadians = 0.0175f;
 
@@ -147,6 +169,10 @@ namespace PJ1.Simulation
 
         /// <summary>부대원 배치 진형 (부대만 골라 이동할 때 쓴다, 기본 방진).</summary>
         public FormationKind Formation { get; set; } = FormationKind.Box;
+
+        /// <summary>부대가 죽인 적 수와 숙련 단계 0~3 (부대원이 바뀌어도 부대에 남는다, 13-6 A).</summary>
+        public int Kills { get; internal set; }
+        public int Veterancy { get; internal set; }
 
         /// <summary>병종 키별 부대원 수 (부대 카드 표시용).</summary>
         public IReadOnlyDictionary<string, int> CountsByType => KeyCounts;
@@ -299,7 +325,7 @@ namespace PJ1.Simulation
             _squadOf[unit] = squad.Index;
             _keyOf[unit] = unitKey;
             squad.Food = Math.Min(squad.FoodCapacity, squad.Food + SquadRules.FoodPerMember);   // 새 부대원은 제 몫을 지니고 온다
-            _field.SetFrontOfMember(unit, squad.Front ?? _field.DefaultSquadFront(Team), squad.Formation);   // 후방 공격 판정: 부대 앞 방향을 물려받는다
+            _field.SetFrontOfMember(unit, squad.Front ?? _field.DefaultSquadFront(Team), squad.Formation, (byte)squad.Veterancy);   // 후방 공격 판정: 부대 앞 방향을 물려받는다
         }
 
         void Remove(Squad squad, Entity unit)

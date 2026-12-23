@@ -67,6 +67,9 @@ namespace PJ1.Simulation
         public float2 Front;
         public bool HasFront;
 
+        /// <summary>부대 숙련 단계 0~3 (부대 밖이면 0): 공격 ×<see cref="CombatRules.VeterancyAttack"/>, 받는 피해 ×<see cref="CombatRules.VeterancyTaken"/>.</summary>
+        public byte Veterancy;
+
         /// <summary>부대 진형 (<see cref="HasFront"/> 일 때만 뜻이 있음): 진형별 전투 효과 (<see cref="CombatRules.FacingDamageTaken"/>).</summary>
         public FormationKind Formation;
 
@@ -171,6 +174,9 @@ namespace PJ1.Simulation
 
         /// <summary>마지막 공격 후 지난 시간 (초). 공격 연출용.</summary>
         public float TimeSinceAttack;
+
+        /// <summary>체력을 0 이하로 만든 마지막 타격의 공격자 (화살은 쏜 유닛). 부대 숙련 처치 집계용 (<see cref="DeadUnit.Killer"/>).</summary>
+        public Entity LastAttacker;
 
         public float RetargetTimer;
 
@@ -393,5 +399,8 @@ namespace PJ1.Simulation
         public byte Team;
         public float2 Position;
         public float2 Facing;
+
+        /// <summary>죽인 유닛 (마지막 타격, 없으면 Entity.Null). 이미 죽었을 수 있다.</summary>
+        public Entity Killer;
     }
 }

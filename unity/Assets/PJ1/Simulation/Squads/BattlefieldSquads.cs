@@ -84,6 +84,35 @@ namespace PJ1.Simulation
             return squad;
         }
 
+        /// <summary>
+        /// 부대 숙련 (사용자 결정 2026-12-22, docs/game-design.md 13-6 A): 이번 틱에 죽은 유닛마다 죽인 유닛(마지막 타격, 화살은 쏜 유닛)의 부대 처치 수를 1 늘리고,
+        /// 단계가 오르면 부대원 모두에게 적는다. 죽인 유닛이 이미 죽었거나 부대 밖이면 세지 않는다. 죽은 수만큼만 돈다.
+        /// </summary>
+        void UpdateVeterancy()
+        {
+            if (_deadThisTick.Length == 0 || _rosters.Count == 0) return;
+            var em = EntityManager;
+            foreach (var d in _deadThisTick)
+            {
+                var killer = d.Killer;
+                if (killer == Entity.Null || !IsAlive(killer)) continue;
+                byte team = em.GetComponentData<Team>(killer).Value;
+                if (team == d.Team || !_rosters.TryGetValue(team, out var roster) || !(roster.SquadOf(killer) is int k)) continue;
+                var squad = roster.Squads[k];
+                squad.Kills++;
+                int level = SquadRules.VeterancyLevel(squad.Kills, squad.Count, squad.Veterancy);
+                if (level == squad.Veterancy) continue;
+                squad.Veterancy = level;
+                foreach (var u in squad.Units)
+                {
+                    if (!IsAlive(u)) continue;
+                    var s = em.GetComponentData<UnitStrategy>(u);
+                    s.Veterancy = (byte)level;
+                    em.SetComponentData(u, s);
+                }
+            }
+        }
+
         /// <summary>부대 앞 돌리기 주기 (틱, 0.5초).</summary>
         public const int FrontTurnIntervalTicks = 30;
 

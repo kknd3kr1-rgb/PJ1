@@ -133,6 +133,11 @@ namespace PJ1.Presentation
                 tip.Line(string.Join(" · ", parts));
             }
             tip.Line(c.Capacity > 0 ? $"인원 {c.Count}/{c.Capacity}" : $"인원 {c.Count}");
+            if (squad != null)   // 부대 숙련 (13-6 A): 단계마다 공격 +5%·받는 피해 −5%
+                tip.Line(squad.Veterancy > 0
+                    ? $"<color=#ffd060>숙련 {squad.Veterancy}단계</color> — 공격 +{squad.Veterancy * 5}%, 받는 피해 −{squad.Veterancy * 5}% (처치 {squad.Kills}"
+                      + (squad.Veterancy < SquadRules.MaxVeterancy ? $", 다음 단계 {SquadRules.NextVeterancyKills(squad.Veterancy, squad.Count)})" : ")")
+                    : $"처치 {squad.Kills} — {SquadRules.NextVeterancyKills(0, squad.Count)} 처치하면 숙련 1단계");
             if (c.Health >= 0f) tip.Line($"체력 {c.Health * 100f:0}%");
             if (c.Food >= 0f) tip.Line(c.Stage switch
             {

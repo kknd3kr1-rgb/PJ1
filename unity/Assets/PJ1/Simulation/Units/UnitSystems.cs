@@ -274,12 +274,14 @@ namespace PJ1.Simulation
                     var d = Damage[i];
                     if (!Healths.HasComponent(d.Target)) continue;
                     var h = Healths[d.Target];
+                    bool wasAlive = h.Value > 0f;
                     h.Value -= d.Amount;
                     Healths[d.Target] = h;
                     if (Combats.HasComponent(d.Target))
                     {
                         var c = Combats[d.Target];
                         c.HasEngaged = true;
+                        if (wasAlive && h.Value <= 0f) c.LastAttacker = d.Attacker;   // 죽인 타격 (부대 숙련 처치 집계, 피해는 정렬돼 있어 순서가 정해짐)
                         Combats[d.Target] = c;
                     }
                     if (Stealths.HasComponent(d.Target))
@@ -597,14 +599,14 @@ namespace PJ1.Simulation
             public NativeQueue<DeadUnit>.ParallelWriter Dead;
 
             void Execute(Entity entity, [ChunkIndexInQuery] int chunkIndex, in Health health, in UnitCore core,
-                         in Position position, in Facing facing, in Team team)
+                         in Position position, in Facing facing, in Team team, in UnitCombat combat)
             {
                 if (health.Value > 0f) return;
                 Commands.DestroyEntity(chunkIndex, entity);
                 Dead.Enqueue(new DeadUnit
                 {
                     Entity = entity, Id = core.Id, TypeId = core.TypeId, Team = team.Value,
-                    Position = position.Value, Facing = facing.Value,
+                    Position = position.Value, Facing = facing.Value, Killer = combat.LastAttacker,
                 });
             }
         }

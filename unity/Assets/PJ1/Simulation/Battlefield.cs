@@ -417,13 +417,14 @@ namespace PJ1.Simulation
                 s.HasFront = squad.HasValue;
                 s.Front = forward;
                 s.Formation = squad is int q ? roster.Squads[q].Formation : default;   // 진형별 전투 효과
+                s.Veterancy = squad is int v ? (byte)roster.Squads[v].Veterancy : (byte)0;   // 부대 숙련
                 em.SetComponentData(u, s);
                 if (squad is int k) roster.Squads[k].Front = forward;   // 새 부대원이 물려받을 부대 앞
             }
         }
 
         /// <summary>부대원 한 명의 앞 방향을 정한다 (null 이면 후방 판정 끔). 부대 편입·이탈 때 <see cref="SquadRoster"/> 가 부른다.</summary>
-        internal void SetFrontOfMember(Entity unit, float2? front, FormationKind formation = default)
+        internal void SetFrontOfMember(Entity unit, float2? front, FormationKind formation = default, byte veterancy = 0)
         {
             var em = EntityManager;
             if (!IsAlive(unit) || !em.HasComponent<UnitStrategy>(unit)) return;
@@ -431,6 +432,7 @@ namespace PJ1.Simulation
             s.HasFront = front.HasValue;
             if (front is float2 f) s.Front = f;
             s.Formation = formation;
+            s.Veterancy = veterancy;   // 부대 숙련 (부대를 떠나면 0)
             em.SetComponentData(unit, s);
         }
 
@@ -710,6 +712,7 @@ namespace PJ1.Simulation
             }
             EntityManager.CompleteAllTrackedJobs();
             CollectDead();
+            UpdateVeterancy();   // 처치 집계·부대 숙련 (13-6 A)
             Changed();
 
             // 요충지 주둔, 숲 은신, 팀별 시야는 몇 틱에 한 번만 (사람 눈에는 충분히 자주, 수천 기에서도 싸게)

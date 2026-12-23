@@ -68,6 +68,11 @@ namespace PJ1.Simulation
             => inSquad && formation == FormationKind.Wedge && charging && !attacker.IsRanged
                && attackerTerrain.AllowCharge && !defender.BracesAgainstCharge ? WedgeChargeDamage : 1f;
 
+        /// <summary>부대 숙련 (사용자 결정 2026-12-22, docs/game-design.md 13-6 A): 단계마다 공격 +5%, 받는 피해 −5%.</summary>
+        public const float VeterancyStep = 0.05f;
+        public static float VeterancyAttack(int level) => 1f + VeterancyStep * level;
+        public static float VeterancyTaken(int level) => 1f - VeterancyStep * level;
+
         /// <summary>돌격으로 인정되는 최소 달린 거리 (m).</summary>
         public const float ChargeDistance = 6f;
 

@@ -959,7 +959,7 @@ namespace PJ1.Presentation
                 var (health, combat, all) = squad.Count > 0 ? _cardCache.Get(em, i, squad.Units, selected) : (0f, false, false);
                 var card = new SquadCard
                 {
-                    Title = $"F{i + 1}",
+                    Title = $"F{i + 1}" + new string('★', squad.Veterancy),   // 부대 숙련 별 (13-6 A)
                     Name = squad.Preset?.Name,
                     Lead = SquadCardMath.Lead(squad.CountsByType),
                     Count = squad.Count,

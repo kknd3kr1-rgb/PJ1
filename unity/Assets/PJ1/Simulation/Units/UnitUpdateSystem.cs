@@ -199,7 +199,7 @@ namespace PJ1.Simulation
                 rear = false;
                 if (!Strategies.TryGetComponent(target, out var s)) return 1f;
                 float facing = s.HasFront ? CombatRules.FacingDamageTaken(s.Formation, attacker, Starts[target].Value, s.Front, out rear) : 1f;
-                return s.DamageTakenMultiplier * facing;
+                return s.DamageTakenMultiplier * facing * CombatRules.VeterancyTaken(s.Veterancy);   // 부대 숙련
             }
 
             /// <summary>지형 높이와 요충지(고지) 주둔 보너스를 반영한 시야.</summary>
@@ -416,6 +416,7 @@ namespace PJ1.Simulation
                     }
                     var targetStart = Starts[target].Value;
                     float damage = CombatRules.ComputeDamage(stats, TargetStats(target), myTerrain, Terrain.InfoAt(targetStart), false)
+                                   * CombatRules.VeterancyAttack(Strategies[self].Veterancy)   // 부대 숙련
                                    * TakenMultiplier(target, start, out bool rear);   // 협로·협곡 주둔 보너스, 후방 공격 (쏜 자리 기준)
                     Shots.Enqueue(new ShotRequest
                     {
@@ -430,6 +431,7 @@ namespace PJ1.Simulation
                     var me = Strategies[self];
                     float damage = CombatRules.ComputeDamage(stats, targetStats, myTerrain, Terrain.InfoAt(Starts[target].Value), charging)
                                    * CombatRules.FormationChargeMultiplier(me.HasFront, me.Formation, charging, stats, targetStats, myTerrain)   // 추행진 돌격
+                                   * CombatRules.VeterancyAttack(me.Veterancy)   // 부대 숙련
                                    * TakenMultiplier(target, start, out bool rear);
                     Damage.Enqueue(new DamageEvent
                     {
