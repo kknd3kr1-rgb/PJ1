@@ -191,6 +191,8 @@ namespace PJ1.Simulation
         /// <summary>건설·생산·훈련 갱신 간격, 보급 판정 간격 (틱).</summary>
         public const int UpdateIntervalTicks = 6;
         public const int SupplyIntervalTicks = 30;
+        /// <summary><see cref="SupplyIntervalTicks"/> 주기 안에서 부대 정리·정찰 팀 정리·보급 판정을 하는 틱 (서로 엇갈려 한 틱에 몰리지 않게).</summary>
+        public const int SquadPhase = 3, ScoutTeamPhase = 9, SupplyPhase = 15;
 
         /// <summary>
         /// 병종의 전투 가치 (검병 = 1). 100 대 100 자체 시뮬레이션 결과 (2026-12-17, docs/tables/sim100.md):

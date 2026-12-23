@@ -554,11 +554,15 @@ namespace PJ1.Simulation
                 UpdateRoads(SimTime.TickSeconds * EconomyRules.UpdateIntervalTicks);
                 UpdateGathering(SimTime.TickSeconds * EconomyRules.UpdateIntervalTicks);
             }
-            if (_economies.Count > 0 && TickNumber % EconomyRules.SupplyIntervalTicks == 3)
+            // 부대 정리·정찰 팀 정리·보급 판정은 같은 0.5초 주기지만 서로 다른 틱에 돌려 한 틱에 몰려 튀지 않게 한다
+            // (테스트 세션 측정 2026-12-23: 한 틱에 모으면 4팀×2,000기에서 +4.3~5.9ms). 다른 주기 일(경제 0·6·12·18·24, 시야 1·11·21,
+            // 주둔 2, 부대 앞 4, 승패 5)과도 겹치지 않는 위상.
+            if (_economies.Count > 0)
             {
-                UpdateSquads();
-                UpdateScoutTeams();
-                UpdateSupply(SimTime.TickSeconds * EconomyRules.SupplyIntervalTicks);
+                int phase = TickNumber % EconomyRules.SupplyIntervalTicks;
+                if (phase == EconomyRules.SquadPhase) UpdateSquads();
+                else if (phase == EconomyRules.ScoutTeamPhase) UpdateScoutTeams();
+                else if (phase == EconomyRules.SupplyPhase) UpdateSupply(SimTime.TickSeconds * EconomyRules.SupplyIntervalTicks);
             }
         }
 
@@ -748,8 +752,15 @@ namespace PJ1.Simulation
             using var positions = _supplyQuery.ToComponentDataArray<Position>(Allocator.Temp);
             using var teams = _supplyQuery.ToComponentDataArray<Team>(Allocator.Temp);
             var strategies = _supplyQuery.ToComponentDataArray<UnitStrategy>(Allocator.Temp);
-            var outCount = new Dictionary<byte, int>();     // 부대 밖 보급 범위 밖 유닛 (팀 식량)
-            var outTotal = new Dictionary<byte, int>();     // 확인용: 모든 보급 범위 밖 유닛
+            // 팀 번호(byte)로 바로 찾는 표: 유닛 8,000기를 도는 동안 Dictionary 조회를 줄인다
+            var economyOf = new TeamEconomy[256];
+            foreach (var kv in _economies) economyOf[kv.Key] = kv.Value;
+            var sourcesOf = new List<(float2 Position, float Radius)>[256];
+            foreach (var kv in sources) sourcesOf[kv.Key] = kv.Value;
+            var rosterOf = new SquadRoster[256];
+            foreach (var kv in _rosters) rosterOf[kv.Key] = kv.Value;
+            var outCount = new int[256];     // 부대 밖 보급 범위 밖 유닛 (팀 식량)
+            var outTotal = new int[256];     // 확인용: 모든 보급 범위 밖 유닛
             var isOut = new bool[strategies.Length];
             var squadOf = new Squad[strategies.Length];
             var squadStats = new Dictionary<Squad, (int Members, int Out, int InSupply, int AtFort, int Fort)>();
@@ -764,31 +775,25 @@ namespace PJ1.Simulation
                     float reach = forts[f].Building.Radius + SquadRules.SiegeReach;
                     if (forts[f].Team != team && math.distancesq(p, forts[f].Position) <= reach * reach) besieged[f] = true;
                 }
-                if (!_economies.ContainsKey(team)) continue;
+                if (economyOf[team] == null) continue;
                 bool supplied = strategies[i].HeldPoint >= 0;
-                if (!supplied && sources.TryGetValue(team, out var list))
-                    foreach (var s in list)
-                        if (math.distancesq(p, s.Position) <= s.Radius * s.Radius)
+                var list = sourcesOf[team];
+                if (!supplied && list != null)
+                    for (int k = 0; k < list.Count; k++)
+                        if (math.distancesq(p, list[k].Position) <= list[k].Radius * list[k].Radius)
                         {
                             supplied = true;
                             break;
                         }
                 isOut[i] = !supplied;
-                if (!supplied)
-                {
-                    outTotal.TryGetValue(team, out int t);
-                    outTotal[team] = t + 1;
-                }
+                if (!supplied) outTotal[team]++;
 
-                var squad = _rosters.TryGetValue(team, out var roster) && roster.SquadOf(entities[i]) is int si ? roster.Squads[si] : null;
+                var roster = rosterOf[team];
+                var squad = roster != null && roster.SquadOf(entities[i]) is int si ? roster.Squads[si] : null;
                 squadOf[i] = squad;
                 if (squad == null)
                 {
-                    if (!supplied)
-                    {
-                        outCount.TryGetValue(team, out int n);
-                        outCount[team] = n + 1;
-                    }
+                    if (!supplied) outCount[team]++;
                     continue;
                 }
                 squadStats.TryGetValue(squad, out var st);
@@ -859,20 +864,19 @@ namespace PJ1.Simulation
             }
 
             // 부대 밖 유닛: 팀 식량
-            var starving = new HashSet<byte>();
+            var starving = new bool[256];
             foreach (var economy in _economies.Values)
             {
-                outCount.TryGetValue(economy.Team, out int n);
+                int n = outCount[economy.Team];
                 float need = n * EconomyRules.SupplyFoodPerSecond * elapsed;
                 float paid = math.min(need, economy.Food);
                 economy.Food -= paid;
                 economy.Consumed += paid;
                 bool hungry = n > 0 && paid < need;
-                if (hungry) starving.Add(economy.Team);
+                if (hungry) starving[economy.Team] = true;
                 economy.StarvingSeconds = hungry ? (economy.StarvationStage > 0 ? economy.StarvingSeconds + elapsed : 0f) : 0f;
                 economy.StarvationStage = EconomyRules.StarvationStage(hungry, economy.StarvingSeconds);
-                outTotal.TryGetValue(economy.Team, out int total);
-                economy.OutOfSupplyUnits = total;
+                economy.OutOfSupplyUnits = outTotal[economy.Team];
                 economy.StarvingUnits = 0;
             }
 
@@ -880,10 +884,11 @@ namespace PJ1.Simulation
             {
                 var s = strategies[i];
                 s.OutOfSupply = isOut[i];
-                s.Starving = isOut[i] && (squadOf[i] != null ? squadOf[i].Starving : starving.Contains(teams[i].Value));
+                var te = economyOf[teams[i].Value];
+                s.Starving = isOut[i] && (squadOf[i] != null ? squadOf[i].Starving : starving[teams[i].Value]);
                 s.StarvationStage = !s.Starving ? (byte)0 : squadOf[i] != null ? squadOf[i].StarvationStage
-                    : _economies.TryGetValue(teams[i].Value, out var te) ? te.StarvationStage : (byte)1;
-                if (s.Starving && _economies.TryGetValue(teams[i].Value, out var e)) e.StarvingUnits++;
+                    : te != null ? te.StarvationStage : (byte)1;
+                if (s.Starving && te != null) te.StarvingUnits++;
                 strategies[i] = s;
             }
             _supplyQuery.CopyFromComponentDataArray(strategies);
