@@ -17,6 +17,9 @@ namespace PJ1.Simulation
 
         /// <summary>계산이 끝나 유닛이 따를 수 있는지 (다른 스레드에서 만드는 동안 false).</summary>
         public bool Ready;
+
+        /// <summary>계산할 때 쓴 비용 한도 (저장·불러오기 때 같은 한도로 다시 계산한다).</summary>
+        public float MaxCost;
     }
 
     /// <summary>
@@ -127,7 +130,7 @@ namespace PJ1.Simulation
             off.Dispose();
             step.Dispose();
             if (precompute) cellCost.Dispose();
-            return new FlowFieldHeader { GoalCell = g, Goal = goal, Mounted = mounted, Complete = complete, Ready = true };
+            return new FlowFieldHeader { GoalCell = g, Goal = goal, Mounted = mounted, Complete = complete, Ready = true, MaxCost = maxCost };
         }
 
         /// <summary>칸 번호의 지형 비용: 미리 구해 두었으면 그 값, 아니면 지형에서 바로 구한다.</summary>

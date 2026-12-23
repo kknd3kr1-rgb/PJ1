@@ -239,8 +239,7 @@ namespace PJ1.Simulation
         {
             public int Compare(DamageEvent a, DamageEvent b)
             {
-                if (a.Target.Index != b.Target.Index) return a.Target.Index.CompareTo(b.Target.Index);
-                if (a.Target.Version != b.Target.Version) return a.Target.Version.CompareTo(b.Target.Version);
+                if (a.TargetOrder != b.TargetOrder) return a.TargetOrder.CompareTo(b.TargetOrder);
                 if (a.AttackerTeam != b.AttackerTeam) return a.AttackerTeam.CompareTo(b.AttackerTeam);
                 if (a.AttackerTeamIndex != b.AttackerTeamIndex) return a.AttackerTeamIndex.CompareTo(b.AttackerTeamIndex);
                 return a.Amount.CompareTo(b.Amount);
@@ -267,6 +266,13 @@ namespace PJ1.Simulation
             public void Execute()
             {
                 if (Damage.Length == 0) return;
+                for (int i = 0; i < Damage.Length; i++)   // 엔티티 번호는 불러온 판에서 달라지므로 유닛·건물 Id 순으로
+                {
+                    var d = Damage[i];
+                    d.TargetOrder = Cores.TryGetComponent(d.Target, out var core) ? core.Id
+                        : Buildings.TryGetComponent(d.Target, out var building) ? -1 - building.Id : int.MaxValue;   // 이미 사라진 대상 (건너뜀)
+                    Damage[i] = d;
+                }
                 Damage.Sort(new DamageOrder());
 
                 // ① 체력 차감 (협로·협곡 주둔 보너스는 공격할 때 피해에 이미 곱함)

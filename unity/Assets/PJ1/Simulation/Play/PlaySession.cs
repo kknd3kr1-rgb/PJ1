@@ -10,7 +10,7 @@ namespace PJ1.Simulation
     /// 실제 플레이 한 판: 맵 생성 → <see cref="Battlefield"/> → 팀별 군대 → 다른 팀 AI·정찰 자동 탐색 → 고정 틱 진행.
     /// 화면·입력과 상관없는 순수 규칙 쪽 준비라 batchmode 자동 테스트에서도 그대로 쓴다 (Godot Main 의 시작 부분을 옮긴 것).
     /// </summary>
-    public sealed class PlaySession : IDisposable
+    public sealed partial class PlaySession : IDisposable
     {
         public const int DefaultMapCells = 512;          // 512칸 × 2m = 1024m
         /// <summary>
@@ -62,6 +62,9 @@ namespace PJ1.Simulation
         public byte PlayerTeam { get; }
         public int Teams { get; }
         public int UnitsPerTeam { get; }
+
+        /// <summary>맵을 만든 시드 (화면은 AI 팀 스킨을 고를 때도 쓴다).</summary>
+        public int Seed { get; }
         public IReadOnlyList<TeamAi> Ais => _ais;
         public IReadOnlyList<ScoutExplorer> Explorers => _explorers;
 
@@ -81,6 +84,7 @@ namespace PJ1.Simulation
             Teams = math.clamp(o.Teams, 2, 4);
             UnitsPerTeam = math.max(0, o.UnitsPerTeam);
             PlayerTeam = o.PlayerTeam;
+            Seed = o.Seed;
 
             // 시작 위치: 맵 중심에서 같은 거리의 모서리 방향. 군대 크기에 맞춰 평지 반경과 거리를 정한다
             float half = o.MapCells * 2f / 2f;

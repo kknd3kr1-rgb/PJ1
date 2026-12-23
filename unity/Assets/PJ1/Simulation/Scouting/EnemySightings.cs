@@ -20,7 +20,7 @@ namespace PJ1.Simulation
     /// · 기록한 자리가 다시 보이는데 적이 없으면 지운다. · <see cref="MaxAge"/> 초가 지나면 지운다.
     /// 비용은 갱신마다 유닛 수에 비례.
     /// </summary>
-    public sealed class EnemySightings
+    public sealed partial class EnemySightings
     {
         public const float CellSize = 24f;
         public const float UpdateInterval = 0.5f;

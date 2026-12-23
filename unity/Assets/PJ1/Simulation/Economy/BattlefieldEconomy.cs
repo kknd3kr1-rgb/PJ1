@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Unity.Collections;
 using Unity.Entities;
+using Unity.Jobs;
 using Unity.Mathematics;
 
 namespace PJ1.Simulation
@@ -749,71 +750,85 @@ namespace PJ1.Simulation
                 if (b.Building.Complete && EconomyRules.IsFort(b.Building.Kind)) forts.Add(b);
             var sources = SupplySources();
 
-            using var entities = _supplyQuery.ToEntityArray(Allocator.Temp);
-            using var positions = _supplyQuery.ToComponentDataArray<Position>(Allocator.Temp);
-            using var teams = _supplyQuery.ToComponentDataArray<Team>(Allocator.Temp);
-            var strategies = _supplyQuery.ToComponentDataArray<UnitStrategy>(Allocator.Temp);
-            // 팀 번호(byte)로 바로 찾는 표: 유닛 8,000기를 도는 동안 Dictionary 조회를 줄인다
-            var economyOf = new TeamEconomy[256];
-            foreach (var kv in _economies) economyOf[kv.Key] = kv.Value;
-            var sourcesOf = new List<(float2 Position, float Radius)>[256];
-            foreach (var kv in sources) sourcesOf[kv.Key] = kv.Value;
-            var rosterOf = new SquadRoster[256];
-            foreach (var kv in _rosters) rosterOf[kv.Key] = kv.Value;
+            // 유닛별 거리 판정은 Burst 잡으로 (유닛 8,000기 × 보급원·성)
+            using var positions = _supplyQuery.ToComponentDataArray<Position>(Allocator.TempJob);
+            using var teamData = _supplyQuery.ToComponentDataArray<Team>(Allocator.TempJob);
+            using var strategies = _supplyQuery.ToComponentDataArray<UnitStrategy>(Allocator.TempJob);
+            int count = strategies.Length;
+            using var sourceList = new NativeList<float3>(64, Allocator.TempJob);
+            var ranges = new int2[256];
+            for (int t = 0; t < ranges.Length; t++) ranges[t] = new int2(-1, 0);
+            foreach (byte t in _economies.Keys)
+            {
+                int start = sourceList.Length;
+                if (sources.TryGetValue(t, out var list))
+                    foreach (var (at, radius) in list) sourceList.Add(new float3(at, radius));
+                ranges[t] = new int2(start, sourceList.Length - start);
+            }
+            using var sourcesOf = new NativeArray<int2>(ranges, Allocator.TempJob);
+            using var fortData = new NativeArray<SupplyFort>(forts.Select(f => new SupplyFort
+            {
+                Position = f.Position, Team = f.Team,
+                ReachSq = (f.Building.Radius + SquadRules.FortressReach) * (f.Building.Radius + SquadRules.FortressReach),
+                SiegeSq = (f.Building.Radius + SquadRules.SiegeReach) * (f.Building.Radius + SquadRules.SiegeReach),
+            }).ToArray(), Allocator.TempJob);
+            using var outData = new NativeArray<bool>(count, Allocator.TempJob);
+            using var fortOfData = new NativeArray<int>(count, Allocator.TempJob);
+            using var besiegedData = new NativeArray<bool>(forts.Count, Allocator.TempJob);
+            new SupplyScanJob
+            {
+                Positions = positions, Teams = teamData, Strategies = strategies, Sources = sourceList.AsArray(), SourcesOf = sourcesOf,
+                Forts = fortData, Out = outData, FortOf = fortOfData, Besieged = besiegedData,
+            }.Schedule(count, 256).Complete();
+
+            // 팀·부대별로 센다. 관리 배열로 옮겨 돌면 NativeArray 를 하나씩 읽는 것보다 싸다
+            var besieged = besiegedData.ToArray();
+            var isOut = outData.ToArray();
+            var fortOf = fortOfData.ToArray();
+            var teams = teamData.ToArray();
+            Entity[] entities;
+            using (var e = _supplyQuery.ToEntityArray(Allocator.Temp)) entities = e.ToArray();
             var outCount = new int[256];     // 부대 밖 보급 범위 밖 유닛 (팀 식량)
             var outTotal = new int[256];     // 확인용: 모든 보급 범위 밖 유닛
-            var isOut = new bool[strategies.Length];
-            var squadOf = new Squad[strategies.Length];
-            var squadStats = new Dictionary<Squad, (int Members, int Out, int InSupply, int AtFort, int Fort)>();
-            var squadTeam = new Dictionary<Squad, byte>();
-            var besieged = new bool[forts.Count];
-            for (int i = 0; i < strategies.Length; i++)
+            var rosterOf = new SquadRoster[256];
+            var firstState = new int[256];   // 팀의 첫 부대 상태 번호 (0~255 는 부대 밖 유닛이 따르는 팀 식량)
+            int states = 256;
+            foreach (var kv in _rosters)
+            {
+                rosterOf[kv.Key] = kv.Value;
+                firstState[kv.Key] = states;
+                states += kv.Value.Squads.Count;
+            }
+            var stateOf = new int[count];
+            var squadStats = new (int Members, int Out, int InSupply, int AtFort, int Fort)[states];
+            var activeSquads = new List<(byte Team, Squad Squad, int State)>();
+            for (int i = 0; i < count; i++)
             {
                 byte team = teams[i].Value;
-                var p = positions[i].Value;
-                for (int f = 0; f < forts.Count; f++)
-                {
-                    float reach = forts[f].Building.Radius + SquadRules.SiegeReach;
-                    if (forts[f].Team != team && math.distancesq(p, forts[f].Position) <= reach * reach) besieged[f] = true;
-                }
-                if (economyOf[team] == null) continue;
-                bool supplied = strategies[i].HeldPoint >= 0;
-                var list = sourcesOf[team];
-                if (!supplied && list != null)
-                    for (int k = 0; k < list.Count; k++)
-                        if (math.distancesq(p, list[k].Position) <= list[k].Radius * list[k].Radius)
-                        {
-                            supplied = true;
-                            break;
-                        }
-                isOut[i] = !supplied;
-                if (!supplied) outTotal[team]++;
-
+                stateOf[i] = team;
+                if (ranges[team].x < 0) continue;   // 경제 없는 팀
+                if (isOut[i]) outTotal[team]++;
                 var roster = rosterOf[team];
-                var squad = roster != null && roster.SquadOf(entities[i]) is int si ? roster.Squads[si] : null;
-                squadOf[i] = squad;
-                if (squad == null)
+                if (roster == null || !(roster.SquadOf(entities[i]) is int si))
                 {
-                    if (!supplied) outCount[team]++;
+                    if (isOut[i]) outCount[team]++;
                     continue;
                 }
-                squadStats.TryGetValue(squad, out var st);
-                if (st.Members == 0) st.Fort = -1;
-                st.Members++;
-                if (supplied) st.InSupply++;
-                else st.Out++;
-                for (int f = 0; f < forts.Count; f++)
+                int state = stateOf[i] = firstState[team] + si;
+                ref var st = ref squadStats[state];
+                if (st.Members == 0)
                 {
-                    float reach = forts[f].Building.Radius + SquadRules.FortressReach;
-                    if (forts[f].Team == team && math.distancesq(p, forts[f].Position) <= reach * reach)
-                    {
-                        st.AtFort++;
-                        if (st.Fort < 0) st.Fort = f;
-                        break;
-                    }
+                    st.Fort = -1;
+                    activeSquads.Add((team, roster.Squads[si], state));
                 }
-                squadStats[squad] = st;
-                squadTeam[squad] = team;
+                st.Members++;
+                if (isOut[i]) st.Out++;
+                else st.InSupply++;
+                if (fortOf[i] >= 0)
+                {
+                    st.AtFort++;
+                    if (st.Fort < 0) st.Fort = fortOf[i];
+                }
             }
 
             // 산성 창고: 포위되지 않았으면 팀 식량에서 채운다
@@ -828,11 +843,14 @@ namespace PJ1.Simulation
             }
 
             // 부대: 밖에 있는 부대원만큼 쓰고, 보급 범위·산성 근처면 채운다
-            foreach (var kv in squadStats)
+            activeSquads.Sort((a, b) => a.State.CompareTo(b.State));   // 식량은 부대 번호 순으로 나눈다
+            var starving = new bool[states];
+            var stage = new byte[states];
+            var starvingUnits = new int[256];
+            foreach (var (team, squad, state) in activeSquads)
             {
-                var squad = kv.Key;
-                var st = kv.Value;
-                var economy = _economies[squadTeam[squad]];
+                var st = squadStats[state];
+                var economy = _economies[team];
                 float need = st.Out * EconomyRules.SupplyFoodPerSecond * elapsed;
                 float paid = math.min(need, squad.Food);
                 squad.Food -= paid;
@@ -841,6 +859,9 @@ namespace PJ1.Simulation
                 squad.StarvingSeconds = hungry ? (squad.Starving ? squad.StarvingSeconds + elapsed : 0f) : 0f;
                 squad.Starving = hungry;
                 squad.StarvationStage = EconomyRules.StarvationStage(hungry, squad.StarvingSeconds);
+                starving[state] = hungry;
+                stage[state] = squad.StarvationStage;
+                if (hungry) starvingUnits[team] += st.Out;
                 float room = squad.FoodCapacity - squad.Food;
                 if (room <= 0f) continue;
                 if (st.InSupply * 2 >= st.Members)
@@ -865,7 +886,6 @@ namespace PJ1.Simulation
             }
 
             // 부대 밖 유닛: 팀 식량
-            var starving = new bool[256];
             foreach (var economy in _economies.Values)
             {
                 int n = outCount[economy.Team];
@@ -874,27 +894,21 @@ namespace PJ1.Simulation
                 economy.Food -= paid;
                 economy.Consumed += paid;
                 bool hungry = n > 0 && paid < need;
-                if (hungry) starving[economy.Team] = true;
+                starving[economy.Team] = hungry;
                 economy.StarvingSeconds = hungry ? (economy.StarvationStage > 0 ? economy.StarvingSeconds + elapsed : 0f) : 0f;
                 economy.StarvationStage = EconomyRules.StarvationStage(hungry, economy.StarvingSeconds);
                 economy.OutOfSupplyUnits = outTotal[economy.Team];
-                economy.StarvingUnits = 0;
+                stage[economy.Team] = economy.StarvationStage;
+                economy.StarvingUnits = starvingUnits[economy.Team] + (hungry ? n : 0);
             }
 
-            for (int i = 0; i < strategies.Length; i++)
-            {
-                var s = strategies[i];
-                s.OutOfSupply = isOut[i];
-                var te = economyOf[teams[i].Value];
-                s.Starving = isOut[i] && (squadOf[i] != null ? squadOf[i].Starving : starving[teams[i].Value]);
-                s.StarvationStage = !s.Starving ? (byte)0 : squadOf[i] != null ? squadOf[i].StarvationStage
-                    : te != null ? te.StarvationStage : (byte)1;
-                if (s.Starving && te != null) te.StarvingUnits++;
-                strategies[i] = s;
-            }
+            using (var stateData = new NativeArray<int>(stateOf, Allocator.TempJob))
+            using (var starvingData = new NativeArray<bool>(starving, Allocator.TempJob))
+            using (var stageData = new NativeArray<byte>(stage, Allocator.TempJob))
+                new SupplyApplyJob { Strategies = strategies, Out = outData, StateOf = stateData, Starving = starvingData, Stage = stageData }
+                    .Schedule(count, 256).Complete();
             _supplyQuery.CopyFromComponentDataArray(strategies);
-            strategies.Dispose();
-            Recover(elapsed, isOut, economyOf);
+            Recover(elapsed, outData, teams);
             Changed();
         }
 
@@ -902,20 +916,20 @@ namespace PJ1.Simulation
         /// 부상 회복 (docs/game-design.md 13-4 A): 보급 범위 안에서 쉰 유닛의 체력을 채우고 팀 식량을 쓴다.
         /// 회복은 체력을 올리기만 하므로 화면의 맞음 번쩍임(체력 감소로 판정)을 일으키지 않는다.
         /// </summary>
-        void Recover(float elapsed, bool[] isOut, TeamEconomy[] economyOf)
+        void Recover(float elapsed, NativeArray<bool> isOut, Team[] teams)
         {
-            using var cores = _supplyQuery.ToComponentDataArray<UnitCore>(Allocator.Temp);
-            using var combats = _supplyQuery.ToComponentDataArray<UnitCombat>(Allocator.Temp);
-            using var teams = _supplyQuery.ToComponentDataArray<Team>(Allocator.Temp);
-            var healths = _supplyQuery.ToComponentDataArray<Health>(Allocator.Temp);
+            using var cores = _supplyQuery.ToComponentDataArray<UnitCore>(Allocator.TempJob);
+            using var combats = _supplyQuery.ToComponentDataArray<UnitCombat>(Allocator.TempJob);
+            var healths = _supplyQuery.ToComponentDataArray<Health>(Allocator.TempJob);
+            using var found = new NativeList<int>(64, Allocator.TempJob);
+            new RecoverScanJob { Cores = cores, Combats = combats, Healths = healths, Out = isOut, Found = found }.Run();
             bool any = false;
-            for (int i = 0; i < healths.Length; i++)
+            for (int k = 0; k < found.Length; k++)
             {
-                var economy = economyOf[teams[i].Value];
-                if (economy == null) continue;
-                float hp = healths[i].Value, max = cores[i].Stats.MaxHp;
-                if (!EconomyRules.CanRecover(hp, max, !isOut[i], combats[i].TimeSinceAttack, combats[i].TimeSinceHit)) continue;
-                float add = EconomyRules.RecoveryAmount(hp, max, elapsed, economy.Food);
+                int i = found[k];
+                if (!_economies.TryGetValue(teams[i].Value, out var economy)) continue;
+                float hp = healths[i].Value;
+                float add = EconomyRules.RecoveryAmount(hp, cores[i].Stats.MaxHp, elapsed, economy.Food);
                 if (add <= 0f) continue;
                 float food = add * EconomyRules.RecoveryFoodPerHp;
                 economy.Food -= food;

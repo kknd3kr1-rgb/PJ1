@@ -208,7 +208,7 @@ namespace PJ1.Simulation
     /// 한 팀의 부대 목록 (core SquadRoster 와 같은 규칙). 부대마다 프리셋이 있고, 생산되거나 주어진 유닛은 앞 부대부터 프리셋 빈자리에 편입된다.
     /// 어느 부대에도 들지 못한 유닛은 "미지정". 부대원이 죽어 자리가 나면 미지정 유닛으로 다시 채운다.
     /// </summary>
-    public sealed class SquadRoster
+    public sealed partial class SquadRoster
     {
         /// <summary>부대 하나의 최대 인원.</summary>
         public const int MaxSquadSize = 200;

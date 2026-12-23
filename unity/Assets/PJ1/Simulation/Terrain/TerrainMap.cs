@@ -8,7 +8,7 @@ namespace PJ1.Simulation
     /// 맵은 원점을 중심으로 하며, 칸 (0,0) 이 (-폭/2, -높이/2) 모서리다. 맵 밖은 통행 불가(절벽)로 취급한다.
     /// 산 칸은 1~<see cref="MaxMountainLevel"/> 높이 단계를 따로 가진다.
     /// </summary>
-    public sealed class TerrainMap
+    public sealed partial class TerrainMap
     {
         /// <summary>산의 최대 높이 단계.</summary>
         public const int MaxMountainLevel = TerrainTable.MaxMountainLevel;

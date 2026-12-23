@@ -65,7 +65,7 @@ namespace PJ1.Simulation
     }
 
     /// <summary>한 진영의 정찰대 목록. 새 정찰 병종은 같은 종류 팀 빈자리에 차례로, 없으면 빈 번호에 새 팀을 만든다.</summary>
-    public sealed class ScoutRoster
+    public sealed partial class ScoutRoster
     {
         readonly Battlefield _field;
         readonly ScoutTeam[] _teams = new ScoutTeam[ScoutRules.MaxTeams];

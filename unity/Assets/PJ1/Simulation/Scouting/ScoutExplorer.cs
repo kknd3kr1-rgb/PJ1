@@ -16,7 +16,7 @@ namespace PJ1.Simulation
     /// · 팀 시야로 한 번도 못 본 구역을 먼저 가고, 보이는 적 본대가 있는 구역과 그 이웃은 피한다.
     /// 계산량은 판단마다 (탐색 정찰대 수 × 구역 수).
     /// </summary>
-    public sealed class ScoutExplorer
+    public sealed partial class ScoutExplorer
     {
         public const float RegionSize = 32f;
         public const float ThinkInterval = 0.5f;

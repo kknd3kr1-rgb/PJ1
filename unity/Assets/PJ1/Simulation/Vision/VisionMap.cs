@@ -24,7 +24,7 @@ namespace PJ1.Simulation
     /// 한 번이라도 보인 칸은 이후 "탐색됨" 으로 남는다. 수천 기를 감당하도록 같은 칸에 선 유닛은 가장 넓은 시야 하나로만 칠한다.
     /// 계산은 Burst 잡(<see cref="VisionUpdateJob"/>)으로 하고, <see cref="Battlefield"/> 가 몇 틱마다 부른다.
     /// </summary>
-    public sealed class VisionMap : IDisposable
+    public sealed partial class VisionMap : IDisposable
     {
         readonly int _width, _height;
         readonly float2 _half;

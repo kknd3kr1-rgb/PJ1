@@ -34,13 +34,13 @@ namespace PJ1.Presentation
         }
 
         /// <summary>게임을 만들고 화면(지형·숲·유닛·선택)을 붙인다. 메뉴의 "시작" 과 명령줄 시작이 함께 쓴다.</summary>
-        public static PlayGame StartGame(Camera cam, PlaySession.Options options)
+        public static PlayGame StartGame(Camera cam, PlaySession.Options options, PlaySession loaded = null)
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             float sinceStart = Time.realtimeSinceStartup;
-            var game = PlayGame.Create(options, cam);
+            var game = PlayGame.Create(options, cam, loaded);
             long tGame = sw.ElapsedMilliseconds;
-            var skins = SkinSettings.ForTeams(UnitRenderer.TeamColors.Length, game.PlayerTeam, (uint)options.Seed);
+            var skins = SkinSettings.ForTeams(UnitRenderer.TeamColors.Length, game.PlayerTeam, (uint)game.Session.Seed);
             Attach(cam, game.Battlefield, game.PlayerTeam, out var units, skins);
             units.Game = game;
             var terrain = Object.FindAnyObjectByType<TerrainRenderer>();

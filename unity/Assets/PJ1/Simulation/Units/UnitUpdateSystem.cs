@@ -108,7 +108,7 @@ namespace PJ1.Simulation
 
         struct ChaseOrder : IComparer<ChaseRequest>
         {
-            public int Compare(ChaseRequest a, ChaseRequest b) => a.Unit.Index.CompareTo(b.Unit.Index);
+            public int Compare(ChaseRequest a, ChaseRequest b) => a.UnitId.CompareTo(b.UnitId);
         }
 
         [BurstCompile]
@@ -349,7 +349,7 @@ namespace PJ1.Simulation
                                       && Tick - entry.BuiltTick < UnitCombatRules.ChaseFieldLifetimeTicks && Flows.IsReady(entry.Slot);
                         var request = new ChaseRequest
                         {
-                            Unit = self, Key = key, TargetPosition = targetStart, Mounted = stats.Mounted,
+                            Unit = self, UnitId = Cores[self].Id, Key = key, TargetPosition = targetStart, Mounted = stats.Mounted,
                             RequesterDistance = distance, Requester = position,
                         };
                         if (!cached)

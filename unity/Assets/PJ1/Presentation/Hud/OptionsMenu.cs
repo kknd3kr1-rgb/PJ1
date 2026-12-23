@@ -12,6 +12,7 @@ namespace PJ1.Presentation
         public static bool Paused => Time.timeScale == 0f;
         private static OptionsMenu _instance;
         private bool _open;
+        private string _saveResult;   // 마지막 저장 결과 (창을 다시 열면 지움)
         private int _tab;   // 0 게임, 1 그래픽
         private GUIStyle _title, _label, _button, _on;
         private float _styleScale = -1f;
@@ -20,6 +21,7 @@ namespace PJ1.Presentation
         {
             if (_instance == null) _instance = new GameObject("PJ1 Options").AddComponent<OptionsMenu>();
             _instance._open = !_instance._open;
+            _instance._saveResult = null;
         }
 
         public static void SetPaused(bool paused) => Time.timeScale = paused ? 0f : 1f;
@@ -39,7 +41,7 @@ namespace PJ1.Presentation
             GUI.color = new Color(0, 0, 0, 0.45f);
             GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
             GUI.color = Color.white;
-            float w = 460f * S, h = 340f * S;
+            float w = 460f * S, h = 390f * S;
             var r = new Rect((Screen.width - w) / 2f, (Screen.height - h) / 2f, w, h);
             HudArt.Panel(r, S);
             float pad = 18f * S, x = r.x + pad, y = r.y + pad, cw = r.width - 2 * pad, rowH = 40f * S;
@@ -55,7 +57,14 @@ namespace PJ1.Presentation
                 y += rowH + 8f * S;
                 if (GUI.Button(new Rect(x, y, cw, rowH), "계속하기 (창 닫기)", _button)) _open = false;
                 y += rowH + 8f * S;
+                var game = PlayGame.Current;
+                GUI.enabled = game != null && game.Session != null && !game.Battlefield.GameOver;
+                if (GUI.Button(new Rect(x, y, cw, rowH), "저장", _button)) _saveResult = SaveFiles.Save(game.Session, auto: false);
+                GUI.enabled = true;
+                y += rowH + 8f * S;
                 if (GUI.Button(new Rect(x, y, cw, rowH), "게임 종료", _button)) Quit();
+                y += rowH + 4f * S;
+                GUI.Label(new Rect(x, y, cw, 30f * S), _saveResult ?? "5분마다 자동 저장됩니다", _label);
             }
             else
             {

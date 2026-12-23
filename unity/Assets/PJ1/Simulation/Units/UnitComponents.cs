@@ -308,6 +308,9 @@ namespace PJ1.Simulation
     public struct ChaseRequest
     {
         public Entity Unit;
+
+        /// <summary>요청한 유닛의 Id (처리 순서. 엔티티 번호는 불러온 판에서 달라진다).</summary>
+        public int UnitId;
         public long Key;
         public float2 TargetPosition;
         public bool Mounted;
@@ -368,6 +371,9 @@ namespace PJ1.Simulation
     public struct DamageEvent
     {
         public Entity Target;
+
+        /// <summary>적용 순서용 번호. 피해 시스템이 정렬하기 전에 채운다 (유닛 = Id, 건물 = -1 - Id).</summary>
+        public int TargetOrder;
         public float Amount;
         public Entity Attacker;
         public byte AttackerTeam;

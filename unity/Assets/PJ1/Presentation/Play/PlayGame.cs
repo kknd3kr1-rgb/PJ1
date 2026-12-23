@@ -37,19 +37,19 @@ namespace PJ1.Presentation
 
         private Func<float2, float> _heightAt = _ => 0f;
 
-        /// <summary>플레이를 시작한다 (이미 있으면 그것을 돌려준다). camera 는 선택·명령의 화면 좌표 기준.</summary>
-        public static PlayGame Create(PlaySession.Options options, Camera camera)
+        /// <summary>플레이를 시작한다 (이미 있으면 그것을 돌려준다). camera 는 선택·명령의 화면 좌표 기준. loaded 는 불러온 판 (있으면 options 는 쓰지 않는다).</summary>
+        public static PlayGame Create(PlaySession.Options options, Camera camera, PlaySession loaded = null)
         {
             if (Current != null) return Current;
             var go = new GameObject("PJ1 PlayGame");
             var game = go.AddComponent<PlayGame>();
-            game.Session = new PlaySession(options);
+            game.Session = loaded ?? new PlaySession(options);
             game.Selection = go.AddComponent<SelectionController>();
             game.Selection.Init(game, camera);
             game.Groups = go.AddComponent<ControlGroups>();
             game.Groups.Init(game);
             Current = game;
-            Debug.Log($"[플레이] 시드 {options.Seed}, 팀 {game.Session.Teams}, 팀당 {game.Session.UnitsPerTeam}기, 플레이어 팀 {game.PlayerTeam}");
+            Debug.Log($"[플레이] {(loaded != null ? "불러옴, " : "")}시드 {game.Session.Seed}, 팀 {game.Session.Teams}, 팀당 {game.Session.UnitsPerTeam}기, 플레이어 팀 {game.PlayerTeam}");
             return game;
         }
 
@@ -82,6 +82,18 @@ namespace PJ1.Presentation
             double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             // 멈춤이 시뮬레이션 탓인지 그리기 탓인지 가르려고, 한 프레임 시뮬레이션이 100ms 를 넘으면 남긴다
             if (ms > 100) Debug.Log($"[PlayGame] 시뮬레이션 {ticks}틱에 {ms:F0}ms (게임 시간 {Session.GameTime:F1}초)");
+            AutoSave();
+        }
+
+        private float _sinceSave;
+
+        /// <summary>5분마다 자동 저장 1칸 (설계 13-8). 일시정지 중에는 시간이 흐르지 않고, 끝난 판은 저장하지 않는다.</summary>
+        private void AutoSave()
+        {
+            _sinceSave += Time.deltaTime;
+            if (_sinceSave < SaveFiles.AutoSaveSeconds) return;
+            _sinceSave = 0f;
+            if (SaveFiles.AutoSaveOn && !Battlefield.GameOver) SaveFiles.Save(Session, auto: true);
         }
 
         private void OnDestroy()
