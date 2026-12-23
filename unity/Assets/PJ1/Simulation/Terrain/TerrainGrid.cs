@@ -17,6 +17,8 @@ namespace PJ1.Simulation
         [ReadOnly] public NativeArray<byte> Blocked;  // 1 = 건물(산성 목책)이 막은 칸
         [ReadOnly] public NativeArray<byte> Gates;    // 닫힌 산성 성문 칸 = 주인 팀 + 1 (그 팀만 지나감), 0 = 열림·성문 아님
 
+        [ReadOnly] public NativeArray<byte> Water;    // WaterKind (물줄기·여울·다리)
+
         public static TerrainGrid From(TerrainMap map, Allocator allocator)
         {
             var grid = new TerrainGrid
@@ -28,6 +30,7 @@ namespace PJ1.Simulation
                 Levels = new NativeArray<byte>(map.Width * map.Height, allocator),
                 Blocked = new NativeArray<byte>(map.Width * map.Height, allocator),
                 Gates = new NativeArray<byte>(map.Width * map.Height, allocator),
+                Water = new NativeArray<byte>(map.Width * map.Height, allocator),
             };
             for (int y = 0; y < map.Height; y++)
                 for (int x = 0; x < map.Width; x++)
@@ -37,6 +40,7 @@ namespace PJ1.Simulation
                     grid.Levels[i] = (byte)map.MountainLevelAt(x, y);
                     grid.Blocked[i] = (byte)(map.IsBlocked(x, y) ? 1 : 0);
                     grid.Gates[i] = map.GateAt(x, y);
+                    grid.Water[i] = (byte)map.WaterAt(x, y);
                 }
             return grid;
         }
@@ -56,6 +60,7 @@ namespace PJ1.Simulation
             if (!InBounds(c)) return TerrainTable.Of(TerrainType.Cliff);
             int i = c.y * Width + c.x;
             var info = TerrainTable.Cell((TerrainType)Types[i], Levels[i]);
+            if (Water[i] != 0) info = TerrainTable.WithWater(info, (WaterKind)Water[i]);
             if (Blocked[i] != 0) info.Passable = false;
             return info;
         }
@@ -148,6 +153,7 @@ namespace PJ1.Simulation
             if (Levels.IsCreated) Levels.Dispose();
             if (Blocked.IsCreated) Blocked.Dispose();
             if (Gates.IsCreated) Gates.Dispose();
+            if (Water.IsCreated) Water.Dispose();
         }
     }
 }

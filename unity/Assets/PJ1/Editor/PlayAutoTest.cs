@@ -128,7 +128,8 @@ namespace PJ1.EditorTools
                 int fx0 = fx.Active;
                 Check(fx.Spawn(FxKind.Hit, ground) && fx.Spawn(FxKind.Sword, ground, flip: true), "효과 띄우기");
                 fx.Draw();
-                Check(fx.Active == fx0 + 2 && fx.Drawn >= 2, $"띄운 효과가 그려짐 ({fx.Drawn}개)");
+                int fxAdded = FxEffects.SoftMode ? SoftParticleRules.CountOf(FxKind.Hit) + SoftParticleRules.CountOf(FxKind.Sword) : 2;   // 부드러운 입자는 알 수로 센다
+                Check(fx.Active == fx0 + fxAdded && fx.Drawn >= fxAdded, $"띄운 효과가 그려짐 ({fx.Drawn}개)");
                 Check(fx.Spawn(FxKind.Fall, ground) && fx.Spawn(FxKind.Done, ground, scale: 1.5f), "쓰러짐·완공 먼지 띄우기");
 
                 // 5) 도착: 모두 멈추고, 무리 중심이 목표 가까이, 가장 먼 유닛도 대열 크기 안
@@ -348,7 +349,8 @@ namespace PJ1.EditorTools
             // 부서진 건물 잔해: 체력 0 건물 → 다음 틱 잔해 하나 + 무너짐 먼지·연기 효과 하나 → 30초 뒤 잔해 사라짐
             {
                 var collapseFx = FxEffects.Current;
-                int collapse0 = collapseFx != null ? collapseFx.CountOf(FxKind.Collapse) : -1;
+                int CollapseCount() => collapseFx == null ? -1 : FxEffects.SoftMode ? collapseFx.Active : collapseFx.CountOf(FxKind.Collapse);   // 부드러운 입자는 종류를 모르니 알 수로
+                int collapse0 = CollapseCount();
                 var rubble = new GameObject("시험 건물 잔해").AddComponent<BuildingRubble>();
                 rubble.transform.SetParent(game.transform);
                 rubble.Init(game);
@@ -357,8 +359,8 @@ namespace PJ1.EditorTools
                 field.EntityManager.SetComponentData(doomed, new Health { Value = 0f });
                 field.Tick();
                 Check(rubble.Count == 1, $"부서진 건물 1채 → 잔해 {rubble.Count}개");
-                int collapse1 = collapseFx != null ? collapseFx.CountOf(FxKind.Collapse) : -1;
-                Check(collapseFx != null && collapse1 == collapse0 + 1, $"부서진 우리 건물 1채 → 무너짐 먼지·연기 {collapse1 - collapse0}개");
+                int collapse1 = CollapseCount();
+                Check(collapseFx != null && (FxEffects.SoftMode ? collapse1 >= collapse0 + SoftParticleRules.CountOf(FxKind.Collapse) : collapse1 == collapse0 + 1), $"부서진 우리 건물 1채 → 무너짐 먼지·연기 {collapse1 - collapse0}개");
                 rubble.Advance(BuildingRubble.Lifetime + 0.1f);
                 Check(rubble.Count == 0, $"{BuildingRubble.Lifetime}초 뒤 잔해 사라짐 (남은 {rubble.Count}개)");
                 Object.DestroyImmediate(rubble.gameObject);
@@ -411,6 +413,24 @@ namespace PJ1.EditorTools
                 SoundOptions.Set(master0, effects0, music0);
                 Object.DestroyImmediate(sound.gameObject);
                 Check(GameSound.Current == null, "소리 정리");
+            }
+
+            // 강 건너기 (설계 13-12): 물줄기 칸에 다리 → 100% 속도·미니맵 여울 색, 부수면 물줄기로 (강 없는 맵이면 건너뜀)
+            {
+                var rivers = field.Terrain;
+                var cells = Enumerable.Range(0, rivers.Width * rivers.Height).Select(i => new int2(i % rivers.Width, i / rivers.Width)).ToList();
+                int stream = cells.Count(c => rivers.WaterAt(c.x, c.y) == WaterKind.Stream), fords = cells.Count(c => rivers.WaterAt(c.x, c.y) == WaterKind.Ford);
+                Debug.Log($"[PlayAutoTest] 물줄기 {stream}칸, 여울 {fords}칸");
+                if (stream > 0)
+                {
+                    var c = cells.First(q => rivers.WaterAt(q.x, q.y) == WaterKind.Stream);
+                    var bridge = field.SpawnBuilding(BuildingKind.Bridge, game.PlayerTeam, rivers.CenterOf(c.x, c.y));
+                    Check(rivers.InfoAt(c.x, c.y).InfantrySpeed == 1f, "다리 위 속도 100%");
+                    field.EntityManager.SetComponentData(bridge, new Health { Value = 0f });
+                    field.Tick();
+                    Check(rivers.WaterAt(c.x, c.y) == WaterKind.Stream, "부서진 다리 → 물줄기");
+                }
+                Check(HudIcons.Building(BuildingKind.Bridge) != null, "다리 아이콘");
             }
 
             // 굶주림 단계·후방 피격 표시 (기획 할당 ②④): 부대 단계가 깃발 점·카드에 들어가고, 뒤에서 맞은 부대원 → 불꽃·카드 주황 → 시간이 지나면 사라짐

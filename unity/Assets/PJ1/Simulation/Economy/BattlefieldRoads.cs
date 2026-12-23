@@ -70,7 +70,8 @@ namespace PJ1.Simulation
 
         /// <summary>이 칸에 길을 깔 수 있는지: 맵 안, 길을 깔 수 있는 지형, 건물 바닥·목책이 아님.</summary>
         bool RoadCellAllowed(int2 c, TerrainType road)
-            => Terrain.InBounds(c.x, c.y) && EconomyRules.RoadBuildable(Terrain[c.x, c.y], road) && !Terrain.IsBlocked(c.x, c.y);
+            => Terrain.InBounds(c.x, c.y) && EconomyRules.RoadBuildable(Terrain[c.x, c.y], road) && !Terrain.IsBlocked(c.x, c.y)
+               && Terrain.WaterAt(c.x, c.y) is WaterKind.None or WaterKind.Ford;   // 물줄기는 여울이나 다리로만 건넌다
 
         /// <summary>돌아가는 길을 찾을 때 시작·끝 칸을 감싼 사각형 밖으로 이만큼(칸)까지만 본다.</summary>
         public const int RoadRouteMargin = 40;

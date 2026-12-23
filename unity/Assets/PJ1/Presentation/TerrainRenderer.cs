@@ -38,9 +38,11 @@ namespace PJ1.Presentation
         public TerrainMap Map { get; private set; }
 
         /// <summary>모서리 높이 ((W+1)×(H+1)). 유닛·나무 높이 계산용으로 Job 에서도 읽는다.</summary>
-        public NativeArray<float> CornerHeights => _corner;
+        public NativeArray<float> CornerHeights => _walk;
 
         private NativeArray<float> _corner;
+        private NativeArray<float> _walk;   // 걷는 높이 = 모서리 높이 + 다리 칸은 바닥 높이까지 올림
+        private int _walkBridges = -1;
         private float[] _center = Array.Empty<float>();
         private Color[] _cellColor = Array.Empty<Color>(), _cornerColor = Array.Empty<Color>();
         private Vector3[] _cornerNormal = Array.Empty<Vector3>();
@@ -187,12 +189,45 @@ namespace PJ1.Presentation
             return math.lerp(math.lerp(a, b, tx), math.lerp(c, d, tx), tz);
         }
 
-        public float HeightAt(float2 p) => HeightAt(_corner, Map.Width, Map.Height, Map.CellSize, p);
+        public float HeightAt(float2 p) => HeightAt(_walk, Map.Width, Map.Height, Map.CellSize, p);
+
+        /// <summary>다리 바닥 윗면의 높이 (m). 강가 평지와 같다.</summary>
+        public const float BridgeDeckHeight = 0f;
+
+        /// <summary>걷는 높이를 다시 채운다 (땅 높이나 다리가 바뀐 뒤).</summary>
+        private void FillWalkHeights()
+        {
+            if (!_walk.IsCreated || _walk.Length != _corner.Length)
+            {
+                if (_walk.IsCreated) _walk.Dispose();
+                _walk = new NativeArray<float>(_corner.Length, Allocator.Persistent);
+            }
+            _walk.CopyFrom(_corner);
+            _walkBridges = Map.BridgeVersion;
+            if (_walkBridges != 0) RaiseBridges(Map, _walk);
+        }
+
+        /// <summary>완성된 다리 칸의 모서리 높이를 다리 바닥까지 올린다 (칸 모서리 배열, 가로 폭 + 1).</summary>
+        public static void RaiseBridges(TerrainMap map, NativeArray<float> corners)
+        {
+            int w = map.Width, h = map.Height;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    if (map.WaterAt(x, y) != WaterKind.Bridge) continue;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int i = (y + (k >> 1)) * (w + 1) + x + (k & 1);
+                        corners[i] = math.max(corners[i], BridgeDeckHeight);
+                    }
+                }
+        }
 
         private void OnDestroy()
         {
             _shadows?.Dispose();
             if (_corner.IsCreated) _corner.Dispose();
+            if (_walk.IsCreated) _walk.Dispose();
         }
 
         private float Corner(int cx, int cz) => _corner[cz * (Map.Width + 1) + cx];
@@ -232,6 +267,7 @@ namespace PJ1.Presentation
                 }
 
             SmoothCanyonCorners();
+            FillWalkHeights();
 
             // 칸 중심을 주변 모서리 쪽으로 절반 끌어내려 칸마다 생기는 마름모 굴곡을 줄인다 (화면 표현만).
             // 협곡 둘레 칸은 중심을 모서리 평균에 딱 맞춘다 (한 칸짜리 깊은 홈이 피라미드 모양으로 파이지 않게)
@@ -653,6 +689,7 @@ namespace PJ1.Presentation
         private void Update()
         {
             if (Map == null || _snapshot.Length == 0) return;
+            if (_walkBridges != Map.BridgeVersion) FillWalkHeights();   // 다리가 놓이거나 부서졌다
             _shadows?.Tick(_corner, _forest != null ? _forest.WoodLeft : null);   // 다시 굽기를 프레임마다 하나씩 (나눠 굽기, 세션 6)
             if ((_cutTimer += Time.unscaledDeltaTime) >= ForestRenderer.WoodCheckInterval)
             {

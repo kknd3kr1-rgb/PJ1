@@ -130,7 +130,7 @@ namespace PJ1.Tests
         [Test]
         public void 입자_계층은_상한을_지키고_시간이_지나면_빈다()
         {
-            Assert.That(FxEffects.SoftMode, Is.False, "준비 단계라 기본은 꺼짐");
+            Assert.That(FxEffects.SoftMode, Is.True, "기본으로 켜짐 (사용자 결정 2026-12-24)");
             using var soft = new SoftParticles();
             Assert.That(soft.Ready, Is.True, "셰이더 읽힘");
             Assert.That(soft.Emit(FxKind.Hit, float3.zero, new float2(1, 0), 1f), Is.True);

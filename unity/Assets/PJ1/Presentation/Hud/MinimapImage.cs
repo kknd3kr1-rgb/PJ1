@@ -13,6 +13,9 @@ namespace PJ1.Presentation
     {
         public static readonly Color32 Unexplored = new Color32(0, 0, 0, 255);
 
+        /// <summary>여울: 물보다 밝은 모래빛 (건널 곳이 미니맵에서 보이게).</summary>
+        public static readonly Color32 FordColor = new Color32(0xd8, 0xd0, 0x9a, 255);
+
         /// <summary>지형 칸의 미니맵 색 (회화풍 지형과 비슷한 색, 산은 높을수록 밝게).</summary>
         public static Color32 TerrainColor(TerrainType type, int mountainLevel) => type switch
         {
@@ -38,7 +41,7 @@ namespace PJ1.Presentation
                 for (int x = 0; x < size; x++)
                 {
                     var c = CellOfPixel(map, size, x, y);
-                    pixels[y * size + x] = TerrainColor(map[c.x, c.y], map.MountainLevelAt(c.x, c.y));
+                    pixels[y * size + x] = map.WaterAt(c.x, c.y) == WaterKind.Ford ? FordColor : TerrainColor(map[c.x, c.y], map.MountainLevelAt(c.x, c.y));
                 }
         }
 

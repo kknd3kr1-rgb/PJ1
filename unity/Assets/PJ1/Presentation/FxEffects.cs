@@ -21,8 +21,8 @@ namespace PJ1.Presentation
     {
         public static FxEffects Current { get; private set; }
 
-        /// <summary>true = 그림 묶음 대신 부드러운 입자(<see cref="SoftParticles"/>, R11). 화면 확인 전이라 기본은 꺼 둔다.</summary>
-        public static bool SoftMode;
+        /// <summary>true = 그림 묶음 대신 부드러운 입자(<see cref="SoftParticles"/>, R11). 사용자 결정 2026-12-24 "켜기". 셰이더를 못 읽으면 그림 묶음으로 돌아간다.</summary>
+        public static bool SoftMode = true;
 
         /// <summary>픽셀당 m: pixelfx 사람(38px) ≈ 1.7m.</summary>
         public const float MetersPerPixel = 0.045f;

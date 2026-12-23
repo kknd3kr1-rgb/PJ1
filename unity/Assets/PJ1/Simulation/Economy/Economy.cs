@@ -30,6 +30,9 @@ namespace PJ1.Simulation
         /// 목책·성문·점령·증설·창고는 산성과 같고, 고지 보정이 없다. 목책 안 밭은 생산 +50%.
         /// </summary>
         PlainFort,
+
+        /// <summary>다리 한 칸 (설계 13-12): 강 계곡 칸에 놓는다 (<see cref="Battlefield.PlaceBridge"/>).</summary>
+        Bridge,
     }
 
     /// <summary>건물 종류 하나의 수치 (임시값, 밸런스 때 조정).</summary>
@@ -143,8 +146,14 @@ namespace PJ1.Simulation
             Sight = 32, GarrisonDamageTaken = 0.7f, Palisade = true, AllowsInside = true, UpgradeTimeScale = 1.5f,
         };
 
+        /// <summary>다리 한 칸 (비용·체력은 칸당, 임시값). 돌길보다 비싸다.</summary>
+        public static readonly BuildingType Bridge = new BuildingType
+        {
+            Kind = BuildingKind.Bridge, Name = "다리", WoodCost = 12, StoneCost = 4, BuildSeconds = 6, MaxHp = 300, Radius = 1, Sight = 6,
+        };
+
         /// <summary>종류 순서 = <see cref="BuildingKind"/> 값.</summary>
-        public static readonly IReadOnlyList<BuildingType> All = new[] { CommandCenter, Barracks, Farm, Storehouse, Fortress, PlainFort };
+        public static readonly IReadOnlyList<BuildingType> All = new[] { CommandCenter, Barracks, Farm, Storehouse, Fortress, PlainFort, Bridge };
 
         public static BuildingType Of(BuildingKind kind) => All[(int)kind];
     }

@@ -143,6 +143,7 @@ namespace PJ1.Simulation
 
             // ⑦ 연결 보장
             ConnectRegions(map);
+            Waterways.Mark(map);   // 물줄기·여울 (설계 13-12)
             return map;
         }
 

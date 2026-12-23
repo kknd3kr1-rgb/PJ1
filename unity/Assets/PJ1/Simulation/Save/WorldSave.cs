@@ -74,6 +74,8 @@ namespace PJ1.Simulation
             w.Bytes(_levels);
             w.Bytes(_blocked);
             w.Bytes(_gates);
+            w.Bytes(_water);   // 물줄기·여울·다리 (설계 13-12)
+            w.Int(BridgeVersion);
             w.Int(_version);
         }
 
@@ -85,11 +87,13 @@ namespace PJ1.Simulation
             var levels = r.Bytes();
             var blocked = r.Bytes();
             var gates = r.Bytes();
+            var water = r.Bytes();
+            int bridges = r.Int();
             int n = checked(width * height);
             if (width <= 0 || height <= 0 || cells?.Length != n || levels?.Length != n
-                || (blocked != null && blocked.Length != n) || (gates != null && gates.Length != n))
+                || (blocked != null && blocked.Length != n) || (gates != null && gates.Length != n) || (water != null && water.Length != n))
                 throw new InvalidDataException("저장한 지형 크기가 맞지 않음");
-            var map = new TerrainMap(width, height, cellSize) { _blocked = blocked, _gates = gates };
+            var map = new TerrainMap(width, height, cellSize) { _blocked = blocked, _gates = gates, _water = water, BridgeVersion = bridges };
             for (int i = 0; i < n; i++) map._cells[i] = (TerrainType)cells[i];
             Array.Copy(levels, map._levels, n);
             map._version = r.Int();

@@ -39,7 +39,7 @@ namespace PJ1.Presentation
         /// <summary>짓기 자리를 고르는 중 마우스 아래 땅 (HUD 위거나 땅이 없으면 null). 커서 안내를 만들 때 함께 정한다.</summary>
         public float2? PlacingGround { get; private set; }
 
-        private enum Pending { None, AttackMove, Skill, Build, Road }
+        private enum Pending { None, AttackMove, Skill, Build, Road, Bridge }
 
         /// <summary>숫자 키를 HUD 가 쓰는 중인지 (병영을 고르면 1~8 이 훈련). 이때 <see cref="ControlGroups"/> 는 숫자로 고르지 않는다.</summary>
         public static bool UsesDigitKeys => Instance != null && Instance.DigitKeysTaken;
@@ -252,6 +252,7 @@ namespace PJ1.Presentation
                     if (kb.hKey.wasPressedThisFrame) BeginBuild(BuildingKind.PlainFort);
                     if (kb.rKey.wasPressedThisFrame && skills[3].Kind == SkillKind.None) BeginRoad(TerrainType.DirtRoad);   // R 칸에 스킬이 있으면 스킬 먼저
                     if (kb.tKey.wasPressedThisFrame) BeginRoad(TerrainType.PavedRoad);
+                    if (kb.nKey.wasPressedThisFrame) Begin(Pending.Bridge);
                 }
                 // A·S 는 SelectionController 가 처리한다
             }
@@ -464,8 +465,23 @@ namespace PJ1.Presentation
                     }
                     SendWorkers(units, start, 1.5f);
                     break;
+                case Pending.Bridge:
+                    if (_roadStart is not { } bank)
+                    {
+                        _roadStart = ground;
+                        return;
+                    }
+                    var bridgeResult = Field.PlaceBridge(_game.PlayerTeam, bank, ground, out var bridges);
+                    if (bridgeResult != PlaceResult.Ok)
+                    {
+                        Notice(bridgeResult == PlaceResult.NothingToBuild ? "강 물줄기를 가로질러야 함" : PlaceText(bridgeResult));
+                        _roadStart = null;
+                        return;
+                    }
+                    SendWorkers(units, Field.PositionOf(bridges[0]), 1.5f);
+                    break;
             }
-            if (keep && _pending != Pending.Road) return;
+            if (keep && _pending != Pending.Road && _pending != Pending.Bridge) return;
             CancelPending();
         }
 
@@ -550,6 +566,9 @@ namespace PJ1.Presentation
                 }
                 case Pending.Road:
                     _cursorHint = (_roadKind == TerrainType.PavedRoad ? "돌길" : "흙길") + (_roadStart == null ? ": 시작점을 클릭" : ": 끝점을 클릭");
+                    break;
+                case Pending.Bridge:
+                    _cursorHint = _roadStart == null ? "다리: 이쪽 강가를 클릭" : "다리: 건너편 강가를 클릭";
                     break;
             }
         }
@@ -1259,6 +1278,8 @@ namespace PJ1.Presentation
                         new HudTip("흙길", "R").WithCost(EconomyRules.RoadCellPrice(TerrainType.DirtRoad), "칸당").Line("두 점을 찍어 길을 깖")));
                     list.Add(("돌길\n(T)", _pending == Pending.Road && _roadKind == TerrainType.PavedRoad, () => BeginRoad(TerrainType.PavedRoad),
                         new HudTip("돌길", "T").WithCost(EconomyRules.RoadCellPrice(TerrainType.PavedRoad), "칸당").Line("두 점을 찍어 길을 깖")));
+                    list.Add(("다리\n(N)", _pending == Pending.Bridge, () => Begin(Pending.Bridge),
+                        new HudTip("다리", "N").WithCost(BuildingCatalog.Bridge.Cost, "칸당").Line("강 양쪽을 찍어 놓음. 일꾼이 옮겨 가며 지음").Line("물줄기는 느리고 피해 +15%, 여울은 그냥 건넘")));
                 }
             }
             else if (_building != Entity.Null)

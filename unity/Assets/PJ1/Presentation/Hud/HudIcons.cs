@@ -231,6 +231,12 @@ namespace PJ1.Presentation
                     for (int i = 0; i < 4; i++) { float x = 18 + i * 9.3f; c.Shape(p => Sdf.Segment(p, new float2(x, 19), new float2(x, 35)) - 0.6f, new Color(0.35f, 0.24f, 0.14f), outline: false); }
                     TileRoof(c, 6, 58, 36, 16, roof);
                     break;
+                case BuildingKind.Bridge:
+                    c.Shape(p => Sdf.Box(p, new float2(32, 9), new float2(30, 5)), new Color(0.32f, 0.55f, 0.75f), outline: false);   // 물
+                    foreach (float x in new[] { 14f, 32f, 50f }) c.Shape(p => Sdf.Segment(p, new float2(x, 8), new float2(x, 40)) - 2f, wood);   // 말뚝·난간 기둥
+                    c.Shape(p => Sdf.Box(p, new float2(32, 26), new float2(29, 3.5f)), wood);   // 바닥
+                    c.Shape(p => Sdf.Segment(p, new float2(4, 40), new float2(60, 40)) - 1.6f, door);   // 손잡이
+                    break;
                 default:   // 산성·평야 성채: 석축 위 목책 + (산성) 누각 망루 / (평야 성채) 곡식 단
                     c.Shape(p => Sdf.Box(p, new float2(32, 6), new float2(30, 4)), granite);
                     for (int i = 0; i < 7; i++)

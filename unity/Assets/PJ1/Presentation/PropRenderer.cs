@@ -105,8 +105,10 @@ namespace PJ1.Presentation
             var list = new List<float3>();
             foreach (var e in field.AllBuildingEntities())
             {
+                var b = field.BuildingOf(e);
+                if (b.Kind == BuildingKind.Bridge) continue;   // 다리는 소품·그림자·가림에 넣지 않는다
                 var p = field.PositionOf(e);
-                list.Add(new float3(p.x, p.y, field.BuildingOf(e).Radius));
+                list.Add(new float3(p.x, p.y, b.Radius));
             }
             return list;
         }

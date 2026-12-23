@@ -21,6 +21,9 @@ namespace PJ1.Simulation
         public float RangedDamageTaken;
         public bool AllowCharge;
 
+        /// <summary>이 칸에 있는 유닛이 받는 모든 피해 배율 (물줄기 +15%).</summary>
+        public float DamageTaken;
+
         public TerrainInfo(TerrainType type, bool passable, int elevation, float infantrySpeed, float cavalrySpeed, float rangedDamageTaken, bool allowCharge)
         {
             Type = type;
@@ -30,6 +33,7 @@ namespace PJ1.Simulation
             CavalrySpeed = cavalrySpeed;
             RangedDamageTaken = rangedDamageTaken;
             AllowCharge = allowCharge;
+            DamageTaken = 1f;
         }
 
         public float SpeedFor(bool mounted) => mounted ? CavalrySpeed : InfantrySpeed;
@@ -81,6 +85,24 @@ namespace PJ1.Simulation
         /// <summary>칸의 효과: 산이면 높이 단계를 반영한다.</summary>
         public static TerrainInfo Cell(TerrainType type, int mountainLevel)
             => type == TerrainType.Mountain ? Mountain(mountainLevel) : Of(type);
+
+        /// <summary>물줄기 (설계 13-12): 이동 보병 40%·기병 50%, 받는 피해 +15%, 돌격 불가. 여울은 계곡 그대로(90%), 다리 위는 100%.</summary>
+        public const float StreamInfantrySpeed = 0.4f, StreamCavalrySpeed = 0.5f, StreamDamageTaken = 1.15f;
+
+        /// <summary>계곡 칸에 물 종류를 반영한다.</summary>
+        public static TerrainInfo WithWater(TerrainInfo info, WaterKind water)
+        {
+            if (info.Type != TerrainType.Valley) return info;
+            if (water == WaterKind.Stream)
+            {
+                info.InfantrySpeed = StreamInfantrySpeed;
+                info.CavalrySpeed = StreamCavalrySpeed;
+                info.DamageTaken = StreamDamageTaken;
+                info.AllowCharge = false;
+            }
+            else if (water == WaterKind.Bridge) info.InfantrySpeed = info.CavalrySpeed = 1f;
+            return info;
+        }
 
         /// <summary>표시용 이름.</summary>
         public static string Name(TerrainInfo info)

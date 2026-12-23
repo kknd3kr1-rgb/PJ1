@@ -17,7 +17,7 @@ namespace PJ1.Presentation
         private PlayGame _game;
         private InstanceBatch[] _batches;
         private NativeArray<InstanceData>[] _instances;
-        private int _foundation, _frame, _roadStakes, _roadMound, _post, _gate, _smoke, _shadow;
+        private int _foundation, _frame, _roadStakes, _roadMound, _post, _gate, _smoke, _shadow, _bridgeSite;
 
         /// <summary>피해 표시 (docs/building-design.md 4장): 체력이 이 비율 아래면 그을림, 다음 비율 아래면 연기 기둥.</summary>
         public const float ScorchBelow = 0.66f, SmokeBelow = 0.33f;   // 기획 기준 (graphics-plan): 그을림 66%·연기 33% 아래
@@ -31,8 +31,8 @@ namespace PJ1.Presentation
             var material = new Material(Resources.Load<Shader>("PJ1/Instanced")) { name = "PJ1 Buildings" };
             material.SetFloat("_WalkFreq", 0f);
             // 종류마다 하나 + 산성 2단계 이상은 반경이 달라 단계마다 하나 더
-            int kinds = BuildingCatalog.All.Count, batches = kinds + EconomyRules.MaxFortressLevel - 1 + 8;   // + 기초·뼈대·길 말뚝·길 흙더미·목책 기둥·성문·연기·발밑 그림자
-            _shadow = batches - 8; _foundation = batches - 7; _frame = batches - 6; _roadStakes = batches - 5; _roadMound = batches - 4; _post = batches - 3; _gate = batches - 2; _smoke = batches - 1;
+            int kinds = BuildingCatalog.All.Count, batches = kinds + EconomyRules.MaxFortressLevel - 1 + 9;   // 짓는 중 다리 + 기초·뼈대·길 말뚝·길 흙더미·목책 기둥·성문·연기·발밑 그림자
+            _bridgeSite = batches - 9; _shadow = batches - 8; _foundation = batches - 7; _frame = batches - 6; _roadStakes = batches - 5; _roadMound = batches - 4; _post = batches - 3; _gate = batches - 2; _smoke = batches - 1;
             _batches = new InstanceBatch[batches];
             _instances = new NativeArray<InstanceData>[batches];
             // 발밑 그림자 (그래픽 2단계): 건물은 지형 칸이 아니라 구운 그늘(SunVisibility)에 안 들어가 유닛 발밑 그림자 판을 크게 쓴다
@@ -40,7 +40,7 @@ namespace PJ1.Presentation
             for (int k = 0; k < batches; k++)
             {
                 var mesh = k == _shadow ? new Mesh { name = "PJ1 Building Shadow", vertices = new[] { new Vector3(-1, 0, -1), new Vector3(1, 0, -1), new Vector3(1, 0, 1), new Vector3(-1, 0, 1) }, triangles = new[] { 0, 2, 1, 0, 3, 2 } }
-                    : k == _smoke ? SmokeMesh() : k == _post ? PostMesh() : k == _gate ? GateMesh() : k == _foundation ? FoundationMesh() : k == _frame ? FrameMesh() : k == _roadStakes ? RoadStakesMesh() : k == _roadMound ? RoadMoundMesh()
+                    : k == _bridgeSite ? BridgeMeshes.Build(BridgeShape.Building).ToMesh("PJ1 Bridge Site") : k == _smoke ? SmokeMesh() : k == _post ? PostMesh() : k == _gate ? GateMesh() : k == _foundation ? FoundationMesh() : k == _frame ? FrameMesh() : k == _roadStakes ? RoadStakesMesh() : k == _roadMound ? RoadMoundMesh()
                     : k < kinds ? BuildMesh((BuildingKind)k) : FortressMesh(k - kinds + 2);
                 _batches[k] = new InstanceBatch(mesh, k == _shadow ? shadowMat : material);
                 _instances[k] = new NativeArray<InstanceData>(64, Allocator.Persistent);
@@ -64,6 +64,17 @@ namespace PJ1.Presentation
                 var teamC = (Color)UnitRenderer.TeamColors[math.min(team, UnitRenderer.TeamColors.Length - 1)];
                 var tc = teamC.linear;
                 float y = _game.HeightAt(p);
+                if (b.Kind == BuildingKind.Bridge)
+                {
+                    float cell = field.Terrain.CellSize;
+                    float yaw = Waterways.CrossesAlongY(field.Terrain, field.Terrain.CellOf(p)) ? 0f : math.PI * 0.5f;
+                    float health = math.saturate(field.HealthOf(e) / BuildingCatalog.Bridge.MaxHp);
+                    Add(b.Complete ? (int)BuildingKind.Bridge : _bridgeSite, counts, new float4(p.x, TerrainRenderer.BridgeDeckHeight - BridgeMeshes.DeckY * cell, p.y, yaw),
+                        new float4(tc.r, tc.g, tc.b, cell), b.Complete && health < ScorchBelow ? 0.35f + 0.65f * (ScorchBelow - health) / ScorchBelow : 0f);
+                    min = math.min(min, p);
+                    max = math.max(max, p);
+                    continue;
+                }
                 if (!b.Complete && b.Progress < ShellAt)
                 {
                     // 기초 (+ 뼈대): 크기는 건물 반경, 팀 색 깃발
@@ -351,6 +362,7 @@ namespace PJ1.Presentation
         /// </summary>
         private static Mesh BuildMesh(BuildingKind kind)
         {
+            if (kind == BuildingKind.Bridge) return BridgeMeshes.Build(BridgeShape.Built).ToMesh("Building_Bridge");
             var k = NewKit();
             float r = BuildingCatalog.Of(kind).Radius;
             switch (kind)

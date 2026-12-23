@@ -443,7 +443,7 @@ namespace PJ1.Simulation
                     || (_world.IsBuilding(kv.Key) && _world.TeamOf(kv.Key) == Team)) _knownBuildings.Remove(kv.Key);
             foreach (var b in _world.AllBuildingEntities())
             {
-                if (_world.TeamOf(b) == Team) continue;
+                if (_world.TeamOf(b) == Team || _world.BuildingOf(b).Kind == BuildingKind.Bridge) continue;   // 다리는 공격 목표로 삼지 않는다
                 var p = _world.PositionOf(b);
                 if (Vision == null || Vision.IsVisible(p)) _knownBuildings[b] = p;
             }

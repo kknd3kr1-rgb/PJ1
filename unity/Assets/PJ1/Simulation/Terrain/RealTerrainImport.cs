@@ -147,6 +147,7 @@ namespace PJ1.Simulation
 
             // 기울기는 실제 거리로 본다: 보간 뒤 한 칸 = 원본 칸 간격 × (잘라 낸 폭 ÷ 맵 폭)
             if (o.CliffSlope > 0f) AddCliffs(map, resampled, level, flat, o.SourceCellMeters * (cropW - 1) / Math.Max(w - 1, 1), o.CliffSlope);
+            Waterways.Mark(map);   // 물줄기·여울 (설계 13-12)
             return map;
         }
 

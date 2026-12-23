@@ -118,6 +118,7 @@ namespace PJ1.Simulation
         {
             var type = this[x, y];
             var info = type == TerrainType.Mountain ? TerrainTable.Mountain(MountainLevelAt(x, y)) : TerrainTable.Of(type);
+            if (_water != null) info = TerrainTable.WithWater(info, WaterAt(x, y));
             if (IsBlocked(x, y)) info.Passable = false;
             return info;
         }

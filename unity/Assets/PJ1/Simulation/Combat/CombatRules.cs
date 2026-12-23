@@ -131,6 +131,7 @@ namespace PJ1.Simulation
                 damage *= defender.RangedDefense * defenderTerrain.RangedDamageTaken;
 
             damage *= HeightMultiplier(attackerTerrain.Elevation - defenderTerrain.Elevation);
+            damage *= defenderTerrain.DamageTaken;   // 물줄기 안은 취약 (설계 13-12)
 
             if (attackerTerrain.Type == TerrainType.Forest)
                 damage *= attacker.ForestDamageBonus;

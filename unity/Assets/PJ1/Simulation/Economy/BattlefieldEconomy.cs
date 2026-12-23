@@ -91,6 +91,11 @@ namespace PJ1.Simulation
                 SetWall(entity, position, type.Radius);
                 RefreshTerrain();
             }
+            if (complete && kind == BuildingKind.Bridge)
+            {
+                SetBridgeAt(position, true);
+                RefreshTerrain();
+            }
             if (type.Solid)   // 자리를 정한 때부터 바닥이 길을 막는다
             {
                 var cells = EconomyRules.FootprintCells(Terrain, position, type.Radius);
@@ -410,6 +415,11 @@ namespace PJ1.Simulation
                 if (buildings[i].Complete && EconomyRules.CapacityOf(buildings[i]) > 0f) lostCapacity.Add(teams[i].Value);
                 wallsRemoved |= ClearWall(entities[i]);
                 wallsRemoved |= ClearFootprint(entities[i]);
+                if (buildings[i].Kind == BuildingKind.Bridge && buildings[i].Complete)
+                {
+                    SetBridgeAt(EntityManager.GetComponentData<Position>(entities[i]).Value, false);
+                    wallsRemoved = true;
+                }
                 _garrisonCounts.Remove(entities[i]);
                 _trainQueues.Remove(entities[i]);   // 대기열 비용은 돌려주지 않는다
                 EntityManager.DestroyEntity(entities[i]);
@@ -585,7 +595,7 @@ namespace PJ1.Simulation
             }
             float Speed(int n) => 1f + EconomyRules.ExtraWorkerSpeed * (math.min(n, EconomyRules.MaxCountedWorkers) - 1);
 
-            bool completed = false;
+            bool completed = false, bridged = false;
             var walled = new List<BuildingInfo>();
             // 완성된 평야 성채 (목책 안 밭 생산 +50%)
             var plainForts = buildings.Where(f => f.Building.Kind == BuildingKind.PlainFort && f.Building.Complete).ToList();
@@ -605,6 +615,7 @@ namespace PJ1.Simulation
                         b.Complete = true;
                         completed = true;
                         if (type.Palisade) walled.Add(info);
+                        if (b.Kind == BuildingKind.Bridge) { SetBridgeAt(info.Position, true); bridged = true; }
                     }
                 }
                 else if (b.Upgrading)
@@ -637,6 +648,7 @@ namespace PJ1.Simulation
                 }
                 em.SetComponentData(info.Entity, b);
             }
+            if (bridged) RefreshTerrain();
             if (completed) RecomputeCapacity();
             if (walled.Count > 0)
             {
