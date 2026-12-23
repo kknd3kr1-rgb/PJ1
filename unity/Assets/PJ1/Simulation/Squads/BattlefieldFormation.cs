@@ -24,7 +24,7 @@ namespace PJ1.Simulation
             var kinds = new List<FormationKind>();
             for (int g = 0; g < groups.Count; g++)
             {
-                var list = groups[g].Where(IsAlive).Distinct().ToList();
+                var list = Commandable(groups[g]).Distinct().ToList();
                 if (list.Count == 0) continue;
                 alive.Add(list);
                 kinds.Add(groupKinds[math.min(g, groupKinds.Count - 1)]);

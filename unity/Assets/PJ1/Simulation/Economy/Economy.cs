@@ -574,7 +574,7 @@ namespace PJ1.Simulation
     public enum Shortage { None, Food, Wood, Stone }
 
     /// <summary>한 팀의 식량 (사령부·저장소가 최대 보유량, 밭이 생산, 보급 범위 밖 유닛이 소비).</summary>
-    public sealed class TeamEconomy
+    public sealed partial class TeamEconomy
     {
         public TeamEconomy(byte team, float food)
         {

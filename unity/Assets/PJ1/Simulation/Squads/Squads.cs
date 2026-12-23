@@ -75,6 +75,26 @@ namespace PJ1.Simulation
         /// <summary>새 병력은 완성된 사령부에서 이 거리 안에 있는 부대(빈 부대는 늘 해당)로만 편입된다.</summary>
         public const float HomeRadius = 40f;
 
+        /// <summary>
+        /// 후퇴 (사용자 결정 2026-12-23, docs/game-design.md 13-16 A, 임시값): 반격 없이 가장 가까운 보급원으로 이동 속도 ×<see cref="RetreatSpeed"/>,
+        /// 시작한 뒤 <see cref="RetreatLockSeconds"/> 초 동안 새 명령을 받지 않고, 부대마다 쿨타임 <see cref="RetreatCooldownSeconds"/> 초.
+        /// 보급원(건물) 중심에서 <see cref="RetreatStandOff"/> m 앞(부대 쪽)에 선다.
+        /// </summary>
+        public const float RetreatSpeed = 1.2f, RetreatLockSeconds = 5f, RetreatCooldownSeconds = 30f, RetreatStandOff = 12f;
+
+        /// <summary>AI 는 부대 인원이 가장 많던 때의 이 비율 아래로 줄면 후퇴한다 (쉬움 난이도는 하지 않음).</summary>
+        public const float AiRetreatFraction = 0.3f;
+
+        /// <summary>AI: 처음부터 이보다 작은 부대는 후퇴하지 않고, 후퇴한 부대는 이만큼(초) 쉬었다가 다시 싸운다.</summary>
+        public const int AiRetreatMinPeak = 10;
+        public const float AiRetreatRestSeconds = 60f;
+
+        /// <summary>정확히 30% 는 후퇴하지 않는다 (0.3 의 소수 오차로 6/20 이 걸리지 않게 조금 뺀다).</summary>
+        public static bool AiShouldRetreat(int count, int peak) => count > 0 && peak >= AiRetreatMinPeak && count < peak * AiRetreatFraction - 1e-3f;
+
+        /// <summary>초를 틱 수로 (올림).</summary>
+        public static int Ticks(float seconds) => (int)Unity.Mathematics.math.ceil(seconds / SimTime.TickSeconds - 1e-4f);
+
         /// <summary>부대원 한 명이 지니는 식량 (보급 밖 소비 5분치).</summary>
         public const float FoodPerMember = EconomyRules.SupplyFoodPerSecond * 300f;
 
@@ -176,6 +196,12 @@ namespace PJ1.Simulation
 
         /// <summary>병종 키별 부대원 수 (부대 카드 표시용).</summary>
         public IReadOnlyDictionary<string, int> CountsByType => KeyCounts;
+
+        /// <summary>이 틱부터 다시 후퇴할 수 있다 (<see cref="SquadRules.RetreatCooldownSeconds"/>).</summary>
+        public int RetreatReadyTick { get; internal set; }
+
+        /// <summary>가장 많던 부대원 수 (AI 후퇴 판단용, 후퇴를 마치고 다시 채우면 지금 인원으로 다시 잡는다).</summary>
+        public int PeakCount { get; internal set; }
     }
 
     /// <summary>

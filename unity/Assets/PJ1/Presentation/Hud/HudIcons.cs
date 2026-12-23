@@ -51,6 +51,7 @@ namespace PJ1.Presentation
 
         public static Texture2D AttackMove => Command("attack", DrawAttackMove);
         public static Texture2D Stop => Command("stop", DrawStop);
+        public static Texture2D Retreat => Command("retreat", DrawRetreat);
         public static Texture2D DirtRoad => Command("dirtroad", () => DrawRoad(false));
         public static Texture2D PavedRoad => Command("pavedroad", () => DrawRoad(true));
         public static Texture2D Upgrade => Command("upgrade", DrawUpgrade);
@@ -73,6 +74,7 @@ namespace PJ1.Presentation
             string head = label.Split('\n')[0].Trim();
             if (head.StartsWith("공격 이동")) return AttackMove;
             if (head.StartsWith("정지")) return Stop;
+            if (head.StartsWith("후퇴")) return Retreat;
             if (head.StartsWith("흙길")) return DirtRoad;
             if (head.StartsWith("돌길")) return PavedRoad;
             if (head.StartsWith("증설")) return Upgrade;
@@ -98,6 +100,19 @@ namespace PJ1.Presentation
             float2[] head = { new(58, 16), new(48, 25), new(48, 7) };
             c.Shape(p => Sdf.Polygon(p, head), red);
             return c.ToTexture("PJ1 Icon AttackMove");
+        }
+
+        /// <summary>후퇴: 세로 막대(보급원)로 돌아가는 왼쪽 화살표.</summary>
+        private static Texture2D DrawRetreat()
+        {
+            var c = new Canvas();
+            var wood = new Color(0.55f, 0.38f, 0.2f);
+            var blue = new Color(0.45f, 0.7f, 0.95f);
+            c.Shape(p => Sdf.Segment(p, new float2(10, 12), new float2(10, 52)) - 3f, wood);
+            c.Shape(p => Sdf.Segment(p, new float2(32, 32), new float2(54, 32)) - 4f, blue);
+            float2[] head = { new(18, 32), new(34, 46), new(34, 18) };
+            c.Shape(p => Sdf.Polygon(p, head), blue);
+            return c.ToTexture("PJ1 Icon Retreat");
         }
 
         /// <summary>정지: 빨간 팔각형 안 흰 가로 막대.</summary>

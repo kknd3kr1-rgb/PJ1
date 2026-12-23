@@ -104,7 +104,7 @@ namespace PJ1.Simulation
             if (_huntTimer <= 0f)
             {
                 _huntTimer += HuntInterval;
-                HuntScouts();
+                if (HuntsScouts) HuntScouts();
             }
             _timer -= dt;
             if (_timer > 0f) return;
@@ -206,6 +206,7 @@ namespace PJ1.Simulation
             Thinks++;
             ManageEconomy();   // 경제가 있는 팀만: 건설·훈련 (TeamAiEconomy.cs)
             UpdateKnownBuildings();
+            RetreatBrokenSquads();   // 13-16 (TeamAiRetreat.cs)
             int cols = Cols;
             int CellOf(float2 p)
             {
@@ -301,9 +302,12 @@ namespace PJ1.Simulation
                 if (!idleCells.TryGetValue(cell, out var list)) idleCells[cell] = list = new List<UnitView>();
                 list.Add(unit);
             }
+            bool defending = Outnumbered(army, units);   // 어려움: 병력이 모자라면 본진 근처 적만 막는다 (TeamAiDifficulty.cs)
+            if (defending) KeepOnlyNearHome(enemyCells);
             if (enemyCells.Count == 0 || HoldsArmy(army)) return;   // 경제가 있으면 본대가 모일 때까지 집에서 기다린다
 
             var ordersByTarget = new Dictionary<int, List<Entity>>();
+            var squadsByTarget = new Dictionary<int, int>();   // 어려움: 같은 적을 치는 부대 순서 (TeamAiFlank.cs)
             // 칸 번호 순으로 처리해 결과가 항상 같게
             foreach (int cell in idleCells.Keys.OrderBy(k => k))
             {
@@ -323,9 +327,23 @@ namespace PJ1.Simulation
                         bestCell = kv.Key;
                     }
                 }
+                if (Economy != null && !defending) HasAttacked = true;
                 if (cell < 0)   // 부대는 부대마다 한 번 명령한다
                 {
-                    _world.IssueAttackMove(group.Select(u => u.Entity).ToList(), enemyCells[bestCell].Sum / enemyCells[bestCell].Count);
+                    var enemyAt = enemyCells[bestCell].Sum / enemyCells[bestCell].Count;
+                    var supply = defending ? null : SupplyTarget(center, math.sqrt(best));
+                    var goal = supply ?? enemyAt;
+                    if (_difficulty == AiDifficulty.Hard && !defending && supply == null)
+                    {
+                        squadsByTarget.TryGetValue(bestCell, out int order);
+                        squadsByTarget[bestCell] = order + 1;
+                        if (FlankPoint(_world.Terrain, center, enemyAt, FlankSide(order)) is float2 side)
+                        {
+                            goal = side;
+                            FlanksIssued++;
+                        }
+                    }
+                    AttackInFormation(roster.Squads[-1 - cell], group, goal);   // 구성에 맞는 진형으로 (TeamAiFormation.cs)
                     OrdersIssued++;
                     UnitsOrdered += group.Count;
                     continue;
@@ -425,7 +443,7 @@ namespace PJ1.Simulation
             {
                 if (roster.SquadOf(u.Entity) is int s)
                 {
-                    if (!seen.Add(s)) continue;
+                    if (!seen.Add(s) || IsResting(roster.Squads[s])) continue;   // 후퇴한 부대는 잠시 쉰다
                     var members = roster.Squads[s].Units.Where(mine.ContainsKey).Select(e => mine[e]).ToList();
                     if (members.Count(m => idleSet.Contains(m.Entity)) * 2 < members.Count) continue;   // 부대 대부분이 싸우거나 가는 중
                     result.AddRange(members.Where(m => !IsWorker(m) && !m.Strategy.AutoExplore && !_huntTargetOf.ContainsKey(m.Entity)));

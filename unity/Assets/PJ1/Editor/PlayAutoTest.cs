@@ -459,6 +459,19 @@ namespace PJ1.EditorTools
                 Check(fs.HasFront && math.lengthsq(fs.Front) > 0.9f, $"부대원은 부대 앞 방향이 있음 ({fs.Front}) — 후방 공격 판정");
             }
             Check(field.UnitsOf(game.PlayerTeam).All(u => field.StrategyOf(u).StarvationStage == 0), "시작 때는 굶주림 단계 0");
+
+            // 후퇴 (13-16): 선택한 부대가 보급원으로 물러나고, 바로 다시는 쿨타임
+            if (squadMembers.Count > 0 && roster.SquadOf(squadMembers[0]) is int retreatSquad && field.SupplySourcesOf(game.PlayerTeam).Count > 0)
+            {
+                var members = roster.Squads[retreatSquad].Units.Where(field.IsAlive).ToList();
+                selection.SetSelection(members);
+                var retreatText = selection.RetreatSelected();
+                Check(members.All(u => field.OrderOf(u).Kind != OrderKind.Move || field.OrderOf(u).Retreating) && field.RetreatCooldownLeft(roster.Squads[retreatSquad]) > 0f,
+                    $"F{retreatSquad + 1} 후퇴 명령 ({retreatText})");
+                Check(field.Retreat(game.PlayerTeam, retreatSquad) == RetreatResult.Cooldown, "바로 다시 후퇴하면 쿨타임");
+            }
+            else Log("  (부대나 보급원이 없어 후퇴 확인은 건너뜀)");
+            Check(game.Session.Ais.All(a => a.Difficulty == AiDifficulty.Normal), "난이도를 고르지 않으면 AI 는 보통");
         }
 
         static bool SiteOk(PlaceResult r)

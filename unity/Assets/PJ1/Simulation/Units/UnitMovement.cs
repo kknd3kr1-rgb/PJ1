@@ -125,6 +125,7 @@ namespace PJ1.Simulation
             order.Kind = OrderKind.None;
             order.FlowSlot = -1;
             order.GroupSpeed = 0f;
+            order.Retreating = false;
         }
 
         /// <summary>겹침 해소에서 자기가 떠안는 몫. 정지한 유닛이 길을 비켜준다.</summary>

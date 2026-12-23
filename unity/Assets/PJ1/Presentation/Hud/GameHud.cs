@@ -263,6 +263,9 @@ namespace PJ1.Presentation
                     var digits = new[] { kb.digit1Key, kb.digit2Key, kb.digit3Key, kb.digit4Key, kb.digit5Key, kb.digit6Key, kb.digit7Key, kb.digit8Key };
                     for (int i = 0; i < BarracksUnits.Length; i++)
                         if (digits[i].wasPressedThisFrame) Train(BarracksUnits[i]);
+                    var research = new[] { kb.qKey, kb.wKey, kb.eKey };
+                    for (int i = 0; i < research.Length; i++)
+                        if (research[i].wasPressedThisFrame) ResearchTroops(TroopResearch.Groups[i]);
                 }
             }
         }
@@ -464,11 +467,27 @@ namespace PJ1.Presentation
             Notice(result == TrainResult.Ok ? "정찰 훈련 연구 시작" : TrainText(result));
         }
 
+        private static readonly string[] ResearchKeys = { "Q", "W", "E" };
+
+        /// <summary>병영에서 병종 무리의 무기·갑옷을 다음 단계로 연구한다 (13-6 B).</summary>
+        public void ResearchTroops(FormationRole group)
+        {
+            if (_building == Entity.Null) return;
+            var result = Field.ResearchTroops(_building, group);
+            Notice(result == TrainResult.Ok ? $"{TroopResearch.Name(group)} 연구 시작" : TrainText(result));
+        }
+
         private void UpgradeFortress()
         {
             if (_building == Entity.Null) return;
             var result = Field.Upgrade(_building);
             Notice(result == PlaceResult.Ok ? "산성 증설 시작 (반경 안에 일꾼이 있어야 진행)" : "증설할 수 없음: " + PlaceText(result));
+        }
+
+        /// <summary>HUD 밖(단축키)에서 낸 명령의 안내 글자.</summary>
+        public static void Announce(string text)
+        {
+            if (Instance != null) Instance.Notice(text);
         }
 
         private void Notice(string text)
@@ -1180,6 +1199,9 @@ namespace PJ1.Presentation
                 list.Add(("공격 이동\n(A)", _pending == Pending.AttackMove || Selection.PendingAttackMove, () => Begin(Pending.AttackMove),
                     new HudTip("공격 이동", "A").Line("땅을 고르면 가는 길에 만난 적과 싸우며 이동")));
                 list.Add(("정지\n(S)", false, () => Selection.StopSelected(), new HudTip("정지", "S").Line("하던 이동·공격을 멈춤")));
+                list.Add(("후퇴\n(X)", false, () => { if (Selection.RetreatSelected() is { } text) Notice(text); },
+                    new HudTip("후퇴", "X").Line("고른 부대가 반격하지 않고 가장 가까운 보급원으로 빠르게 물러남")
+                        .Line($"이동 속도 ×{SquadRules.RetreatSpeed} · {SquadRules.RetreatLockSeconds:0}초 동안 다른 명령 불가 · 쿨타임 {SquadRules.RetreatCooldownSeconds:0}초")));
                 if (HasWorkers)
                 {
                     void Build(BuildingKind k, string key) => list.Add(($"{BuildingCatalog.Of(k).Name}\n({key})",
@@ -1218,6 +1240,16 @@ namespace PJ1.Presentation
                     {
                         var t = BarracksUnits[i];
                         list.Add(($"{t.Name}\n({i + 1})", false, () => Train(t), HudTip.ForUnit(t, (i + 1).ToString())));
+                    }
+                    for (int i = 0; i < TroopResearch.Groups.Length; i++)
+                    {
+                        var group = TroopResearch.Groups[i];
+                        int next = Field.ResearchLevel(_game.PlayerTeam, group) + 1;
+                        if (next > TroopResearch.MaxLevel) continue;
+                        list.Add(($"{TroopResearch.Name(group)} 연구 {next}\n({ResearchKeys[i]})", Field.ResearchPending(_game.PlayerTeam, group), () => ResearchTroops(group),
+                            new HudTip($"{TroopResearch.Name(group)} 무기·갑옷 {next}단계", ResearchKeys[i]).WithCost(TroopResearch.CostOf(next))
+                                .Line($"연구 시간 {TroopResearch.SecondsOf(next):0}초")
+                                .Line($"{TroopResearch.Name(group)} 전체 공격 +{TroopResearch.Step * next * 100f:0}% · 받는 피해 -{TroopResearch.Step * next * 100f:0}%")));
                     }
                     list.Add(($"편입 부대\n{RallyText(Field.RallySquadOf(_building))}", false, CycleRallySquad,
                         new HudTip("편입 부대").Line($"지금: {RallyText(Field.RallySquadOf(_building))}").Line("누를 때마다 훈련한 병사가 들어갈 부대를 바꿈 (자동 → F1 … F9)")));

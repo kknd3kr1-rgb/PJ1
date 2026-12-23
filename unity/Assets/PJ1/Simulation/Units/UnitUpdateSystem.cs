@@ -144,6 +144,7 @@ namespace PJ1.Simulation
                 // 진형별 이동 속도 (원진 ×0.9, 무리 속도에 맞춘 뒤 곱해 진형이 흩어지지 않게)
                 var strategy = Strategies[self];
                 float speedScale = CombatRules.FormationMoveSpeed(strategy.HasFront, strategy.Formation);
+                if (order.Retreating) speedScale *= SquadRules.RetreatSpeed;   // 후퇴 (설계 13-16)
 
                 combat.Ignored.Tick(Dt);
 
@@ -199,7 +200,7 @@ namespace PJ1.Simulation
                 rear = false;
                 if (!Strategies.TryGetComponent(target, out var s)) return 1f;
                 float facing = s.HasFront ? CombatRules.FacingDamageTaken(s.Formation, attacker, Starts[target].Value, s.Front, out rear) : 1f;
-                return s.DamageTakenMultiplier * facing * CombatRules.VeterancyTaken(s.Veterancy);   // 부대 숙련
+                return s.DamageTakenMultiplier * facing * CombatRules.VeterancyTaken(s.Veterancy) * TroopResearch.Taken(s.Research);   // 부대 숙련, 병영 연구
             }
 
             /// <summary>지형 높이와 요충지(고지) 주둔 보너스를 반영한 시야.</summary>
@@ -416,7 +417,7 @@ namespace PJ1.Simulation
                     }
                     var targetStart = Starts[target].Value;
                     float damage = CombatRules.ComputeDamage(stats, TargetStats(target), myTerrain, Terrain.InfoAt(targetStart), false)
-                                   * CombatRules.VeterancyAttack(Strategies[self].Veterancy)   // 부대 숙련
+                                   * CombatRules.VeterancyAttack(Strategies[self].Veterancy) * TroopResearch.Attack(Strategies[self].Research)   // 부대 숙련, 병영 연구
                                    * TakenMultiplier(target, start, out bool rear);   // 협로·협곡 주둔 보너스, 후방 공격 (쏜 자리 기준)
                     Shots.Enqueue(new ShotRequest
                     {
@@ -431,7 +432,7 @@ namespace PJ1.Simulation
                     var me = Strategies[self];
                     float damage = CombatRules.ComputeDamage(stats, targetStats, myTerrain, Terrain.InfoAt(Starts[target].Value), charging)
                                    * CombatRules.FormationChargeMultiplier(me.HasFront, me.Formation, charging, stats, targetStats, myTerrain)   // 추행진 돌격
-                                   * CombatRules.VeterancyAttack(me.Veterancy)   // 부대 숙련
+                                   * CombatRules.VeterancyAttack(me.Veterancy) * TroopResearch.Attack(me.Research)   // 부대 숙련, 병영 연구
                                    * TakenMultiplier(target, start, out bool rear);
                     Damage.Enqueue(new DamageEvent
                     {

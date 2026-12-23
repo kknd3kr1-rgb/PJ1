@@ -1,0 +1,138 @@
+using System.Collections.Generic;
+using System.Linq;
+using Unity.Entities;
+using Unity.Mathematics;
+
+namespace PJ1.Simulation
+{
+    /// <summary>
+    /// AI 보급망 넓히기 (사용자 결정 2026-12-23, docs/game-design.md 13-14 A, 수치는 임시값).
+    /// · 끊긴 저장소가 있으면 보급망과 그 저장소 사이를 잇는 저장소를 먼저 짓는다.
+    /// · 부대 병력의 <see cref="FrontOutShare"/> 넘게 보급 밖이면, 보급 밖에서 가장 큰 부대 무리(주력) 쪽으로 보급망 끝에서 저장소를 하나 잇는다.
+    /// 부대 가운데 위치와 보급원만 본다 (자리 후보 확인 말고는 유닛 순회 없음).
+    /// </summary>
+    public sealed partial class TeamAi
+    {
+        /// <summary>저장소 상한 (식량용 + 전선, 짓는 중 포함).</summary>
+        public const int MaxAllStorehouses = 4;
+
+        /// <summary>보급원 반경 끝에서 저장소 반경의 이 배만큼 더 나가 짓는다 (나머지 0.2배만큼 반경이 겹친다).</summary>
+        public const float FrontStep = 0.8f;
+
+        /// <summary>부대 병력이 이 비율 넘게 보급 밖이면 넓힌다 (13-14 측정 목표 30%).</summary>
+        public const float FrontOutShare = 0.3f;
+
+        /// <summary>이 거리 안의 부대는 한 무리로 센다.</summary>
+        public const float FrontGroupRadius = 40f;
+
+        /// <summary>주력 자리에서 이만큼 뒤에 짓는다.</summary>
+        public const float FrontStandOff = 15f;
+
+        /// <summary>아는 적이 이 거리 안에 있는 자리에는 짓지 않는다 (일꾼을 적 앞으로 보내지 않게).</summary>
+        public const float FrontEnemyDistance = 30f;
+
+        /// <summary>전선 저장소를 지을지 (쉬움 난이도는 끔, 13-5·13-14).</summary>
+        public bool AllowFrontStorehouses { get; set; } = true;
+
+        public int FrontStorehousesPlaced { get; private set; }
+
+        /// <summary>전선 저장소를 지을 자리 (지을 필요가 없거나 자리가 없으면 null). 비용은 보지 않는다.</summary>
+        float2? FrontStorehouseSpot(List<(Entity Entity, Building Info)> buildings)
+        {
+            if (!AllowFrontStorehouses || buildings.Count(b => b.Info.Kind == BuildingKind.Storehouse) >= MaxAllStorehouses
+                || !buildings.Any(b => b.Info.Kind == BuildingKind.Barracks && b.Info.Complete)) return null;
+            var sources = _world.SupplySourcesOf(Team);
+            if (sources.Count == 0) return null;
+            float own = BuildingCatalog.Storehouse.SupplyRadius;
+
+            // ① 끊긴 저장소 잇기: 보급망 끝과 가장 가까운 것부터
+            float2? cut = null;
+            float bestGap = float.MaxValue;
+            foreach (var b in buildings)
+            {
+                if (b.Info.Kind != BuildingKind.Storehouse || !b.Info.Complete) continue;
+                var p = _world.PositionOf(b.Entity);
+                float gap = sources.Min(s => math.distance(s.Position, p) - s.Radius);
+                if (sources.Any(s => math.distancesq(s.Position, p) < 0.01f) || gap >= bestGap) continue;
+                bestGap = gap;
+                cut = p;
+            }
+            // 양쪽 반경 끝의 가운데 (한 번에 못 이으면 한 걸음만)
+            if (cut is float2 c && SpotToward(sources, c, s => s.Radius + math.min(own * FrontStep, (math.distance(s.Position, c) - s.Radius - own) * 0.5f)) is float2 link)
+                return link;
+
+            // ② 주력 쪽으로 넓히기
+            return ArmyOutOfSupply(sources) is float2 army
+                ? SpotToward(sources, army, s => math.min(s.Radius + own * FrontStep, math.distance(s.Position, army) - FrontStandOff))
+                : null;
+        }
+
+        /// <summary>부대 병력이 <see cref="FrontOutShare"/> 넘게 보급 밖이면, 보급 밖에서 가장 큰 부대 무리의 가운데 부대 위치.</summary>
+        float2? ArmyOutOfSupply(IReadOnlyList<(float2 Position, float Radius)> sources)
+        {
+            int total = 0, outside = 0;
+            var outs = new List<(float2 Position, int Count)>();
+            foreach (var squad in _world.SquadsOf(Team).Squads)
+            {
+                if (!(_world.SquadCenter(squad) is float2 center)) continue;
+                total += squad.Count;
+                if (sources.Any(s => math.distancesq(s.Position, center) <= s.Radius * s.Radius)) continue;
+                if (squad.Units.Any(u => _world.IsAlive(u) && _world.StrategyOf(u).HeldPoint >= 0)) continue;   // 요충지 주둔은 보급 안
+                outside += squad.Count;
+                outs.Add((center, squad.Count));
+            }
+            if (outs.Count == 0 || outside <= total * FrontOutShare) return null;
+            float2 best = outs[0].Position;
+            int most = -1;
+            foreach (var a in outs)
+            {
+                int near = outs.Where(b => math.distancesq(a.Position, b.Position) <= FrontGroupRadius * FrontGroupRadius).Sum(b => b.Count);
+                if (near <= most) continue;
+                most = near;
+                best = a.Position;
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// target 에 가까운 보급원부터, 그쪽으로 reach m 나간 곳에서 안쪽·옆으로 옮겨 가며 지을 수 있는 자리를 찾는다.
+        /// 보급원과 반경이 겹치고 보급망을 target 쪽으로 넓히는 자리만.
+        /// </summary>
+        float2? SpotToward(IReadOnlyList<(float2 Position, float Radius)> sources, float2 target, System.Func<(float2 Position, float Radius), float> reach)
+        {
+            const int maxSources = 3;
+            float own = BuildingCatalog.Storehouse.SupplyRadius;
+            float covered = sources.Min(s => math.distance(s.Position, target) - s.Radius);   // 지금 보급망 끝에서 남은 거리
+            List<float2> enemies = null;
+            foreach (var s in sources.OrderBy(s => math.distance(s.Position, target) - s.Radius).ThenBy(s => s.Position.x).ThenBy(s => s.Position.y).Take(maxSources))
+            {
+                var dir = math.normalizesafe(target - s.Position);
+                var side = new float2(-dir.y, dir.x);
+                float far = reach(s);
+                for (float t = far; t >= math.max(far - 24f, 8f); t -= 6f)
+                    for (int i = 0; i < 9; i++)
+                    {
+                        var p = s.Position + dir * t + side * ((i + 1) / 2 * 6f * (i % 2 == 0 ? 1f : -1f));   // 가운데 → 좌우 번갈아 24m 까지
+                        if (math.distance(p, s.Position) > s.Radius + own - 1f || math.distance(p, target) - own > covered - 1f) continue;
+                        if (!SiteOk(_world.CanPlace(Team, BuildingKind.Storehouse, p))) continue;
+                        enemies ??= KnownEnemyPositions();
+                        if (enemies.Any(e => math.distancesq(e, p) < FrontEnemyDistance * FrontEnemyDistance)) continue;
+                        return p;
+                    }
+            }
+            return null;
+        }
+
+        static bool SiteOk(PlaceResult r)
+            => r is PlaceResult.Ok or PlaceResult.NotEnoughFood or PlaceResult.NotEnoughWood or PlaceResult.NotEnoughStone;
+
+        /// <summary>아는 적 유닛(정찰대 제외)과 건물의 위치.</summary>
+        List<float2> KnownEnemyPositions()
+        {
+            var list = new List<float2>(_knownBuildings.Values);
+            foreach (var u in _world.Units())
+                if (u.Team != Team && !u.Stats.IsScout && Knows(u)) list.Add(u.Position);
+            return list;
+        }
+    }
+}

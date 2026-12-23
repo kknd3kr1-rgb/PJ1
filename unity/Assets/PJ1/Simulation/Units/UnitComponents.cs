@@ -70,6 +70,9 @@ namespace PJ1.Simulation
         /// <summary>부대 숙련 단계 0~3 (부대 밖이면 0): 공격 ×<see cref="CombatRules.VeterancyAttack"/>, 받는 피해 ×<see cref="CombatRules.VeterancyTaken"/>.</summary>
         public byte Veterancy;
 
+        /// <summary>병영 연구 단계 0~2: 공격 ×<see cref="TroopResearch.Attack"/>, 받는 피해 ×<see cref="TroopResearch.Taken"/> (13-6 B).</summary>
+        public byte Research;
+
         /// <summary>부대 진형 (<see cref="HasFront"/> 일 때만 뜻이 있음): 진형별 전투 효과 (<see cref="CombatRules.FacingDamageTaken"/>).</summary>
         public FormationKind Formation;
 
@@ -147,6 +150,12 @@ namespace PJ1.Simulation
         public bool Patrolling;
         public float2 PatrolSlot;
         public int PatrolFlow;
+
+        /// <summary>후퇴 중 (설계 13-16): 이동 속도 ×<see cref="SquadRules.RetreatSpeed"/>. 도착하거나 명령이 지워지면 풀린다.</summary>
+        public bool Retreating;
+
+        /// <summary>이 틱 전까지는 새 명령을 받지 않는다 (후퇴를 시작한 뒤 <see cref="SquadRules.RetreatLockSeconds"/> 초).</summary>
+        public int CommandLockTick;
 
         public static UnitOrder Idle(int teamIndex) => new UnitOrder
         {

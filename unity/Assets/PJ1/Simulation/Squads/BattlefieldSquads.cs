@@ -154,7 +154,11 @@ namespace PJ1.Simulation
             foreach (var kv in _rosters)
             {
                 var roster = kv.Value;
-                foreach (var squad in roster.Squads) roster.RemoveDead(squad);
+                foreach (var squad in roster.Squads)
+                {
+                    roster.RemoveDead(squad);
+                    squad.PeakCount = squad.Count == 0 ? 0 : math.max(squad.PeakCount, squad.Count);
+                }
                 if (roster.Squads.All(s => s.Count >= SquadRoster.MaxSquadSize)) continue;   // 받을 자리가 없으면 미지정 병력을 훑지 않는다
                 foreach (var unit in roster.Unassigned.ToList())
                     if (TypeOf(unit)?.Id != UnitCatalog.Worker.Id && NearHome(kv.Key, PositionOf(unit))) EnlistNewUnit(unit, Entity.Null);

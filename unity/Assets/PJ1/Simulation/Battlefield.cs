@@ -181,6 +181,7 @@ namespace PJ1.Simulation
             em.SetComponentData(entity, new UnitCore { Stats = stats, TeamIndex = teamIndex, TypeId = typeId, Id = _nextId++ });
             em.SetComponentData(entity, new UnitStealth { CheckPosition = pos });
             em.SetComponentData(entity, UnitStrategy.Initial);
+            ApplyResearch(entity, team);   // 병영 연구 (TroopResearch.cs)
             Changed();
             em.SetComponentData(entity, new Facing { Value = face });
             em.SetComponentData(entity, new TickStart { Value = pos });
@@ -240,6 +241,7 @@ namespace PJ1.Simulation
         /// <summary>이동 명령. 격자 대열로 가장 느린 유닛 속도에 맞춰 이동한다.</summary>
         public void IssueMove(IEnumerable<Entity> units, float2 target)
         {
+            units = Commandable(units);
             CancelGather(units);   // 다른 명령을 받으면 캐기를 그만둔다
             OrderGroupMove(units, target, OrderKind.Move);
         }
@@ -247,6 +249,7 @@ namespace PJ1.Simulation
         /// <summary>공격 이동 명령. 대열로 이동하다 시야 안에 적이 들어오면 싸우고, 다 잡으면 다시 목표로 간다.</summary>
         public void IssueAttackMove(IEnumerable<Entity> units, float2 target)
         {
+            units = Commandable(units);
             CancelGather(units);
             OrderGroupMove(units, target, OrderKind.AttackMove);
         }
@@ -255,6 +258,7 @@ namespace PJ1.Simulation
         public void IssueAttack(IEnumerable<Entity> units, Entity target)
         {
             if (!IsAlive(target) && !IsBuilding(target)) return;   // 유닛이나 건물
+            units = Commandable(units);
             CancelGather(units);
             Changed();
             var em = EntityManager;
@@ -279,7 +283,7 @@ namespace PJ1.Simulation
         public void IssuePatrol(IEnumerable<Entity> unitList, float2 target)
         {
             var em = EntityManager;
-            var units = unitList.Where(IsAlive).Distinct().ToList();
+            var units = Commandable(unitList).Distinct().ToList();
             if (units.Count == 0) return;
             CancelGather(units);
             var home = float2.zero;
@@ -325,6 +329,7 @@ namespace PJ1.Simulation
         /// <summary>정지: 명령과 대상, 교전 기록을 지우고 그 자리에 선다.</summary>
         public void Stop(IEnumerable<Entity> units)
         {
+            units = Commandable(units);
             CancelGather(units);
             StopCore(units);
         }

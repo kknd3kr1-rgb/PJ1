@@ -30,7 +30,7 @@ namespace PJ1.Simulation
         public const float ArmyFoodReserve = 40f;
         public const int MaxFarms = 8;
         public const int MaxBarracks = 4;   // 2→4 (사용자 결정 2026-12-20, 나무 모아두기와 함께 — docs/balance-log.md)
-        public const int MaxStorehouses = 2;
+        public const int MaxStorehouses = 2;   // 식량이 차서 집에 짓는 저장소. 전선 저장소까지 합친 상한은 MaxAllStorehouses (TeamAiSupply.cs)
 
         public const int MaxFortresses = 1;
         public const float FortressFoodReserve = 100f;
@@ -85,7 +85,7 @@ namespace PJ1.Simulation
         TeamEconomy Economy => _world.EconomyOf(Team);
 
         /// <summary>경제가 있으면 본대가 모일 때까지 공격하지 않는다.</summary>
-        bool HoldsArmy(int army) => Economy != null && army < AttackArmySize;
+        bool HoldsArmy(int army) => Economy != null && army < ArmyToAttack;
 
         /// <summary>건설·일꾼 배치·훈련 (경제가 있는 팀만).</summary>
         void ManageEconomy()
@@ -124,7 +124,7 @@ namespace PJ1.Simulation
             // ② 건물: 짓는 중인 것(증설 중인 산성 포함)이 없을 때만 하나 더. 산성은 병영이 있고 식량이 넉넉할 때 먼저
             var unfinished = buildings.Where(b => !b.Info.Complete || b.Info.Upgrading).Select(b => b.Entity).ToList();
             int fortresses = buildings.Count(b => b.Info.Kind == BuildingKind.Fortress);
-            if (unfinished.Count == 0 && workers.Count > 0 && fortresses < MaxFortresses
+            if (unfinished.Count == 0 && workers.Count > 0 && BuildsForts && fortresses < MaxFortresses
                 && buildings.Any(b => b.Info.Kind == BuildingKind.Barracks && b.Info.Complete)
                 && economy.Food >= BuildingCatalog.Fortress.FoodCost + FortressFoodReserve && economy.CanAfford(BuildingCatalog.Fortress.Cost)
                 && FindFortressSite(home) is float2 site && _world.PlaceBuilding(Team, BuildingKind.Fortress, site, out var fort) == PlaceResult.Ok)
@@ -135,7 +135,7 @@ namespace PJ1.Simulation
             }
             // 평야 성채: 산성 다음. 병영이 있고 완성된 밭을 둘러쌀 들판 자리가 있으면
             int plainForts = buildings.Count(b => b.Info.Kind == BuildingKind.PlainFort);
-            if (unfinished.Count == 0 && workers.Count > 0 && plainForts < MaxPlainForts
+            if (unfinished.Count == 0 && workers.Count > 0 && BuildsForts && plainForts < MaxPlainForts
                 && buildings.Any(b => b.Info.Kind == BuildingKind.Barracks && b.Info.Complete)
                 && economy.Food >= BuildingCatalog.PlainFort.FoodCost + FortressFoodReserve && economy.CanAfford(BuildingCatalog.PlainFort.Cost)
                 && FindPlainFortSite(home, buildings) is float2 plainSite
@@ -157,13 +157,16 @@ namespace PJ1.Simulation
                     }
             // 나무 모아두기 (2026-12-19 사용자 결정): 다음 건물을 못 지은 채 남으면 그 나무·돌 값은 ④ 훈련에 쓰지 않는다
             float woodKept = 0f, stoneKept = 0f;
-            var next = workers.Count > 0 ? NextBuilding(buildings, economy) : null;
+            // 전선 저장소 (13-14, TeamAiSupply.cs): 끊긴 보급망 잇기·주력 쪽으로 넓히기가 다른 건물보다 먼저
+            var frontSpot = workers.Count > 0 && unfinished.Count == 0 ? FrontStorehouseSpot(buildings) : null;
+            var next = frontSpot != null ? BuildingKind.Storehouse : workers.Count > 0 ? NextBuilding(buildings, economy) : null;
             if (unfinished.Count == 0 && next is BuildingKind kind
-                && economy.CanAfford(BuildingCatalog.Of(kind).Cost) && FindSpot(kind, home) is float2 spot
+                && economy.CanAfford(BuildingCatalog.Of(kind).Cost) && (frontSpot ?? FindSpot(kind, home)) is float2 spot
                 && _world.PlaceBuilding(Team, kind, spot, out var placed) == PlaceResult.Ok)
             {
                 unfinished.Add(placed);
                 BuildingsPlaced++;
+                if (frontSpot != null) FrontStorehousesPlaced++;
             }
             else if (next is BuildingKind waiting && !economy.CanAfford(BuildingCatalog.Of(waiting).Cost))   // 값은 있는데 자리가 없어 못 지은 건 모으지 않음
             {
@@ -243,6 +246,9 @@ namespace PJ1.Simulation
                 GatherersSent++;
             }
 
+            // ③-3 병영 연구 (13-6 B, TroopResearch.cs)
+            TryResearch(buildings, economy, woodKept, stoneKept);
+
             // ④ 병영마다 대기열이 비면 하나씩 (식량을 조금 남긴다)
             foreach (var b in buildings)
             {
@@ -299,7 +305,7 @@ namespace PJ1.Simulation
         }
 
         /// <summary>다음에 지을 건물 (없으면 null).</summary>
-        static BuildingKind? NextBuilding(List<(Entity Entity, Building Info)> buildings, TeamEconomy economy)
+        BuildingKind? NextBuilding(List<(Entity Entity, Building Info)> buildings, TeamEconomy economy)
         {
             int Count(BuildingKind k) => buildings.Count(b => b.Info.Kind == k);
             int farms = Count(BuildingKind.Farm), barracks = Count(BuildingKind.Barracks), stores = Count(BuildingKind.Storehouse);
@@ -307,7 +313,7 @@ namespace PJ1.Simulation
             if (barracks == 0) return BuildingKind.Barracks;
             if (economy.Food >= economy.Capacity * 0.9f && stores < MaxStorehouses) return BuildingKind.Storehouse;
             if (farms < 2 + 3 * barracks && farms < MaxFarms) return BuildingKind.Farm;
-            if (barracks < MaxBarracks) return BuildingKind.Barracks;
+            if (barracks < BarracksLimit) return BuildingKind.Barracks;
             if (farms < MaxFarms) return BuildingKind.Farm;
             return null;
         }

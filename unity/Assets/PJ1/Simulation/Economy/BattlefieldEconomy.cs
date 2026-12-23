@@ -684,7 +684,8 @@ namespace PJ1.Simulation
             if (b.TrainElapsed < QueuedSeconds(info.Team, b.Training)) return;
             if (IsResearch(b.Training))
             {
-                ScoutsOf(info.Team).TrainingLevel++;   // 정찰 훈련: 팀당 인원 상한이 오른다 (진영 전체, 사령부가 부서져도 남음)
+                if (IsTroopResearch(b.Training)) CompleteTroopResearch(info.Team, (FormationRole)(b.Training - TroopResearchId));   // 병영 연구 (13-6 B)
+                else ScoutsOf(info.Team).TrainingLevel++;   // 정찰 훈련: 팀당 인원 상한이 오른다 (진영 전체, 사령부가 부서져도 남음)
                 b.Training = -1;
                 b.TrainElapsed = 0f;
                 return;

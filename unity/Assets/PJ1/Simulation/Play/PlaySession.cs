@@ -40,6 +40,11 @@ namespace PJ1.Simulation
             /// <summary>다른 팀 AI 가 시야(안개)로만 판단하고 요충지를 잡는다 (실제 게임 모드).</summary>
             public bool RealGame = true;
 
+            /// <summary>팀 번호별 AI 난이도 (없거나 짧으면 보통, 13-5).</summary>
+            public AiDifficulty[] Difficulties;
+
+            public AiDifficulty DifficultyOf(int team) => Difficulties != null && team < Difficulties.Length ? Difficulties[team] : AiDifficulty.Normal;
+
             /// <summary>자원·건물: 팀마다 식량·사령부·일꾼으로 시작하고 AI 가 짓고 훈련한다 (<see cref="EconomySetup"/>).</summary>
             public bool Economy = true;
 
@@ -122,7 +127,8 @@ namespace PJ1.Simulation
             for (int t = 0; t < Teams; t++) SpawnStartScouts((byte)t);
             for (int t = 0; t < Teams; t++)
                 if (t != PlayerTeam || o.PlayerAi)
-                    _ais.Add(new TeamAi(Battlefield, (byte)t) { UseFog = o.RealGame, SeizeStrategicPoints = o.RealGame });
+                    _ais.Add(new TeamAi(Battlefield, (byte)t, TeamAi.IntervalFor(o.DifficultyOf(t)))
+                        { UseFog = o.RealGame, SeizeStrategicPoints = o.RealGame, Difficulty = o.DifficultyOf(t) });
             for (int t = 0; t < Teams; t++) _explorers.Add(new ScoutExplorer(Battlefield, (byte)t));
         }
 

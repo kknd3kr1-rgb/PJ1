@@ -251,6 +251,26 @@ namespace PJ1.Presentation
             if (_selected.Count > 0) Field.Stop(_selected);
         }
 
+        /// <summary>고른 부대(통째로 고른 것만)를 가장 가까운 보급원으로 후퇴시킨다. 안내 글자를 돌려준다 (13-16).</summary>
+        public string RetreatSelected()
+        {
+            PruneDead();
+            if (_selected.Count == 0) return null;
+            var squads = Field.SplitBySquad(_game.PlayerTeam, _selected).Squads;
+            if (squads.Count == 0) return "후퇴: 부대 단위로만 할 수 있음";
+            int done = 0;
+            string reason = null;
+            foreach (var squad in squads)
+                switch (Field.Retreat(_game.PlayerTeam, squad.Index))
+                {
+                    case RetreatResult.Ok: done++; break;
+                    case RetreatResult.Cooldown: reason = $"{Mathf.CeilToInt(Field.RetreatCooldownLeft(squad))}초 뒤에 다시 할 수 있음"; break;
+                    case RetreatResult.NoSupply: reason = "물러날 보급원이 없음"; break;
+                }
+            PendingAttackMove = false;
+            return done > 0 ? $"부대 {done}개 후퇴" : $"후퇴: {reason}";
+        }
+
         /// <summary>죽은 유닛을 선택에서 뺀다.</summary>
         public void PruneDead()
         {
@@ -284,6 +304,7 @@ namespace PJ1.Presentation
                 else if (kb.aKey.wasPressedThisFrame && _selected.Count > 0) PendingAttackMove = true;
                 if (kb.escapeKey.wasPressedThisFrame) PendingAttackMove = false;
                 if (kb.sKey.wasPressedThisFrame) StopSelected();
+                if (kb.xKey.wasPressedThisFrame && RetreatSelected() is { } retreat) GameHud.Announce(retreat);
             }
             if (mouse == null) return;
             var pos = mouse.position.ReadValue();

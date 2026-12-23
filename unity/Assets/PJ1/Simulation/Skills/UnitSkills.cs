@@ -69,7 +69,7 @@ namespace PJ1.Simulation
         /// </summary>
         public int UseSkill(IEnumerable<Entity> units, SkillKind kind, float2 target)
         {
-            var users = units.Where(u => IsAlive(u) && UnitSkills.Has(EntityManager.GetComponentData<UnitCore>(u).Stats, kind)).ToList();
+            var users = Commandable(units).Where(u => UnitSkills.Has(EntityManager.GetComponentData<UnitCore>(u).Stats, kind)).ToList();
             if (users.Count == 0) return 0;
             switch (kind)
             {
