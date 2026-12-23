@@ -22,20 +22,41 @@ namespace PJ1.Simulation
         public const int Version = 2;
         const int Magic = 0x53314A50;   // "PJ1S"
 
-        public static byte[] Save(PlaySession session)
+        public static byte[] Save(PlaySession session) => Pack(Capture(session));
+
+        /// <summary>
+        /// 판의 상태를 압축하지 않은 바이트로 옮긴다. 판을 읽으므로 틱과 틱 사이, 게임이 도는 스레드에서만 부른다.
+        /// 걸린 시간은 <see cref="LastCaptureMs"/>·<see cref="LastFlowMs"/>.
+        /// </summary>
+        public static byte[] Capture(PlaySession session)
         {
-            using var file = new MemoryStream();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            using var raw = new MemoryStream(1 << 20);
+            using (var w = new SaveWriter(raw))
+                session.SaveState(w);
+            LastCaptureMs = watch.Elapsed.TotalMilliseconds;
+            return raw.ToArray();
+        }
+
+        /// <summary>
+        /// <see cref="Capture"/> 한 바이트를 저장 파일 형식(머리 + GZip)으로 만든다. 판을 건드리지 않으므로 다른 스레드에서 불러도 된다.
+        /// </summary>
+        public static byte[] Pack(byte[] raw)
+        {
+            using var file = new MemoryStream(raw.Length / 4 + 64);
             using (var header = new BinaryWriter(file, System.Text.Encoding.UTF8, leaveOpen: true))
             {
                 header.Write(Magic);
                 header.Write(Version);
             }
             using (var zip = new GZipStream(file, CompressionLevel.Fastest, leaveOpen: true))
-            using (var buffer = new BufferedStream(zip, 1 << 16))
-            using (var w = new SaveWriter(buffer))
-                session.SaveState(w);
+                zip.Write(raw, 0, raw.Length);
             return file.ToArray();
         }
+
+        /// <summary>마지막 <see cref="Capture"/> 에 걸린 시간 (ms)과 그 가운데 흐름장을 다시 계산한 시간 (게임이 멈추는 시간, 확인용).</summary>
+        public static double LastCaptureMs { get; private set; }
+        public static double LastFlowMs { get; internal set; }
 
         /// <summary>저장한 판을 되살린다. 형식이 다르거나 깨진 파일이면 <see cref="InvalidDataException"/>.</summary>
         public static PlaySession Load(byte[] data)

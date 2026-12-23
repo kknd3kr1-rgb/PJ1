@@ -131,6 +131,17 @@ namespace PJ1.Tests
             }
         }
 
+        /// <summary>Capture·Pack 으로 나눠 저장해도 한 번에 저장한 것과 같은 파일이 된다.</summary>
+        [Test]
+        public void CaptureThenPack_IsTheSameFile()
+        {
+            using var session = Played(300);
+            var whole = SaveGame.Save(session);
+            AssertSame(whole, SaveGame.Pack(SaveGame.Capture(session)), "나눠 저장한 파일이 다르다");
+            using var loaded = SaveGame.Load(whole);
+            Assert.AreEqual(session.Battlefield.TickNumber, loaded.Battlefield.TickNumber);
+        }
+
         [Test]
         public void BrokenFile_IsRejected()
         {
@@ -147,12 +158,14 @@ namespace PJ1.Tests
         {
             using var session = new PlaySession(new PlaySession.Options { Seed = 5, Teams = 4, UnitsPerTeam = 2000, PlayerAi = true });
             Run(session, 60);
+            var raw = SaveGame.Capture(session);
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            var saved = SaveGame.Save(session);
-            long saveMs = watch.ElapsedMilliseconds;
+            var saved = SaveGame.Pack(raw);
+            long packMs = watch.ElapsedMilliseconds;
             watch.Restart();
             using var loaded = SaveGame.Load(saved);
-            Debug.Log($"[저장] 8,000기: {saved.Length / 1024} KB, 저장 {saveMs} ms, 불러오기 {watch.ElapsedMilliseconds} ms");
+            Debug.Log($"[저장] 8,000기: {saved.Length / 1024} KB (압축 전 {raw.Length / 1024} KB), 게임 멈춤 {SaveGame.LastCaptureMs:F0} ms (그중 흐름장 {SaveGame.LastFlowMs:F0} ms), "
+                      + $"뒤에서 압축 {packMs} ms, 불러오기 {watch.ElapsedMilliseconds} ms");
             Assert.Less(saved.Length, 4 * 1024 * 1024);
         }
     }

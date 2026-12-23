@@ -27,10 +27,12 @@ namespace PJ1.Simulation
 
         internal void SaveState(SaveWriter w)
         {
+            var flowWatch = System.Diagnostics.Stopwatch.StartNew();
             EntityManager.CompleteAllTrackedJobs();
             RefreshTerrain();
             ClearUnusedFlows();
             RebuildFlows();
+            SaveGame.LastFlowMs = flowWatch.Elapsed.TotalMilliseconds;
 
             w.Int(TickNumber);
             w.Int(FlowBuilds);
