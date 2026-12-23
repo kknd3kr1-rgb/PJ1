@@ -239,7 +239,7 @@ namespace PJ1.Simulation
         public int? SquadOf(Entity unit) => _squadOf.TryGetValue(unit, out int s) ? s : (int?)null;
 
         /// <summary>미지정 유닛 (살아 있는 팀 유닛 중 어느 부대에도 없는 것, 생성 순서). 정찰 병종은 정찰대에 들므로 뺀다.</summary>
-        public IEnumerable<Entity> Unassigned => _field.UnitsOf(Team).Where(u => !_squadOf.ContainsKey(u) && !_field.IsScoutUnit(u));
+        public IEnumerable<Entity> Unassigned => _field.UnitsOf(Team).Where(u => !_squadOf.ContainsKey(u) && !_field.IsScoutUnit(u) && !_field.IsSupplyCart(u));
 
         public int UnassignedCount => Unassigned.Count();
 

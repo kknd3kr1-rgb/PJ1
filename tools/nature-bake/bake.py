@@ -157,6 +157,8 @@ if __name__ == '__main__':
     rays = 16
     if '--rays' in a:
         i = a.index('--rays'); rays = int(a[i + 1]); del a[i:i + 2]
+    if '--models' in a:   # 쉼표로 고른 모델만 굽기 (지형 소품 R8: props.py 의 원본 props_full.bytes)
+        i = a.index('--models'); MODELS = a[i + 1].split(','); del a[i:i + 2]
     src, out = a[0], a[1]
     txt = a[2] if len(a) > 2 else os.path.join(HERE, 'models.txt')
     models, lines = [], ['모델  정점  삼각형  키(m)  가로x깊이(m)  최소y  AO평균  잎카드불투명비율  서브메시(마스크,삼각형)']

@@ -34,7 +34,14 @@ namespace PJ1.Presentation
         /// <summary>명령을 내린 곳에서 부른다: target 에 고리, units 의 도착 자리에 점. 화면이 없으면(시험 등) 아무것도 안 한다.</summary>
         public static void Notify(float2 target, CommandMarkKind kind, IEnumerable<Entity> units)
         {
+            GameSound.Play(kind == CommandMarkKind.AttackMove ? SoundKind.Attack : SoundKind.Move, 0.7f);
             if (Current != null) Current.Add(target, kind, units);
+        }
+
+        /// <summary>방금 내린 명령이 뛰기로 바뀌었다 (같은 곳 두 번 클릭, 12장): 그 고리를 두 겹으로 처음부터 다시 퍼뜨린다.</summary>
+        public static void NotifySprint()
+        {
+            if (Current != null) Current.MarkSprint();
         }
 
         /// <summary>시계 (초). 에디터 미리보기는 시뮬레이션 시간을 넣는다. 없으면 Time.time.</summary>
@@ -44,6 +51,8 @@ namespace PJ1.Presentation
         /// <summary>마지막 명령 표시 (시험용): 종류·지점, 점 수(도착 자리를 받은 유닛 수).</summary>
         public CommandMarkKind LastKind => _markCount > 0 ? _marks[_markCount - 1].Kind : default;
         public float2 LastTarget => _markCount > 0 ? _marks[_markCount - 1].At : default;
+        /// <summary>마지막 명령 표시가 뛰기(두 겹 고리)인지 (시험용).</summary>
+        public bool LastSprint => _markCount > 0 && _marks[_markCount - 1].Sprint;
         public int PendingDots => _dotTotal;
 
         /// <summary>지난 프레임에 그린 고리·점 수, 점 올리기·그리기에 쓴 시간(ms) (측정용).</summary>
@@ -68,7 +77,7 @@ namespace PJ1.Presentation
         Material _dotMaterial;
         MaterialPropertyBlock _measureProps;
         NativeArray<InstanceData> _ringData, _dotData, _dotShow;
-        readonly (float2 At, CommandMarkKind Kind, float Start)[] _marks = new (float2, CommandMarkKind, float)[MaxRings];
+        readonly (float2 At, CommandMarkKind Kind, float Start, bool Sprint)[] _marks = new (float2, CommandMarkKind, float, bool)[MaxRings];
         int _markCount;
         int _dotTotal;
         float _dotStart = float.NegativeInfinity;
@@ -103,7 +112,7 @@ namespace PJ1.Presentation
         {
             float now = Now;
             if (_markCount == MaxRings) { System.Array.Copy(_marks, 1, _marks, 0, MaxRings - 1); _markCount--; }
-            _marks[_markCount++] = (target, kind, now);
+            _marks[_markCount++] = (target, kind, now, false);
 
             var field = _game != null ? _game.Battlefield : null;
             if (field == null || units == null) return;
@@ -143,6 +152,29 @@ namespace PJ1.Presentation
             _dotTotal = n;
             _dotStart = now;
             _dotMin = min; _dotMax = max;
+        }
+
+        /// <summary>마지막 고리를 뛰기 표시로 바꾼다. 방금 것이 아니면(적을 눌러 고리가 없던 명령) 그대로 둔다. 바꿨으면 true.</summary>
+        public bool MarkSprint()
+        {
+            float now = Now;
+            if (_markCount == 0 || now - _marks[_markCount - 1].Start > SprintMarkSeconds) return false;
+            _marks[_markCount - 1].Start = now;
+            _marks[_markCount - 1].Sprint = true;
+            _dotStart = now;   // 도착 자리는 같으니 점도 그대로 다시 보인다
+            return true;
+        }
+
+        /// <summary>두 번째 클릭 때 앞 고리로 치는 시간 (두 번 클릭 0.35초보다 조금 길게).</summary>
+        const float SprintMarkSeconds = 0.5f;
+
+        /// <summary>
+        /// 고리 반지름 (m, 줌 배율 전). t 는 0~1. Inner 가 0 이면 안쪽 고리 없음: 보통 명령은 앞 0.25 만, 뛰기는 끝까지 바깥 고리의 0.6배로 함께 퍼진다.
+        /// </summary>
+        public static (float Outer, float Inner) RingRadii(float t, bool sprint)
+        {
+            float outer = math.lerp(0.4f, 2f, 1f - (1f - t) * (1f - t));
+            return (outer, sprint ? outer * 0.6f : t < 0.25f ? math.lerp(0.25f, 0.9f, t / 0.25f) : 0f);
         }
 
         float HeightAt(float2 p) => _terrain != null ? _terrain.HeightAt(p) : 0f;
@@ -206,7 +238,7 @@ namespace PJ1.Presentation
             _siteFills.Draw(bounds);
         }
 
-        /// <summary>고리: 0.4m 에서 2m 로 퍼지며 1초 뒤 사라진다 (앞 0.25초는 안쪽 고리 하나 더).</summary>
+        /// <summary>고리: 0.4m 에서 2m 로 퍼지며 1초 뒤 사라진다 (앞 0.25초는 안쪽 고리 하나 더). 뛰기는 두 겹이 끝까지 함께 퍼진다.</summary>
         void DrawRings(float now, float zoom)
         {
             int keep = 0, n = 0;
@@ -218,10 +250,10 @@ namespace PJ1.Presentation
                 if (t >= 1f || t < 0f) continue;
                 _marks[keep++] = m;
                 var c = (m.Kind switch { CommandMarkKind.AttackMove => AttackColor, CommandMarkKind.Patrol => PatrolColor, _ => MoveColor }).linear;
-                float ease = 1f - (1f - t) * (1f - t);
+                var (outer, inner) = RingRadii(t, m.Sprint);
                 float y = HeightAt(m.At) + 0.08f;
-                _ringData[n++] = Ring(m.At, y, math.lerp(0.4f, 2f, ease) * zoom, c);
-                if (t < 0.25f) _ringData[n++] = Ring(m.At, y, math.lerp(0.25f, 0.9f, t / 0.25f) * zoom, c);
+                _ringData[n++] = Ring(m.At, y, outer * zoom, c);
+                if (inner > 0f) _ringData[n++] = Ring(m.At, y, inner * zoom, c);
                 min = math.min(min, m.At); max = math.max(max, m.At);
             }
             _markCount = keep;

@@ -78,6 +78,15 @@ namespace PJ1.EditorTools
         {
             string dir = Arg("-out", "Temp/SceneShots");
             string before = Arg("-before", null);
+            // 상대 경로는 유니티 프로젝트 폴더(unity/) 기준이라 "unity/Logs/..." 를 주면 unity/unity 로 잡혀 못 찾았다 (R6f).
+            // 못 찾으면 -out 폴더 옆(같은 부모)의 이름, 앞의 "unity/" 를 뗀 경로 순서로 찾는다
+            if (before != null && !Directory.Exists(before))
+            {
+                string sibling = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dir).TrimEnd('/', '\\')) ?? ".", before);
+                string trimmed = before.Replace('\\', '/').StartsWith("unity/") ? before.Substring(6) : before;
+                before = Directory.Exists(sibling) ? sibling : Directory.Exists(trimmed) ? trimmed : before;
+                if (!Directory.Exists(before)) Debug.LogWarning($"[장면] 이전 폴더를 못 찾음: {before} (전/후 비교 그림 건너뜀)");
+            }
             Directory.CreateDirectory(dir);
 
             var target = new RenderTexture(W, H, 24) { antiAliasing = 4 };
@@ -108,7 +117,9 @@ namespace PJ1.EditorTools
             void Shot(string name)
             {
                 root.GetComponentInChildren<TerrainRenderer>().CheckChangesNow();   // 길 다시 그리기 (Update 는 0.5초 타이머라 바로 안 돎)
+                root.GetComponentInChildren<TerrainRenderer>().CheckBuildingsNow();   // 건물 그림자 굽기 (batchmode 에선 Update 가 안 돎, 로그 "[그림자] 칸 … 둘레 다시 굽기")
                 root.GetComponentInChildren<ForestRenderer>().SendMessage("LateUpdate");
+                root.GetComponentInChildren<PropRenderer>()?.SendMessage("LateUpdate");   // 지형 소품 (R8)
                 units.SendMessage("LateUpdate");
                 buildings.SendMessage("LateUpdate");
                 cam.Render();
@@ -172,17 +183,23 @@ namespace PJ1.EditorTools
             cam.orthographicSize = 13f;
             Shot("scene2_battle_zoom.png");
 
-            // ③ 숲 가장자리: 시작 지점에서 25칸 넘게 떨어진(④ 본진과 안 겹치게) 가장 가까운, 옆 칸이 숲이 아닌 숲 칸
+            // ③ 숲 가장자리: 시작 지점에서 25칸 넘게 떨어진(④ 본진과 안 겹치게) 가장 가까운, 옆 칸이 숲이 아닌 숲 칸.
+            // R6f: 해는 -x·+z 쪽(화면 왼쪽, PJ1_SUN_DIR)이라 나무 그림자는 +x·-z 로 떨어진다 → +x·-z 옆 칸이 둘 다 숲이 아닌 칸(풀밭 위 나무 그림자가 보이는 쪽)을 먼저 찾고, 없으면 옛 규칙(좌우 한쪽이 열림)
             var sc = map.CellOf(start);
             int2? edge = null;
-            for (int r = 25; r < 120 && edge == null; r++)
-                for (int dy = -r; dy <= r && edge == null; dy++)
-                    for (int dx = -r; dx <= r; dx++)
-                    {
-                        int x = sc.x + dx, y = sc.y + dy;
-                        if (math.max(math.abs(dx), math.abs(dy)) != r || !map.InBounds(x - 1, y) || !map.InBounds(x + 1, y)) continue;
-                        if (map[x, y] == TerrainType.Forest && (map[x - 1, y] != TerrainType.Forest || map[x + 1, y] != TerrainType.Forest)) { edge = new int2(x, y); break; }
-                    }
+            for (int pass = 0; pass < 2 && edge == null; pass++)
+                for (int r = 25; r < 120 && edge == null; r++)
+                    for (int dy = -r; dy <= r && edge == null; dy++)
+                        for (int dx = -r; dx <= r; dx++)
+                        {
+                            int x = sc.x + dx, y = sc.y + dy;
+                            if (math.max(math.abs(dx), math.abs(dy)) != r || !map.InBounds(x - 1, y) || !map.InBounds(x + 1, y) || !map.InBounds(x, y - 1)) continue;
+                            if (map[x, y] != TerrainType.Forest) continue;
+                            bool open = pass == 0
+                                ? map[x + 1, y] != TerrainType.Forest && map[x, y - 1] != TerrainType.Forest
+                                : map[x - 1, y] != TerrainType.Forest || map[x + 1, y] != TerrainType.Forest;
+                            if (open) { edge = new int2(x, y); break; }
+                        }
             if (edge is int2 e) { rts.CenterOn(map.CenterOf(e.x, e.y)); cam.orthographicSize = 20f; Shot("scene3_forest_edge.png"); }
             else Debug.LogError("[SceneShots] 숲 가장자리 없음");
 

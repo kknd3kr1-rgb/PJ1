@@ -137,7 +137,7 @@ namespace PJ1.Presentation
         public int SelectArmy()
         {
             SetSelection(Field.Units()
-                .Where(u => u.Team == _game.PlayerTeam && u.Core.TypeId != UnitCatalog.Worker.Id)
+                .Where(u => u.Team == _game.PlayerTeam && u.Core.TypeId != UnitCatalog.Worker.Id && u.Core.TypeId != SupplyCartRules.TypeId)
                 .Select(u => u.Entity));
             return _selected.Count;
         }
@@ -182,6 +182,13 @@ namespace PJ1.Presentation
         {
             PruneDead();
             if (_selected.Count == 0) return false;
+            // 보급 수레만 골랐으면: 내 부대를 가리키면 그 부대를 맡긴다. 이동은 스스로 하므로 땅 명령은 받지 않는다
+            if (_selected.All(Field.IsSupplyCart))
+            {
+                if (Field.SquadsOf(_game.PlayerTeam).SquadOf(Pick(screen, mine: true)) is not { } squad) return false;
+                foreach (var c in _selected) Field.AssignCart(c, squad);
+                return true;
+            }
             var enemy = Pick(screen, mine: false);
             if (enemy != Entity.Null)
             {
@@ -242,6 +249,8 @@ namespace PJ1.Presentation
             PruneDead();
             if (_selected.Count == 0) return false;
             Field.Sprint(_selected);
+            GameSound.Play(SoundKind.Charge, 0.7f);
+            CommandMarkers.NotifySprint();
             return true;
         }
 

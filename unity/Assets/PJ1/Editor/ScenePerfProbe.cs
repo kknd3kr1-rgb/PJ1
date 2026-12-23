@@ -18,7 +18,7 @@ namespace PJ1.EditorTools
     /// 4팀 × 팀당 N기(기본 2,000)를 들판 한가운데 네 덩어리로 세우고, 같은 카메라 자리에서 줌마다
     /// 소품 끔 → 켬 → 끔 순서로 cam.Render 한 장당 시간(렌더러 LateUpdate + 그리기 + GPU 끝날 때까지)을 잰다.
     /// 두 번째 "끔" 은 batchmode 에서 그리기 대기열이 쌓이지 않는지 확인용 (첫 "끔" 과 비슷해야 정상).
-    /// 실행: Unity.exe -batchmode -projectPath unity -executeMethod PJ1.EditorTools.ScenePerfProbe.Run -logFile 로그 -- -out 폴더 [-units 2000] [-zooms 40,20] [-frames 30]
+    /// 실행: Unity.exe -batchmode -projectPath unity -executeMethod PJ1.EditorTools.ScenePerfProbe.Run -logFile 로그 -- -out 폴더 [-units 2000] [-zooms 40,20] [-frames 30] [-toggle props|silhouettes]
     /// 결과: scene_perf.tsv·scene_perf.txt, 단계마다 워밍업 뒤 한 장(stepN_zoomZ_on|off.png), 로그 "[ScenePerf]" 줄.
     /// 그리기 호출·삼각형 기록기 값은 RenderMeshPrimitives(인스턴싱)를 세지 않아 실제보다 훨씬 적다 — 참고만.
     /// (측정 뒤 Finish 에서 읽는 렌더 텍스처는 에디터 업데이트 경계를 넘어 비어 있으므로 저장하지 않는다.)
@@ -101,7 +101,11 @@ namespace PJ1.EditorTools
             var batchesRec = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Batches Count");
             var trisRec = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Triangles Count");
 
-            var tsv = new StringBuilder("zoom\tprops\tunits_drawn\tavg_ms\tmedian_ms\tmax_ms\tmin_ms\tdraw_calls\tbatches\ttris_M\n");
+            // -toggle silhouettes: 소품은 늘 켜고 가려진 유닛 실루엣(GraphicsOptions.Silhouettes)을 끔→켬→끔으로 바꾼다
+            bool silToggle = Arg("-toggle", "props") == "silhouettes";
+            bool silBefore = GraphicsOptions.Silhouettes;
+            string what = silToggle ? "실루엣" : "소품";
+            var tsv = new StringBuilder($"zoom\t{(silToggle ? "silhouettes" : "props")}\tunits_drawn\tavg_ms\tmedian_ms\tmax_ms\tmin_ms\tdraw_calls\tbatches\ttris_M\n");
             var summary = new StringBuilder();
             terrain.CheckChangesNow();
 
@@ -120,9 +124,10 @@ namespace PJ1.EditorTools
                     if (step >= steps.Count) { Finish(); return; }
                     var (zoom, on) = steps[step];
                     cam.orthographicSize = zoom;
+                    if (silToggle) GraphicsOptions.SetSilhouettes(on);
                     var sw = Stopwatch.StartNew();
                     Late(forest);
-                    if (on) Late(props);
+                    if (on || silToggle) Late(props);
                     Late(units);
                     Late(buildings);
                     cam.Render();
@@ -140,7 +145,7 @@ namespace PJ1.EditorTools
                     samples.Sort();
                     double med = samples[samples.Count / 2];
                     tsv.Append($"{zoom}\t{(on ? 1 : 0)}\t{units.DrawnCount}\t{avg:F2}\t{med:F2}\t{max:F2}\t{min:F2}\t{dc}\t{bc}\t{tc / 1e6:F2}\n");
-                    string line = $"[ScenePerf] 줌 {zoom} 소품 {(on ? "켬" : "끔")}: 평균 {avg:F2}ms · 중앙 {med:F2}ms · 최대 {max:F2}ms · 최소 {min:F2}ms, 그린 유닛 {units.DrawnCount} (LOD{units.Lod}), 그리기 호출 {dc} · 배치 {bc} · 삼각형 {tc / 1e6:F2}M (기록기 값은 직접 cam.Render 를 못 세어 참고만)";
+                    string line = $"[ScenePerf] 줌 {zoom} {what} {(on ? "켬" : "끔")}: 평균 {avg:F2}ms · 중앙 {med:F2}ms · 최대 {max:F2}ms · 최소 {min:F2}ms, 그린 유닛 {units.DrawnCount} (LOD{units.Lod}), 그리기 호출 {dc} · 배치 {bc} · 삼각형 {tc / 1e6:F2}M (기록기 값은 직접 cam.Render 를 못 세어 참고만)";
                     Debug.Log(line);
                     summary.AppendLine(line);
                     step++; frame = 0; sum = 0; samples.Clear(); max = 0; min = double.MaxValue; dc = bc = tc = 0;
@@ -161,6 +166,7 @@ namespace PJ1.EditorTools
             void Finish()
             {
                 EditorApplication.update -= Tick;
+                GraphicsOptions.SetSilhouettes(silBefore);
                 drawCalls.Dispose(); batchesRec.Dispose(); trisRec.Dispose();
                 File.WriteAllText(Path.Combine(dir, "scene_perf.tsv"), tsv.ToString(), new UTF8Encoding(false));
                 File.WriteAllText(Path.Combine(dir, "scene_perf.txt"), summary.ToString(), new UTF8Encoding(false));

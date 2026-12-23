@@ -7,15 +7,18 @@ namespace PJ1.Presentation
     /// 그래픽 설정 (ESC 옵션창 그래픽 탭, 사용자 요청 2026-12-20). PlayerPrefs 에 저장해 다음 실행에도 유지한다.
     /// 품질: 0 낮음 (Mobile 품질 단계·후처리 끔) / 1 보통 (PC·후처리) / 2 높음 (PC·후처리·MSAA).
     /// 그림자 끔: 유닛 발밑 그림자를 그리지 않고 지형의 구운 산·숲 그림자도 끈다 (전역 _PJ1ShadowsOff).
+    /// 실루엣: 나무·건물·언덕에 가려진 유닛을 팀 색으로 비춘다 (R10 ②, 유닛 정점 처리가 두 배라 끌 수 있게).
     /// </summary>
     public static class GraphicsOptions
     {
         public static readonly string[] QualityNames = { "낮음", "보통", "높음" };
         public static int Quality { get; private set; } = PlayerPrefs.GetInt("pj1.quality", 2);
         public static bool Shadows { get; private set; } = PlayerPrefs.GetInt("pj1.shadows", 1) == 1;
+        public static bool Silhouettes { get; private set; } = PlayerPrefs.GetInt("pj1.silhouettes", 1) == 1;
 
         public static void SetQuality(int q) { Quality = Mathf.Clamp(q, 0, QualityNames.Length - 1); PlayerPrefs.SetInt("pj1.quality", Quality); Apply(); }
         public static void SetShadows(bool on) { Shadows = on; PlayerPrefs.SetInt("pj1.shadows", on ? 1 : 0); Apply(); }
+        public static void SetSilhouettes(bool on) { Silhouettes = on; PlayerPrefs.SetInt("pj1.silhouettes", on ? 1 : 0); }   // UnitRenderer 가 그릴 때마다 읽는다
 
         /// <summary>지금 설정을 화면에 넣는다 (게임 시작 때 PresentationBootstrap 이, 바꿀 때마다 옵션창이 부른다).</summary>
         public static void Apply()

@@ -563,6 +563,7 @@ namespace PJ1.Simulation
                 int phase = TickNumber % EconomyRules.SupplyIntervalTicks;
                 if (phase == EconomyRules.SquadPhase) UpdateSquads();
                 else if (phase == EconomyRules.ScoutTeamPhase) UpdateScoutTeams();
+                else if (phase == SupplyCartRules.Phase) UpdateSupplyCarts(SimTime.TickSeconds * SupplyCartRules.IntervalTicks);
                 else if (phase == EconomyRules.SupplyPhase) UpdateSupply(SimTime.TickSeconds * EconomyRules.SupplyIntervalTicks);
             }
         }
@@ -687,6 +688,13 @@ namespace PJ1.Simulation
             {
                 if (IsTroopResearch(b.Training)) CompleteTroopResearch(info.Team, (FormationRole)(b.Training - TroopResearchId));   // 병영 연구 (13-6 B)
                 else ScoutsOf(info.Team).TrainingLevel++;   // 정찰 훈련: 팀당 인원 상한이 오른다 (진영 전체, 사령부가 부서져도 남음)
+                b.Training = -1;
+                b.TrainElapsed = 0f;
+                return;
+            }
+            if (b.Training == SupplyCartRules.QueueId)
+            {
+                SpawnSupplyCart(info.Team, info.Position + new float2(0f, -(b.Radius + 2f)));
                 b.Training = -1;
                 b.TrainElapsed = 0f;
                 return;

@@ -90,6 +90,7 @@ namespace PJ1.Presentation
         }
 
         public int MeshCount => _meshes.Length;
+        public Mesh[] Meshes => _meshes;
 
         /// <summary>data[0..count) 는 메시 번호 순으로 정렬된 개체, start[m]..start[m+1] 이 메시 m 의 범위.</summary>
         public void Draw(NativeArray<InstanceData> data, int count, NativeArray<int> start, Bounds bounds)

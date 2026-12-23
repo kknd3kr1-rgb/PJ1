@@ -81,7 +81,7 @@ namespace PJ1.Simulation
         public int ScoutsSent { get; private set; }
 
         /// <summary>일꾼은 AI 가 싸우러 보내지 않는다 (짓는 중인 건물로 보내는 것은 <see cref="ManageEconomy"/>).</summary>
-        public static bool IsWorker(in UnitView u) => u.Core.TypeId == UnitCatalog.Worker.Id;
+        public static bool IsWorker(in UnitView u) => u.Core.TypeId == UnitCatalog.Worker.Id || u.Core.TypeId == SupplyCartRules.TypeId;   // 보급 수레도 싸우지 않는다
 
         /// <summary>대기 유닛: 공격 대상도, 이동·공격 이동·순찰 명령도 없음. 자동 탐색 중인 정찰대와 일꾼은 제외.</summary>
         public static bool IsIdle(in UnitView u)
@@ -90,7 +90,7 @@ namespace PJ1.Simulation
         /// <summary>대기 유닛인지 (지금 상태로).</summary>
         public static bool IsIdle(Battlefield world, Entity unit)
         {
-            if (!world.IsAlive(unit) || world.TypeOf(unit)?.Id == UnitCatalog.Worker.Id) return false;
+            if (!world.IsAlive(unit) || world.TypeOf(unit)?.Id == UnitCatalog.Worker.Id || world.IsSupplyCart(unit)) return false;
             var order = world.OrderOf(unit);
             return !world.StrategyOf(unit).AutoExplore && world.TargetOf(unit) == Entity.Null
                    && order.Kind == OrderKind.None && !order.Patrolling;

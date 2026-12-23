@@ -133,6 +133,30 @@ if __name__ == '__main__':
             (rg, 0, True, c['atk_bow'][0] + 12, -1.0, 1150),
             (kn, 2, True, c['ride'][0] + 9, -1.57, 1380),
         ]
+    if len(sys.argv) > 3 and sys.argv[3] == 'cart':   # 보급 수레 (cart.py): 실은 수레 옆·비스듬히·걷기, 빈 수레, LOD 1·2
+        full = ['Horse_bay', 'Cart', 'Cart_Load']
+        scenes = [
+            (full, 0, True, c['idle'][0], -1.57, 230, 380),
+            (full, 0, True, c['walk'][0] + 6, -0.6, 640, 380),
+            (['Horse_dun', 'Cart'], 0, True, c['walk'][0] + 12, 2.4, 1150, 380),
+            (full, 0, True, c['idle'][0], 0.0, 230, 800),
+            (full, 1, True, c['walk'][0], -0.8, 700, 800),
+            (full, 2, True, c['walk'][0], -0.8, 1150, 800),
+        ]
+    if len(sys.argv) > 3 and sys.argv[3] == 'siege':   # 공성 병기 (siege.py): 위 = 충차, 아래 = 투석기
+        r = lambda nm, t: c[nm][0] + int(round(t * (c[nm][1] - 1)))
+        scenes = [
+            (['Ram'], 0, True, c['idle'][0], -1.57, 170, 330),
+            (['Ram'], 0, True, r('ram_hit', 0.5), -1.57, 470, 330),
+            (['Ram'], 0, True, r('ram_hit', 0.58), -1.57, 770, 330),
+            (['Ram'], 0, True, r('siege_roll', 0.3), -0.7, 1050, 330),
+            (['Ram'], 2, True, c['idle'][0], -0.7, 1330, 330),
+            (['Catapult'], 0, True, c['idle'][0], -1.57, 170, 760),
+            (['Catapult'], 0, True, r('catapult_deploy', 1.0), -1.57, 470, 760),
+            (['Catapult'], 0, True, r('catapult_fire', 0.16), -1.57, 770, 760),
+            (['Catapult'], 0, True, r('catapult_fire', 0.24), -0.7, 1050, 760),
+            (['Catapult'], 2, True, r('catapult_deploy', 1.0), -0.7, 1330, 760),
+        ]
     if len(sys.argv) > 3 and sys.argv[3] == 'strip':   # strip <동작> [<동작>...]: 동작마다 한 줄에 8장면, 맞는 장면은 빨간 밑줄
         names = sys.argv[4:]
         Ht = 300 * len(names)

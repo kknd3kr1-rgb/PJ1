@@ -30,7 +30,7 @@ namespace PJ1.Presentation
         // 색 (sRGB, 그래픽 3단계: docs/graphics-redesign.md 4장 색표 — 라임 대신 올리브, 채도 0.45 이하, 흙길은 풀밭보다 밝게). 문자열 해석은 느리므로 한 번만 만든다
         private static readonly Color[] MountainColors = { Hex(0x758552), Hex(0x8a8558), Hex(0x8e7b5f), Hex(0x857b6e), Hex(0xa9a397) };
         private static readonly Color FieldColor = Hex(0x6f8752), DirtRoadColor = Hex(0xa8936c), PavedColor = Hex(0xa6a39a),
-            ForestColor = Hex(0x3e4a34), CliffColor = Hex(0x857b6e), ValleyColor = Hex(0x667f4c), CanyonColor = Hex(0x9a8262),
+            ForestColor = Hex(0x6c8450),   /* R6d: 그림자 텍스처는 숲 밖이 흰색인데 화면엔 흐린 띠가 남음 → 칸 색 번짐이 원인이라 풀밭(#6f8752)과 거의 같게 */   /* 숲 바닥: 풀밭보다 조금 짙은 풀빛. 예전 #3e4a34 는 나무가 듬성한 숲 가장자리 칸까지 번져 숲 둘레 검은 띠가 됐다 (R6 촬영) — 그늘은 이제 구운 나무 그림자(TerrainShadows)가 그린다 */ CliffColor = Hex(0x857b6e), ValleyColor = Hex(0x667f4c), CanyonColor = Hex(0x9a8262),
             DirtColor = Hex(0xa8936c), RockColor = Hex(0x857b6e), RockDarkColor = Hex(0x5e564d), SkirtColor = Hex(0x6a5a44),
             DryGrassColor = Hex(0x8c8a5a), LushGrassColor = Hex(0x566e40), SandColor = Hex(0xb8a57e),
             WaterShallowColor = Hex(0x5f7e84), WaterDeepColor = Hex(0x4f6f7a);
@@ -45,11 +45,24 @@ namespace PJ1.Presentation
         private Color[] _cellColor = Array.Empty<Color>(), _cornerColor = Array.Empty<Color>();
         private Vector3[] _cornerNormal = Array.Empty<Vector3>();
         private Material _material;
-        private Texture2D _fogTexture, _cellTex, _roadTex, _typeTex;
+        private Texture2D _fogTexture, _cellTex, _roadTex, _typeTex, _waterTex;
+
+        /// <summary>물 거리장 범위 (m): 계곡 가장자리에서 안쪽 +, 바깥 − 으로 이 값까지만 담는다 (R7).</summary>
+        public const float WaterFieldRange = 16f;
         private MeshFilter[] _chunkFilters = Array.Empty<MeshFilter>();
         private ushort[] _snapshot = Array.Empty<ushort>();   // 칸 종류 | 산 단계 << 8 (바뀐 칸 찾기용)
         private float _checkTimer;
         private int _seenVersion = -1;   // TerrainMap.Version: 그대로면 칸 비교를 건너뛴다
+        private TerrainShadows _shadows;   // R6 구운 햇빛 그림자·AO (셰이더 _ShadowTex: R 햇빛, G AO)
+        private ForestRenderer _forest;    // 벤 나무 양(WoodLeft)을 읽으려고 (같은 화면 묶음의 숲)
+        private PropRenderer _props;       // 건물 목록(Buildings)을 읽으려고 — 건물 그림자 굽기 (세션 6)
+        private float _cutTimer;
+
+        /// <summary>구운 햇빛 그림자·AO 텍스처 (칸당 4픽셀, R = 햇빛 받음, G = AO).</summary>
+        public Texture2D ShadowTexture => _shadows?.Texture;
+
+        /// <summary>물 거리장 (R7): 칸 (x, y) 중심에서 계곡 가장자리까지 m (계곡 안 +, 밖 −, ±WaterFieldRange 로 자름).</summary>
+        public float WaterDistanceAt(int x, int y) => Mathf.HalfToFloat(_waterTex.GetPixelData<ushort>(0)[y * Map.Width + x]);
 
         /// <summary>
         /// 지형 칸이 바뀌어(길 건설 등) 화면을 고친 뒤 부른다. 인자 = 바뀐 칸을 감싼 사각형 (칸 좌표).
@@ -94,7 +107,7 @@ namespace PJ1.Presentation
         {
             TerrainType.Field => 1f,
             TerrainType.Valley => 1f,
-            TerrainType.Forest => 0.4f,
+            TerrainType.Forest => 0.8f,   // 숲 바닥도 풀 무늬 (0.4 는 민 색 띠로 보였다)
             TerrainType.Mountain => map.MountainLevelAt(x, y) <= 2 ? 0.6f : 0.3f,
             TerrainType.Canyon => 0.3f,
             _ => 0f,
@@ -114,6 +127,8 @@ namespace PJ1.Presentation
             _material.SetTexture("_CellTex", _cellTex = BuildCellTexture());
             _material.SetTexture("_RoadTex", _roadTex = BuildRoadTexture());
             _material.SetTexture("_TypeTex", _typeTex = BuildTypeTexture());
+            _material.SetTexture("_WaterTex", _waterTex = BuildWaterTexture());
+            _material.SetFloat("_WaterRange", WaterFieldRange);
             _material.SetTexture("_GrassTex", Resources.Load<Texture2D>("PJ1/terrain_grass"));
             _material.SetTexture("_DetailTex", Resources.Load<Texture2D>("PJ1/terrain_detail"));
             _material.SetTexture("_MatArr", TerrainMaterials.Shared);   // R5 지형 스플랫: 수채 재질 배열 (무늬·높이)
@@ -141,10 +156,15 @@ namespace PJ1.Presentation
             long tTex = sw.ElapsedMilliseconds;
 
             BuildChunks();
+            long tMesh = sw.ElapsedMilliseconds;
+            _shadows?.Dispose();
+            _shadows = new TerrainShadows(map);
+            _shadows.BakeAll(_corner, null);   // 시작할 땐 나무가 모두 서 있다 (벤 나무는 Update 가 1초마다 살핀다)
+            _material.SetTexture("_ShadowTex", _shadows.Texture);
             _snapshot = new ushort[map.Width * map.Height];
             for (int y = 0; y < map.Height; y++)
                 for (int x = 0; x < map.Width; x++) _snapshot[y * map.Width + x] = KeyOf(x, y);
-            Debug.Log($"[지형] {map.Width}×{map.Height}칸: 높이·법선 {tHeights}ms, 텍스처 {tTex - tHeights}ms, 메시 {sw.ElapsedMilliseconds - tTex}ms");
+            Debug.Log($"[지형] {map.Width}×{map.Height}칸: 높이·법선 {tHeights}ms, 텍스처 {tTex - tHeights}ms, 메시 {tMesh - tTex}ms, 그림자 {sw.ElapsedMilliseconds - tMesh}ms");
         }
 
         /// <summary>시야 격자를 안개 텍스처로 올린다 (0 미탐색 → 0, 1 탐색됨 → 128, 2 보임 → 255).</summary>
@@ -171,6 +191,7 @@ namespace PJ1.Presentation
 
         private void OnDestroy()
         {
+            _shadows?.Dispose();
             if (_corner.IsCreated) _corner.Dispose();
         }
 
@@ -350,8 +371,6 @@ namespace PJ1.Presentation
         private Texture2D BuildTypeTexture()
         {
             int w = Map.Width, h = Map.Height;
-            _maxHeight = float.MinValue;
-            foreach (float c in _corner) _maxHeight = math.max(_maxHeight, c);
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false, true)
             { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "PJ1 Terrain Types" };
             var px = tex.GetPixelData<Color32>(0);
@@ -361,9 +380,42 @@ namespace PJ1.Presentation
             return tex;
         }
 
+        /// <summary>
+        /// 깎아지른 곳: 절벽 칸이거나, 산 칸인데 이웃과 높이가 5m(두 단) 넘게 차이 나는 칸.
+        /// (R6g: 봉우리 풀 구멍은 절벽이 아니라 급하게 솟은 산 칸이라 절벽 비율에 안 걸렸다)
+        /// </summary>
+        public static bool IsCrag(TerrainMap map, int x, int y)
+        {
+            if (!map.InBounds(x, y)) return false;
+            var t = map[x, y];
+            if (t == TerrainType.Cliff) return true;
+            if (t != TerrainType.Mountain) return false;
+            float h = HeightOf(map, x, y);
+            return Drop(x - 1, y) || Drop(x + 1, y) || Drop(x, y - 1) || Drop(x, y + 1);
+            bool Drop(int nx, int ny) => map.InBounds(nx, ny) && math.abs(HeightOf(map, nx, ny) - h) >= MountainStepHeight * 2f;
+        }
+
+        /// <summary>
+        /// 바위로 칠할 칸: 깎아지른 칸이거나, 그런 칸에 네 면 넘게 둘러싸인 협곡·산 칸 (절벽 사이에 낀 칸도 높이가 7m 넘게 끌려 올라간다).
+        /// </summary>
+        public static bool IsRockTop(TerrainMap map, int x, int y)
+        {
+            if (IsCrag(map, x, y)) return true;
+            if (!map.InBounds(x, y) || (map[x, y] != TerrainType.Canyon && map[x, y] != TerrainType.Mountain)) return false;
+            int around = 0;
+            for (int yy = y - 1; yy <= y + 1; yy++)
+                for (int xx = x - 1; xx <= x + 1; xx++)
+                    if (IsCrag(map, xx, yy)) around++;
+            return around >= 4;
+        }
+
+        /// <summary>모서리 (cx, cy) 에 닿은 네 칸 중 하나라도 바위로 칠할 칸이면 1 (지형 메시 UV.x).</summary>
+        public static float RockCorner(TerrainMap map, int cx, int cy)
+            => IsRockTop(map, cx - 1, cy - 1) || IsRockTop(map, cx, cy - 1) || IsRockTop(map, cx - 1, cy) || IsRockTop(map, cx, cy) ? 1f : 0f;
+
         private Color32 TypePixel(int x, int y)
         {
-            int valley = 0, canyon = 0, n = 0;
+            int valley = 0, canyon = 0, cliff = 0, n = 0;
             for (int yy = y - 1; yy <= y + 1; yy++)
                 for (int xx = x - 1; xx <= x + 1; xx++)
                 {
@@ -371,48 +423,98 @@ namespace PJ1.Presentation
                     var t = Map[xx, yy];
                     if (t == TerrainType.Valley) valley++;
                     else if (t == TerrainType.Canyon) canyon++;
+                    else if (IsCrag(Map, xx, yy)) cliff++;
                     n++;
                 }
-            return new Color32((byte)(valley * 255 / math.max(n, 1)), (byte)(canyon * 255 / math.max(n, 1)), SunVisibility(x, y), 255);
+            n = math.max(n, 1);
+            // B = 절벽 비율 (R9a 지적 ⑦: 절벽 꼭대기에 둘레 풀 칸 색이 번져 풀빛 구멍이 보였다 → 셰이더가 높은 곳의 절벽 둘레를 바위로 칠한다. 예전 B 는 칸 해상도 햇빛, R6 부터 안 씀)
+            return new Color32((byte)(valley * 255 / n), (byte)(canyon * 255 / n), (byte)(cliff * 255 / n), 255);
         }
 
-        private float _maxHeight;   // 맵에서 가장 높은 모서리: 광선이 이보다 높아지면 더 가릴 것이 없다
+        // ---------- R7 물 거리장 ----------
 
         /// <summary>
-        /// 햇빛 받음 0~255 (타입 텍스처 B, 그래픽 2단계): 산 그림자(해 쪽으로 높이를 따라가며 가리는지),
-        /// 해 쪽에 숲이 있으면 숲 그늘, 숲·절벽 둘레 땅 어둠. 실시간 그림자 맵 대신 지형이 바뀔 때만 굽는다 (8,000기 성능).
+        /// 물 거리장 텍스처 (칸 해상도, RHalf, 양선형): 칸 중심에서 계곡 가장자리까지 거리 (m).
+        /// 계곡 칸은 +(안쪽), 아닌 칸은 −(바깥), ±WaterFieldRange 로 자른다. 양선형 보간하면 가장자리에서 0 이 된다.
+        /// 셰이더가 이 값으로 모래 띠 → 젖은 띠 → 거품 선 → 얕은 물 → 깊은 물을 칠한다 (graphics-rebuild.md 기법 7).
         /// </summary>
-        private byte SunVisibility(int x, int y)
+        private Texture2D BuildWaterTexture()
         {
+            var tex = new Texture2D(Map.Width, Map.Height, TextureFormat.RHalf, false, true)
+            { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "PJ1 Water Distance" };
+            FillWaterTexture(tex);
+            return tex;
+        }
+
+        private void FillWaterTexture(Texture2D tex)
+        {
+            int w = Map.Width, h = Map.Height;
+            var inside = new bool[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++) inside[y * w + x] = Map[x, y] == TerrainType.Valley;
+            var dIn = ChamferDistance(inside, w, h, false);    // 계곡 칸 → 가장 가까운 계곡 아닌 칸 (칸 수)
+            var dOut = ChamferDistance(inside, w, h, true);    // 계곡 아닌 칸 → 가장 가까운 계곡 칸
+            var px = tex.GetPixelData<ushort>(0);
             float cs = Map.CellSize;
-            var p = Map.CenterOf(x, y);
-            float h0 = HeightAt(p) + 0.3f, hill = 0f;
-            var toSun = new float2(-0.7071f, -0.7071f) * (cs * 1.5f);   // 방위 135° (PJ1Common.hlsl PJ1_SUN_DIR 와 같음)
-            for (int k = 1; k <= 16 && hill < 1f; k++)
+            for (int i = 0; i < w * h; i++)
             {
-                float ray = h0 + 1.19f * cs * 1.5f * k;   // tan 50° = 1.19
-                if (ray > _maxHeight) break;   // 평지는 1~2걸음에서 끝난다 (512×512 맵 만드는 시간)
-                float rise = HeightAt(p + toSun * k) - ray;
-                if (rise > 0f) hill = math.max(hill, math.saturate(rise / cs));
+                // 칸 중심 사이 거리 − 반 칸 = 가장자리까지 거리
+                float d = inside[i] ? (dIn[i] - 0.5f) * cs : -(dOut[i] - 0.5f) * cs;
+                px[i] = Mathf.FloatToHalf(math.clamp(d, -WaterFieldRange, WaterFieldRange));
             }
-            float forestShade = 0f, ao = 0f;
-            if (Map[x, y] == TerrainType.Forest) forestShade = 0.7f;   // 숲 바닥 그늘 (그래픽 4단계): 나무 사이 땅은 잇 아래라 어둡게
-            else
-            {
-                int sunSide = 0, near = 0;
-                for (int dy = -2; dy <= 2; dy++)
-                    for (int dx = -2; dx <= 2; dx++)
+            tex.Apply(false, false);
+        }
+
+        /// <summary>
+        /// 모따기(1, √2) 두 번 훑기 거리 변환: 각 칸에서 target 과 다른 종류(seekInside=false 면 inside=false 칸, true 면 inside=true 칸)
+        /// 의 가장 가까운 칸까지 거리 (칸 수). 자기 자신이 찾는 종류면 0. 범위 밖은 큰 값.
+        /// </summary>
+        public static float[] ChamferDistance(bool[] inside, int w, int h, bool seekInside)
+        {
+            const float Big = 1e6f, D1 = 1f, D2 = 1.41421356f;
+            var d = new float[w * h];
+            for (int i = 0; i < d.Length; i++) d[i] = inside[i] == seekInside ? 0f : Big;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int i = y * w + x; float v = d[i];
+                    if (v == 0f) continue;
+                    if (x > 0) v = math.min(v, d[i - 1] + D1);
+                    if (y > 0)
                     {
-                        if (!Map.InBounds(x + dx, y + dy)) continue;
-                        var t = Map[x + dx, y + dy];
-                        if (t is not (TerrainType.Forest or TerrainType.Cliff)) continue;
-                        near++;
-                        if (t == TerrainType.Forest && dx <= 0 && dy <= 0) sunSide++;
+                        v = math.min(v, d[i - w] + D1);
+                        if (x > 0) v = math.min(v, d[i - w - 1] + D2);
+                        if (x < w - 1) v = math.min(v, d[i - w + 1] + D2);
                     }
-                forestShade = math.min(1f, sunSide / 3f);
-                ao = near / 24f;
-            }
-            return (byte)(math.saturate(1f - 0.85f * hill - 0.5f * forestShade - 0.2f * ao) * 255f);
+                    d[i] = v;
+                }
+            for (int y = h - 1; y >= 0; y--)
+                for (int x = w - 1; x >= 0; x--)
+                {
+                    int i = y * w + x; float v = d[i];
+                    if (v == 0f) continue;
+                    if (x < w - 1) v = math.min(v, d[i + 1] + D1);
+                    if (y < h - 1)
+                    {
+                        v = math.min(v, d[i + w] + D1);
+                        if (x < w - 1) v = math.min(v, d[i + w + 1] + D2);
+                        if (x > 0) v = math.min(v, d[i + w - 1] + D2);
+                    }
+                    d[i] = v;
+                }
+            return d;
+        }
+
+        /// <summary>바뀐 칸 사각형 안에 계곡 칸이 생기거나 없어졌는지 (스냅숏은 이미 새 값이라 지금 칸 종류와 물 텍스처 부호를 비교).</summary>
+        private bool ValleyChanged(RectInt r)
+        {
+            if (_waterTex == null) return false;
+            var px = _waterTex.GetPixelData<ushort>(0);
+            int w = Map.Width;
+            for (int y = r.yMin; y < r.yMax; y++)
+                for (int x = r.xMin; x < r.xMax; x++)
+                    if ((Map[x, y] == TerrainType.Valley) != (Mathf.HalfToFloat(px[y * w + x]) > 0f)) return true;
+            return false;
         }
 
         private Color32 CellPixel(int x, int y)
@@ -569,10 +671,26 @@ namespace PJ1.Presentation
         private void Update()
         {
             if (Map == null || _snapshot.Length == 0) return;
+            _shadows?.Tick(_corner, _forest != null ? _forest.WoodLeft : null);   // 다시 굽기를 프레임마다 하나씩 (나눠 굽기, 세션 6)
+            if ((_cutTimer += Time.unscaledDeltaTime) >= ForestRenderer.WoodCheckInterval)
+            {
+                _cutTimer = 0f;
+                if (_forest == null && transform.parent != null) _forest = transform.parent.GetComponentInChildren<ForestRenderer>();
+                if (_forest != null) _shadows?.CheckCutTrees(_corner, _forest.WoodLeft);   // 벤 나무 그림자 지우기 (바뀐 조각만)
+                CheckBuildingsNow();
+            }
             _checkTimer += Time.unscaledDeltaTime;
             if (_checkTimer < ChangeCheckInterval) return;
             _checkTimer = 0f;
             CheckChangesNow();
+        }
+
+        /// <summary>새로 서거나 사라진 건물 둘레만 그림자를 다시 굽는다 (Update 가 1초마다, 촬영 도구는 찍기 직전에 — batchmode 에선 Update 가 안 돈다).</summary>
+        public void CheckBuildingsNow()
+        {
+            if (_forest == null && transform.parent != null) _forest = transform.parent.GetComponentInChildren<ForestRenderer>();
+            if (_props == null && transform.parent != null) _props = transform.parent.GetComponentInChildren<PropRenderer>();
+            if (_props != null && _props.Buildings != null) _shadows?.CheckBuildings(_corner, _forest != null ? _forest.WoodLeft : null, _props.Buildings);
         }
 
         /// <summary>타이머를 기다리지 않고 지형 변화(길 등)를 바로 반영한다. 촬영 도구(SceneShots)가 찍기 직전에 부른다.</summary>
@@ -624,6 +742,7 @@ namespace PJ1.Presentation
             for (int y = ring.yMin; y < ring.yMax; y++)
                 for (int x = ring.xMin; x < ring.xMax; x++) tp[y * w + x] = TypePixel(x, y);
             _typeTex.Apply(false, false);
+            if (ValleyChanged(changed)) FillWaterTexture(_waterTex);   // 계곡 칸이 바뀐 때만 물 거리장 다시 (맵 전체 ~10ms)
             UpdateRoads(new RectInt(math.max(changed.xMin - 2, 0), math.max(changed.yMin - 2, 0),
                 math.min(changed.width + 4, w - math.max(changed.xMin - 2, 0)), math.min(changed.height + 4, h - math.max(changed.yMin - 2, 0))));
 
@@ -658,8 +777,9 @@ namespace PJ1.Presentation
                     var f = _chunkFilters[cy * chunksX + cx];
                     var old = f.sharedMesh;
                     f.sharedMesh = BuildChunkMesh(cx * ChunkCells, cy * ChunkCells, skirt);
-                    Destroy(old);
+                    if (Application.isPlaying) Destroy(old); else DestroyImmediate(old);   // EditMode 시험(WaterFieldTests)에서도 부를 수 있게
                 }
+            _shadows?.BakeChanged(changed, _corner, _forest != null ? _forest.WoodLeft : null);   // 바뀐 칸 둘레 그림자·AO 다시 굽기
             CellsChanged?.Invoke(changed);
             Debug.Log($"[지형] 칸 {changed.width}×{changed.height} 바뀜 → 다시 그림 {sw.ElapsedMilliseconds}ms{(heightChanged ? " (높이 포함)" : "")}");
         }
@@ -672,6 +792,7 @@ namespace PJ1.Presentation
             var verts = new List<Vector3>((cw + 1) * (ch + 1) + cw * ch);
             var colors = new List<Color>(verts.Capacity);
             var normals = new List<Vector3>(verts.Capacity);
+            var rock = new List<Vector2>(verts.Capacity);   // UV.x = 깎아지른 바위 (셰이더가 평평한 절벽 꼭대기도 바위로 칠한다)
             var indices = new List<int>(cw * ch * 12);
 
             // 모서리 꼭짓점 → 중심 꼭짓점 순서
@@ -682,6 +803,7 @@ namespace PJ1.Presentation
                     verts.Add(new Vector3(gx * cs - Map.HalfWidth, Corner(gx, gy), gy * cs - Map.HalfHeight));
                     colors.Add(_cornerColor[gy * (w + 1) + gx]);
                     normals.Add(_cornerNormal[gy * (w + 1) + gx]);
+                    rock.Add(new Vector2(RockCorner(Map, gx, gy), 0f));
                 }
             int centerBase = verts.Count;
             for (int cy = 0; cy < ch; cy++)
@@ -692,6 +814,7 @@ namespace PJ1.Presentation
                     colors.Add(_cellColor[gy * w + gx]);
                     int k = gy * (w + 1) + gx;
                     normals.Add((_cornerNormal[k] + _cornerNormal[k + 1] + _cornerNormal[k + w + 1] + _cornerNormal[k + w + 2]).normalized);
+                    rock.Add(new Vector2(IsRockTop(Map, gx, gy) ? 1f : 0f, 0f));
                 }
 
             // 칸마다 중심을 꼭짓점으로 하는 삼각형 4개 (Unity 는 시계 방향이 앞면이지만 양면으로 그린다)
@@ -710,10 +833,12 @@ namespace PJ1.Presentation
             if (x0 == 0) for (int cy = 0; cy < ch; cy++) AddSkirt(verts, colors, normals, indices, 0, y0 + cy, 0, y0 + cy + 1, skirt);
             if (x0 + cw == w) for (int cy = 0; cy < ch; cy++) AddSkirt(verts, colors, normals, indices, w, y0 + cy, w, y0 + cy + 1, skirt);
 
+            while (rock.Count < verts.Count) rock.Add(Vector2.zero);   // 가장자리 단면
             var mesh = new Mesh { name = $"Terrain_{x0}_{y0}" };
             mesh.SetVertices(verts);
             mesh.SetColors(colors);
             mesh.SetNormals(normals);
+            mesh.SetUVs(0, rock);
             mesh.SetIndices(indices, MeshTopology.Triangles, 0);
             mesh.RecalculateBounds();
             mesh.UploadMeshData(true);

@@ -79,6 +79,12 @@ namespace PJ1.Simulation
         /// <summary>굶주림 단계 0·1·2: 공격 속도 ×0.9·×0.8 (<see cref="EconomyRules.StarvingAttackSpeed"/>). 이동 속도는 그대로.</summary>
         public byte StarvationStage;
 
+        /// <summary>보급 수레만 쓰는 칸 (<see cref="SupplyCartRules"/>): 실은 식량, 지정 부대(번호 + 1, 0 = 없음), 직접 지정했는지, 비어서 돌아가는 중인지.</summary>
+        public bool IsCart;
+        public float CartLoad;
+        public byte CartSquad;
+        public bool CartManual, CartReturning;
+
         public static UnitStrategy Initial => new UnitStrategy { HeldPoint = -1, DamageTakenMultiplier = 1f };
     }
 
@@ -421,5 +427,8 @@ namespace PJ1.Simulation
 
         /// <summary>죽인 유닛 (마지막 타격, 없으면 Entity.Null). 이미 죽었을 수 있다.</summary>
         public Entity Killer;
+
+        /// <summary>죽은 보급 수레가 싣고 있던 식량 (약탈, <see cref="SupplyCartRules"/>). 다른 유닛은 0.</summary>
+        public float CartLoad;
     }
 }

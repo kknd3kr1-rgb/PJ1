@@ -11,7 +11,7 @@ namespace PJ1.EditorTools
     /// <summary>
     /// 효과 미리보기 (사용자 요청 2026-12-19): 본진 앞 풀밭에 효과 9가지를 한 줄로 띄우고 0.1·0.25·0.5초 뒤를 찍는다 + 실제 싸움(검병·창병·망치병·궁병·기병 대 보병)에서 저절로 나는 효과.
     /// 그래픽 장치 필요 → -nographics 빼고 실행.
-    /// 실행: Unity.exe -batchmode -projectPath unity -executeMethod PJ1.EditorTools.FxShot.Run -logFile 로그 -- -out 폴더
+    /// 실행: Unity.exe -batchmode -projectPath unity -executeMethod PJ1.EditorTools.FxShot.Run -logFile 로그 -- -out 폴더 [-soft]
     /// </summary>
     public static class FxShot
     {
@@ -31,6 +31,7 @@ namespace PJ1.EditorTools
             int ai = System.Array.IndexOf(args, "-out");
             string dir = ai >= 0 && ai + 1 < args.Length ? args[ai + 1] : "Temp/FxShot";
             Directory.CreateDirectory(dir);
+            FxEffects.SoftMode = System.Array.IndexOf(args, "-soft") >= 0;   // R11 부드러운 입자로 찍기
             var target = new RenderTexture(W, H, 24) { antiAliasing = 4 };
             var camObject = new GameObject("미리보기 카메라");
             var cam = camObject.AddComponent<Camera>();
@@ -81,7 +82,7 @@ namespace PJ1.EditorTools
                 field.Tick();
                 fx.Advance(SimTime.TickSeconds);
             }
-            Debug.Log($"[FxShot] 싸움 효과: 살아 있는 {fx.Active}개 (칼 {fx.CountOf(FxKind.Sword)}, 창 {fx.CountOf(FxKind.Spear)}, 맞음 {fx.CountOf(FxKind.Hit)}, 무거운 맞음 {fx.CountOf(FxKind.Heavy)}, 말 먼지 {fx.CountOf(FxKind.Hoof)})");
+            Debug.Log(FxEffects.SoftMode ? $"[FxShot] 싸움 효과: 살아 있는 알 {fx.Active}개" : $"[FxShot] 싸움 효과: 살아 있는 {fx.Active}개 (칼 {fx.CountOf(FxKind.Sword)}, 창 {fx.CountOf(FxKind.Spear)}, 맞음 {fx.CountOf(FxKind.Hit)}, 무거운 맞음 {fx.CountOf(FxKind.Heavy)}, 말 먼지 {fx.CountOf(FxKind.Hoof)})");
             var sw = System.Diagnostics.Stopwatch.StartNew();
             for (int i = 0; i < 20; i++) fx.Draw();
             Debug.Log($"[FxShot] 그리기 {sw.Elapsed.TotalMilliseconds / 20:0.000}ms ({fx.Drawn}개)");

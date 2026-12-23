@@ -483,6 +483,9 @@ namespace PJ1.Simulation
             w.Bool(GameOver);
             w.Int(Winner);
             w.Float(GameOverTime);
+            w.Bool(PointVictoryOn);
+            w.Int(PointLeader);
+            w.Float(PointHeldSeconds);
         }
 
         void LoadVictory(SaveReader r)
@@ -493,6 +496,9 @@ namespace PJ1.Simulation
             GameOver = r.Bool();
             Winner = r.Int();
             GameOverTime = r.Float();
+            PointVictoryOn = r.Bool();
+            PointLeader = r.Int();
+            PointHeldSeconds = r.Float();
         }
     }
 }

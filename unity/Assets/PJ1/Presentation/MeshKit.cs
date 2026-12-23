@@ -17,6 +17,8 @@ namespace PJ1.Presentation
         private readonly List<Vector2> _parts = new();
         public float Part;       // 다음에 넣을 면의 부품 번호
         public bool TeamTint;    // 다음에 넣을 면을 팀 색으로 물들일지
+        /// <summary>면 색 → 재질 번호 (R9 건물: 1 기와·2 회벽·3 목재·4 돌·5 초가, 0 = 무늬 없음). uv0.y = 팀 색(0/1) + 2 × 재질. 유닛은 null.</summary>
+        public System.Func<Color, int> MaterialOf;
 
         public int TriangleCount => _verts.Count / 3;
 
@@ -30,7 +32,8 @@ namespace PJ1.Presentation
         {
             _verts.Add(a); _verts.Add(b); _verts.Add(c);
             _colors.Add(color); _colors.Add(color); _colors.Add(color);
-            var p = new Vector2(Part, TeamTint ? 1f : 0f);
+            int mat = MaterialOf?.Invoke(color) ?? 0;
+            var p = new Vector2(Part, (TeamTint ? 1f : 0f) + 2f * mat);
             _parts.Add(p); _parts.Add(p); _parts.Add(p);
         }
 

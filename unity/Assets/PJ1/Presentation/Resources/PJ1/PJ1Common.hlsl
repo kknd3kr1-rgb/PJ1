@@ -18,7 +18,7 @@ float vnoise(float2 p)
 
 // 빛 (그래픽 2단계, docs/graphics-redesign.md 4장 색표의 값을 선형으로): 햇빛 #fff1d6 방위 135°·높이 50°,
 // 하늘빛 #9db4cc ×0.35, 땅 반사 #8a7a5c ×0.2, 그림자 = 바탕 × (#3e4a66 쪽으로 45%). 지형·유닛·나무·건물이 같은 빛을 쓴다.
-static const float3 PJ1_SUN_DIR = float3(-0.455, 0.766, -0.455);   // 해가 있는 쪽 (세계 기준 고정, 그림자는 +x·+z 쪽)
+static const float3 PJ1_SUN_DIR = float3(-0.455, 0.766, 0.455);   // 해가 있는 쪽 (세계 기준 고정, 높이 50°). R6e(2026-12-22): 옛 (-x,-z) 는 기본 카메라(yaw 45, -x·-z 에서 +x·+z 를 봄) 바로 뒤라 순광 → 그림자가 물체 뒤에 숨음. 화면 왼쪽(-x·+z)으로 90° 돌려 그림자가 화면 오른쪽(+x·-z)으로 떨어지게. TerrainShadows.cs 해 방향 상수와 맞출 것
 static const float3 PJ1_SUN = float3(1.0, 0.880, 0.672);
 static const float3 PJ1_SKY = float3(0.337, 0.456, 0.604);
 static const float3 PJ1_GROUND = float3(0.254, 0.195, 0.107);

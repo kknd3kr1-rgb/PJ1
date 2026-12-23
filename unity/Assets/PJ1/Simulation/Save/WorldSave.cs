@@ -14,6 +14,8 @@ namespace PJ1.Simulation
             w.Int(UnitsPerTeam);
             w.Byte(PlayerTeam);
             w.Int(Seed);
+            w.Bool(ColorIndices != null);
+            if (ColorIndices != null) w.List(ColorIndices, w.Int);
             w.Float(_startOffset);
             w.Float(_accumulator);
             Map.SaveState(w);
@@ -29,13 +31,14 @@ namespace PJ1.Simulation
             int unitsPerTeam = r.Int();
             byte playerTeam = r.Byte();
             int seed = r.Int();
+            var colors = r.Bool() ? r.List(r.Int).ToArray() : null;
             float startOffset = r.Float();
             float accumulator = r.Float();
             var battlefield = new Battlefield(TerrainMap.LoadFrom(r));
             try
             {
                 battlefield.LoadState(r);
-                var session = new PlaySession(battlefield, teams, unitsPerTeam, playerTeam, seed, startOffset) { _accumulator = accumulator };
+                var session = new PlaySession(battlefield, teams, unitsPerTeam, playerTeam, seed, startOffset) { _accumulator = accumulator, ColorIndices = colors };
                 session._ais.AddRange(r.List(() => TeamAi.LoadFrom(battlefield, r)));
                 session._explorers.AddRange(r.List(() => ScoutExplorer.LoadFrom(battlefield, r)));
                 r.Finish();

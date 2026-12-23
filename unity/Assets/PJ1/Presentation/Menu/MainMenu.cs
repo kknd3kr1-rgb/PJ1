@@ -221,16 +221,17 @@ namespace PJ1.Presentation
         }
         private bool _continuing;
 
-        private IEnumerator StartGameRoutine()
+        private IEnumerator StartGameRoutine(bool guided = false)
         {
             _tip = Tips[UnityEngine.Random.Range(0, Tips.Length)];
             Go(Page.Loading);
             yield return null;   // 로딩 화면을 그린 뒤
             yield return null;
             if (CaptureMode.MenuRequested) yield return new WaitForSecondsRealtime(0.6f);   // 캡처가 로딩 화면을 찍을 틈
-            var options = SetupOptions();
-            Debug.Log($"[메뉴] 게임 시작: 팀 {options.Teams}, 팀당 {options.UnitsPerTeam}기, 지도 {options.Seed}");
-            PresentationBootstrap.StartGame(_cam, options);
+            var options = guided ? FirstGameOptions() : SetupOptions();
+            Debug.Log($"[메뉴] 게임 시작: 팀 {options.Teams}, 팀당 {options.UnitsPerTeam}기, 지도 {options.Seed}{(guided ? ", 첫 게임 안내" : "")}");
+            var game = PresentationBootstrap.StartGame(_cam, options);
+            if (guided) GuideOverlay.Attach(game);
             Destroy(gameObject);
         }
 
@@ -363,6 +364,8 @@ namespace PJ1.Presentation
                 GUI.Label(new Rect(x + bw + 16 * S, by, 700 * S, bh), _loadError ?? _saveInfo, _small);
                 by += bh + gap;
             }
+            if (GUI.Button(new Rect(x, by, bw, bh), "처음 하기", _button)) StartCoroutine(StartGameRoutine(guided: true));   // 쉬움 AI 1팀 + 할 일 안내 (13-9)
+            by += bh + gap;
             if (GUI.Button(new Rect(x, by, bw, bh), "게임 시작", _button)) Go(Page.Setup);
             if (GUI.Button(new Rect(x, by + (bh + gap), bw, bh), "병종 스킨", _button)) Go(Page.Skins);
             if (GUI.Button(new Rect(x, by + 2 * (bh + gap), bw, bh), "종료", _button)) Quit();
@@ -473,6 +476,12 @@ namespace PJ1.Presentation
         }
 
         /// <summary>설정 화면에서 고른 값으로 만든 게임 옵션.</summary>
+        /// <summary>"처음 하기" 판 (13-9): 기본 설정에 쉬움 AI 1팀, 시작 병력 없음.</summary>
+        private static PlaySession.Options FirstGameOptions() => new PlaySession.Options
+        {
+            Teams = 2, UnitsPerTeam = 0, Difficulties = new[] { AiDifficulty.Easy, AiDifficulty.Easy },
+        };
+
         private PlaySession.Options SetupOptions() => new PlaySession.Options
         {
             Seed = _seed, Teams = _teams, UnitsPerTeam = _practice ? UnitChoices[_unitChoice] : 0,

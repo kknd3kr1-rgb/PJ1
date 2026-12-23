@@ -54,6 +54,7 @@ namespace PJ1.Presentation
             new GameObject("Fx Effects").AddComponent<FxEffects>().Init(game);   // 칼·창·흙먼지·부스러기·먼지 효과 (pixelfx 그림 묶음)
             new GameObject("Rear Hit Marks").AddComponent<RearHitMarks>().Init(game);   // 후방 피격 주황 불꽃 (기획 할당 ④)
             new GameObject("Formation Outline").AddComponent<FormationOutline>().Init(game, terrain);   // 고른 부대 진형 덩어리 테두리 (graphics-plan 7단계 19번)
+            new GameObject("Game Sound").AddComponent<GameSound>().Init(game);   // 전투 소음·효과음·음악 (설계 13-7)
             CaptureMode.StartIfRequested(cam.GetComponent<RtsCameraController>());
             Debug.Log($"[시작] 실행 후 {sinceStart:F2}초에 차리기 시작: 게임 만들기 {tGame}ms, 화면 차리기 {sw.ElapsedMilliseconds - tGame}ms");
             return game;
@@ -81,12 +82,17 @@ namespace PJ1.Presentation
             forest.transform.SetParent(root.transform, false);
             forest.WoodLeft = field.WoodLeftAt;   // 벤 만큼 나무가 듬성해진다
             forest.Build(terrain, cam);
+            var props = new GameObject("Props").AddComponent<PropRenderer>();   // 지형 소품 (R8): 바위·덤불·풀·꽃 무리
+            props.transform.SetParent(root.transform, false);
+            props.Buildings = () => PropRenderer.BuildingsOf(field);   // 건물이 서면 그 자리 소품을 지운다
+            props.Build(terrain, cam);
             Debug.Log($"[시작] 지형 {tTerrain}ms, 숲 {sw.ElapsedMilliseconds - tTerrain}ms");
 
             units = new GameObject("Units").AddComponent<UnitRenderer>();
             units.transform.SetParent(root.transform, false);
             units.ViewerTeam = viewerTeam;   // 스킨(내 팀 = 저장값)을 고르려면 Init 전에
             units.Skins = skins;
+            units.Props = props;   // 바위·건물 자리 (가려진 유닛 실루엣 고르기)
             units.Init(terrain, rts);
             units.Source = field;
 

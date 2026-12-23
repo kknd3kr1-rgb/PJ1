@@ -17,6 +17,11 @@ namespace PJ1.Presentation
         /// <summary>LOD 단계 수 (0 = 가까이, 2 = 멀리).</summary>
         public const int LodCount = 3;
 
+        // R10 ① 팀 색 넓은 면 (KayKit Knight_Body 는 높이 0.29~1.01: 0.3 허리 판, 0.4~0.5 허리띠, 0.6~0.8 배·가슴, 0.9~1.0 어깨)
+        public const float TabardMinY = 0.55f, TabardMaxY = 0.88f;
+        /// <summary>방패 바깥면에서 이 밝기(0~255) 이상은 금속 장식으로 남긴다.</summary>
+        public const int ShieldTrimMin = 150;
+
         private static readonly Color Metal = new(0.78f, 0.8f, 0.84f);
         private static readonly Color DarkMetal = new(0.45f, 0.47f, 0.5f);
         private static readonly Color Bronze = new(0.75f, 0.56f, 0.3f);
@@ -51,6 +56,27 @@ namespace PJ1.Presentation
             return b.ToMesh($"Unit_{type.Key}_{skin.Head}_{skin.Top}_{skin.Bottom}_{skin.Weapon}_{skin.Shield}_{skin.Mount}_L{lod}",
                 AttackClip(skin.Weapon), IdleClip(skin.Weapon), type.Stats.Mounted ? "ride" : "walk");
         }
+
+        /// <summary>보급 수레 (짐말 + 두 바퀴 수레). loaded 면 짐 자루까지, 빈 수레는 짐을 뺀다.</summary>
+        public static Mesh BuildCart(bool loaded, int lod = 0)
+        {
+            var b = new Builder(UnitModelData.Shared, true, Mathf.Clamp(lod, 0, LodCount - 1));
+            b.MakeCart(loaded);
+            return b.ToMesh($"Unit_cart_{(loaded ? "loaded" : "empty")}_L{lod}", "atk_1h_stab", "idle", "ride");
+        }
+
+        /// <summary>
+        /// 병종 몸집 배율 (R10 ③): 중장갑은 크고 가벼운 병종·일꾼은 작게 → 기본 줌(유닛 약 11px)에서도 무리의 무게가 읽힌다.
+        /// 보이는 크기만 바꾸고 규칙(충돌 반경·사거리)은 그대로다.
+        /// </summary>
+        public static float BodyScale(UnitType type)
+        {
+            if (type.Id == UnitCatalog.Worker.Id) return 0.92f;
+            return type.Stats.Armor switch { ArmorType.Light => 0.96f, ArmorType.Medium => 1.02f, _ => 1.12f };
+        }
+
+        /// <summary>무기 굵기 배율 (R10 ③): 멀리 볼수록 굵게 그려 창·칼·활이 한두 픽셀로 사라지지 않게.</summary>
+        public static float WeaponScale(int lod) => lod switch { 0 => 1.12f, 1 => 1.3f, _ => 1.5f };
 
         /// <summary>무기별 공격 동작 이름 (units.bytes 의 동작 묶음).</summary>
         public static string AttackClip(SkinWeapon w) => w switch
@@ -100,8 +126,15 @@ namespace PJ1.Presentation
                 if (_mounted)
                 {
                     Add("Horse_" + s.Mount switch { SkinMount.Black => "black", SkinMount.White => "white", SkinMount.Dun => "dun", _ => "bay" });
-                    Add("Saddle");
+                    Caparison();
                 }
+            }
+
+            public void MakeCart(bool loaded)
+            {
+                Add("Horse_dun");
+                Add("Cart");
+                if (loaded) Add("Cart_Load");
             }
 
             // ── 부위 고르기 ───────────────────────────
@@ -114,12 +147,13 @@ namespace PJ1.Presentation
                     case SkinHead.Headband: Add("Barbarian_Head"); Headband(); break;
                     case SkinHead.Hood: Add("RogueHooded_Head"); break;
                     case SkinHead.StrawHat: Add("Rogue_Head"); StrawHat(); break;
-                    case SkinHead.Cap: if (_lod < 2) Add("Knight_Head"); Add("Knight_Helmet"); break;   // 멀리서는 줄인 투구 밖으로 얼굴이 비치지 않게 뺀다
+                    case SkinHead.Cap: if (_lod < 2) Add("Knight_Head"); Add("Knight_Helmet"); HelmetBand(); break;   // 멀리서는 줄인 투구 밖으로 얼굴이 비치지 않게 뺀다
                     case SkinHead.Kettle: Add("Knight_Head"); KettleHat(); break;
                     default:
                         if (_lod == 0) Add("Knight_Head");   // 멀리서는 투구 안의 얼굴을 뺀다 (줄인 투구 사이로 비치지 않게)
                         Add("Knight_Helmet");
                         Add("Knight_HelmetVisor");
+                        HelmetBand();
                         if (h == SkinHead.PlumedHelm) Plume();
                         break;
                 }
@@ -132,16 +166,17 @@ namespace PJ1.Presentation
                     case SkinTop.Tunic: Body("Rogue"); break;
                     case SkinTop.Leather: Body("Ranger"); break;
                     case SkinTop.Cloak: Body("RogueHooded"); break;
-                    case SkinTop.Chain: Body("Knight", metal: DarkMetal); break;
-                    case SkinTop.Scale: Body("Knight", metal: Bronze); break;
-                    case SkinTop.Plate: Body("Knight"); break;
+                    case SkinTop.Chain: Body("Knight", metal: DarkMetal, tabard: true); break;
+                    case SkinTop.Scale: Body("Knight", metal: Bronze, tabard: true); break;
+                    case SkinTop.Plate: Body("Knight", tabard: true); break;
                     default: Body("Knight", teamMetal: true); break;   // 판금 위 겉옷: 몸통 판금을 팀 색으로
                 }
             }
 
-            private void Body(string who, Color? metal = null, bool teamMetal = false)
+            /// <summary>tabard: 몸통 가슴~배(높이 <see cref="TabardMinY"/>~<see cref="TabardMaxY"/>)의 금속을 팀 색 겉옷 천으로 (R10 ①, 어깨·허리 아래는 갑옷 그대로).</summary>
+            private void Body(string who, Color? metal = null, bool teamMetal = false, bool tabard = false)
             {
-                Add(who + "_Body", metal, teamMetal);
+                Add(who + "_Body", metal, teamMetal, tabard);
                 Add(who + "_ArmLeft", metal);
                 Add(who + "_ArmRight", metal);
                 Add(who + "_Cape");   // 망토는 모든 병종이 팀 색 (멀리서도 편이 보이게)
@@ -186,7 +221,7 @@ namespace PJ1.Presentation
             private void Shield(SkinShield s)
             {
                 if (s == SkinShield.None) return;
-                Held(s switch { SkinShield.Round => "shield_round_color", SkinShield.Kite => "shield_badge_color", _ => "shield_square_color" }, false);
+                Held(s switch { SkinShield.Round => "shield_round_color", SkinShield.Kite => "shield_badge_color", _ => "shield_square_color" }, false, teamFace: true);
             }
 
             // ── 부품 붙이기 ───────────────────────────
@@ -194,7 +229,7 @@ namespace PJ1.Presentation
             private int HumanBone(int b) => _mounted ? b + _d.MountedOffset : b;
 
             /// <summary>사람·말 부품을 그대로. metal 이 있으면 채도 낮은 회색(금속) 칸을 그 색으로 바꾸고, teamMetal 이면 팀 색으로.</summary>
-            private void Add(string name, Color? metal = null, bool teamMetal = false)
+            private void Add(string name, Color? metal = null, bool teamMetal = false, bool tabard = false)
             {
                 if (!_d.Parts.TryGetValue(name, out var part)) return;   // 없는 부품(예: 망토 없는 캐릭터)은 건너뛴다
                 var l = part.Lods[Mathf.Min(_lod, part.Lods.Length - 1)];
@@ -202,17 +237,18 @@ namespace PJ1.Presentation
                 for (int v = 0; v < l.Positions.Length; v++)
                 {
                     var c = l.Colors[v];
-                    if ((metal.HasValue || teamMetal) && c.a < 128 && IsMetal(c))
+                    var p = l.Positions[v];
+                    if ((metal.HasValue || teamMetal || tabard) && c.a < 128 && IsMetal(c))
                     {
                         float lum = Mathf.Max(c.r, Mathf.Max(c.g, c.b)) / 255f;
-                        if (teamMetal) c = new Color32((byte)(lum * 255), (byte)(lum * 255), (byte)(lum * 255), 255);
-                        else
+                        if (teamMetal || (tabard && p.y >= TabardMinY && p.y <= TabardMaxY)) c = TeamShade(lum);
+                        else if (metal.HasValue)
                         {
                             var m = metal.Value * (lum / 0.6f);
                             c = new Color32((byte)Mathf.Clamp(m.r * 255, 0, 255), (byte)Mathf.Clamp(m.g * 255, 0, 255), (byte)Mathf.Clamp(m.b * 255, 0, 255), 0);
                         }
                     }
-                    _pos.Add(l.Positions[v]);
+                    _pos.Add(p);
                     _nrm.Add(l.Normals[v]);
                     _col.Add(c);
                     int b0 = l.Bones[v * 4], b1 = l.Bones[v * 4 + 1];
@@ -222,26 +258,77 @@ namespace PJ1.Presentation
                 foreach (int i in l.Indices) _idx.Add(baseV + i);
             }
 
+            private static Color32 TeamShade(float lum)
+            {
+                byte b = (byte)Mathf.Clamp(lum * 255f, 0f, 255f);
+                return new Color32(b, b, b, 255);
+            }
+
+            /// <summary>
+            /// 말 덮개 (R10 ①): 등에서 옆구리로 굽어 내려와 아래로 갈수록 퍼지는 팀 색 천 + 밝은 밑단.
+            /// 말 몸통 반폭은 뒤 0.34·가운데 0.27·앞 0.29, 등 높이 1.09~1.15 (그보다 조금 크게). 안장과 같은 뼈에 붙는다.
+            /// </summary>
+            private void Caparison()
+            {
+                if (!_d.Parts.TryGetValue("Saddle", out var saddle)) return;
+                int bone = saddle.Lods[0].Bones[0];
+                _local = Matrix4x4.identity;
+                _localBone = saddle.Kind == 0 ? HumanBone(bone) : bone;
+                float[] z = { -0.6f, -0.32f, -0.02f, 0.28f };
+                float[] wide = { 0.35f, 0.38f, 0.33f, 0.31f };
+                float[] back = { 1.14f, 1.19f, 1.17f, 1.2f };
+                float[] hem = { 0.8f, 0.68f, 0.76f, 0.7f };   // 물결 밑단
+                var cloth = new Color(0.86f, 0.86f, 0.86f);
+                for (int side = -1; side <= 1; side += 2)
+                    for (int r = 0; r + 1 < z.Length; r++)
+                    {
+                        Vector3 P(int row, int k)
+                        {
+                            float w = wide[row] * side;
+                            return k switch
+                            {
+                                0 => new Vector3(0, back[row], z[row]),
+                                1 => new Vector3(w * 0.6f, back[row] - 0.05f, z[row]),
+                                2 => new Vector3(w, 0.98f, z[row]),
+                                3 => new Vector3(w * 1.08f, hem[row] + 0.06f, z[row]),
+                                _ => new Vector3(w * 1.11f, hem[row], z[row]),
+                            };
+                        }
+                        for (int k = 0; k < 4; k++)
+                        {
+                            bool trim = k == 3;
+                            var col = trim ? new Color(0.9f, 0.82f, 0.62f) : cloth;
+                            if (side > 0) Quad(P(r, k), P(r + 1, k), P(r + 1, k + 1), P(r, k + 1), col, !trim);
+                            else Quad(P(r + 1, k), P(r, k), P(r, k + 1), P(r + 1, k + 1), col, !trim);
+                        }
+                    }
+            }
+
             private static bool IsMetal(Color32 c)
             {
                 int mx = Mathf.Max(c.r, Mathf.Max(c.g, c.b)), mn = Mathf.Min(c.r, Mathf.Min(c.g, c.b));
                 return mx > 60 && mx - mn < 40;   // 채도 낮은 회색 (판금)
             }
 
-            /// <summary>손에 쥐는 물건 (오른손 = handslot.r). 부품 좌표는 손잡이 뼈 기준.</summary>
-            private void Held(string name, bool right, float scale = 1f)
+            /// <summary>손에 쥐는 물건 (오른손 = handslot.r). 부품 좌표는 손잡이 뼈 기준.
+            /// teamFace: 방패 바깥면(+Z 를 보는 면)의 어두운 칸을 팀 색으로, 밝은 금속 장식(징·테)만 남긴다 (R10 ①).</summary>
+            private void Held(string name, bool right, float scale = 1f, bool teamFace = false)
             {
                 if (!_d.Parts.TryGetValue(name, out var part)) return;
                 var l = part.Lods[Mathf.Min(_lod, part.Lods.Length - 1)];
                 int bone = _d.Bone(right ? "handslot.r" : "handslot.l");
-                var m = _d.HumanBind[bone] * Matrix4x4.Scale(Vector3.one * scale);
+                // 방패(teamFace)는 반만 키운다: 몸을 다 가리지 않게
+                float k = WeaponScale(_lod);
+                var m = _d.HumanBind[bone] * Matrix4x4.Scale(Vector3.one * (scale * (teamFace ? 1f + (k - 1f) * 0.5f : k)));
                 int hb = HumanBone(bone);
                 int baseV = _pos.Count;
                 for (int v = 0; v < l.Positions.Length; v++)
                 {
                     _pos.Add(m.MultiplyPoint3x4(l.Positions[v]));
                     _nrm.Add(m.MultiplyVector(l.Normals[v]).normalized);
-                    _col.Add(l.Colors[v]);
+                    var c = l.Colors[v];
+                    if (teamFace && c.a < 128 && l.Normals[v].z > 0.5f && Mathf.Max(c.r, Mathf.Max(c.g, c.b)) < ShieldTrimMin) c = TeamShade(Mathf.Max(c.r, Mathf.Max(c.g, c.b)) / 255f * 1.2f);
+                    _col.Add(c);
                     _bones.Add(new Vector4(hb, hb, 1f, 0));
                 }
                 foreach (int i in l.Indices) _idx.Add(baseV + i);
@@ -316,6 +403,9 @@ namespace PJ1.Presentation
             private void ProcWeapon(SkinWeapon w)
             {
                 Begin("handslot.r");
+                // 굵기는 배율대로, 길이는 조금만 (창이 옆 부대원까지 닿지 않게)
+                float thick = WeaponScale(_lod);
+                _local *= Matrix4x4.Scale(new Vector3(thick, 1f + (thick - 1f) * 0.2f, thick));
                 switch (w)
                 {
                     case SkinWeapon.Spear:
@@ -335,7 +425,7 @@ namespace PJ1.Presentation
                         Bar(new Vector3(0, -0.9f, 0), new Vector3(0, 2.4f, 0), 0.11f, Wood);
                         Cone(new Vector3(0, 2.4f, 0), 6, 0.08f, 0.35f, Metal);
                         Frustum(new Vector3(0, 0.15f, 0), 6, 0.08f, 0f, 0.2f, 0.25f, DarkMetal, false);   // 손 가리개
-                        Quad(new Vector3(0, 2.15f, 0), new Vector3(0, 1.75f, 0), new Vector3(0, 1.82f, -0.28f), new Vector3(0, 2.1f, -0.22f), Color.white, true);   // 팀 깃발
+                        Quad(new Vector3(0, 2.15f, 0), new Vector3(0, 1.75f, 0), new Vector3(0, 1.82f, 0.28f), new Vector3(0, 2.1f, 0.22f), Color.white, true);   // 팀 깃발 (-Z 는 말 머리에 겹쳐 +Z 로, R10b)
                         break;
                     case SkinWeapon.Saber:
                         Grip(0.22f);
@@ -404,7 +494,8 @@ namespace PJ1.Presentation
             private void Headband()
             {
                 Begin("head");
-                Frustum(new Vector3(0, 0, 0.02f), 10, 0.44f, 0.42f, 0.44f, 0.52f, Color.white, false, true);
+                float r = Simple ? 0.41f : 0.368f;   // 머리 반지름 0.35 에 붙게 (0.44 는 떠서 틈으로 배경이 보였다, R10b). 멀리서는 6각이라 조금 넓게
+                Frustum(Vector3.zero, 12, r, 0.42f, r, 0.57f, Color.white, false, true);
             }
 
             private void StrawHat()
@@ -415,11 +506,20 @@ namespace PJ1.Presentation
                 Frustum(new Vector3(0, 0, 0), 10, 0.41f, 0.6f, 0.38f, 0.66f, Color.white, false, true);   // 팀 색 띠
             }
 
+            /// <summary>투구에 두른 팀 색 천 (R10a: 위에서 보면 회색 투구가 가장 큰 면이라 중장갑의 편이 안 읽혔다).</summary>
+            private void HelmetBand()
+            {
+                Begin("head");
+                float k = Simple ? 1.12f : 1f;   // 멀리서는 6각이라 안으로 파고들지 않게 넓힌다
+                Frustum(new Vector3(0, 0, 0.02f), 12, 0.45f * k, 0.56f, 0.4f * k, 0.8f, Color.white, false, true);
+            }
+
             private void KettleHat()
             {
                 Begin("head");
                 Frustum(new Vector3(0, 0, 0), 12, 0.7f, 0.6f, 0.46f, 0.66f, DarkMetal, false);
                 Frustum(new Vector3(0, 0, 0), 10, 0.46f, 0.62f, 0.3f, 0.95f, Metal, true);
+                Frustum(new Vector3(0, 0, 0), 10, 0.47f, 0.66f, 0.4f, 0.8f, Color.white, false, true);   // 팀 색 띠
             }
 
             private void Plume()

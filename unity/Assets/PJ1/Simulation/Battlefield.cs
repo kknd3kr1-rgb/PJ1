@@ -717,6 +717,7 @@ namespace PJ1.Simulation
             }
             EntityManager.CompleteAllTrackedJobs();
             CollectDead();
+            LootDeadCarts();   // 보급 수레 약탈 (13-2 2단계)
             UpdateVeterancy();   // 처치 집계·부대 숙련 (13-6 A)
             Changed();
 

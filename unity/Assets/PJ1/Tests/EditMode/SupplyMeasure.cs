@@ -40,7 +40,7 @@ namespace PJ1.Tests
             if (!On) return;
             Report.Clear();
             Report.Append("# 보급망 측정 (테스트 세션)\n\n## ① 성능: 4팀 × 2,000기, 보급 판정(30틱마다) 비용\n\n");
-            Report.Append("| 팀당 보급 건물 | 보급원(4팀 합) | 가장 느린 틱 중앙값 ms (위상) | 다른 틱 중앙값 ms | 차이 ms | 부대 정리 틱 차이 | 정찰 팀 틱 차이 | 보급 판정 틱 차이 | SupplySourcesOf 1회 ms |\n|---|---|---|---|---|---|---|---|---|\n");
+            Report.Append("| 팀당 보급 건물 | 보급원(4팀 합) | 가장 느린 틱 중앙값 ms (위상) | 다른 틱 중앙값 ms | 차이 ms | 부대 정리 틱 차이 | 정찰 팀 틱 차이 | 보급 판정 틱 차이 | 시야 갱신 틱(위상 1) 차이 | SupplySourcesOf 1회 ms |\n|---|---|---|---|---|---|---|---|---|---|\n");
             foreach (int perTeam in new[] { 1, 5, 20, 60 })
             {
                 using var field = new Battlefield(new TerrainMap(400, 400, 2f));
@@ -71,7 +71,7 @@ namespace PJ1.Tests
                 var sw = new Stopwatch();
                 for (int i = 0; i < EconomyRules.SupplyIntervalTicks * 40; i++)
                 {
-                    int k = field.TickNumber % EconomyRules.SupplyIntervalTicks;
+                    int k = (field.TickNumber + 1) % EconomyRules.SupplyIntervalTicks;   // Tick() 이 번호를 먼저 올리므로, 이번에 돌 틱의 위상
                     sw.Restart();
                     field.Tick();
                     phase[k].Add(sw.Elapsed.TotalMilliseconds);
@@ -87,7 +87,7 @@ namespace PJ1.Tests
                 for (byte t = 0; t < 4; t++) sources += field.SupplySourcesOf(t).Count;
                 double sourcesMs = sw.Elapsed.TotalMilliseconds / 4;
 
-                string line = $"| {perTeam} | {sources} | {supplyMed:F2} ({slowest}) | {otherMed:F2} | {supplyMed - otherMed:F2} | {squadDiff:F2} | {scoutDiff:F2} | {supplyDiff:F2} | {sourcesMs:F3} |";
+                string line = $"| {perTeam} | {sources} | {supplyMed:F2} ({slowest}) | {otherMed:F2} | {supplyMed - otherMed:F2} | {squadDiff:F2} | {scoutDiff:F2} | {supplyDiff:F2} | {meds[1] - otherMed:F2} | {sourcesMs:F3} |";
                 Report.Append(line + "\n");
                 UnityEngine.Debug.Log($"[supply] {line}");
             }

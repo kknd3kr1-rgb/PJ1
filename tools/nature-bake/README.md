@@ -7,6 +7,13 @@
 python -I lod.py <nature_full.bytes> <게임용 nature.bytes>
 ```
 
+## 지형 소품 (R8, props.bytes)
+bake.py 에 `--models A,B,...` 를 주면 고른 모델만 굽는다. 소품 원본을 구운 뒤 props.py 가 LOD0(줌인)·LOD1(기본 줌, 큰 소품만) 판을 `Resources/PJ1/props.bytes` 로 쓴다 (형식 PJN1 그대로, 읽기 PropRenderer → NatureModels.Read). 모델 목록·삼각형 목표는 props.py 의 PROPS, 순서·이름은 PropRenderer.Kinds 와 맞춘다.
+```
+python -I bake.py <원본 glTF 폴더> ../../unity/Logs/PropBake/props_full.bytes ../../unity/Logs/PropBake/props_full.txt --models Rock_Medium_1,Rock_Medium_2,Rock_Medium_3,Pebble_Round_1,Pebble_Round_3,Pebble_Square_4,Bush_Common,Bush_Common_Flowers,Grass_Common_Tall,Grass_Common_Short,Grass_Wispy_Tall,Fern_1,Plant_1_Big,Flower_3_Group,Flower_4_Group
+python -I props.py ../../unity/Logs/PropBake/props_full.bytes ../../unity/Assets/PJ1/Presentation/Resources/PJ1/props.bytes
+```
+
 ## 원본
 Quaternius **Stylized Nature MegaKit** (CC0, 출처는 docs/asset-credits.md). `glTF/*.gltf` + `.bin` + 텍스처 png 가 한 폴더에 있어야 한다 (예: `C:\Users\user\Desktop\PJ1-assets-raw\nature\glTF`). 원본은 읽기만 한다.
 

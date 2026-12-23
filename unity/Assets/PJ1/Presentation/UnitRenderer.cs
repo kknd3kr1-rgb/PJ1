@@ -101,7 +101,7 @@ namespace PJ1.Presentation
                 {
                     Position = d.Position,
                     Yaw = math.atan2(d.Facing.x, d.Facing.y),
-                    Type = math.clamp(d.TypeId, 0, math.max(0, _typeCount - 1)),
+                    Type = d.TypeId == SupplyCartRules.TypeId ? _typeCount - CartMeshes : math.clamp(d.TypeId, 0, math.max(0, _typeCount - CartMeshes - 1)),
                     Team = d.Team,
                     Time = now,
                 };
@@ -130,12 +130,29 @@ namespace PJ1.Presentation
         private TerrainRenderer _terrain;
         private RtsCameraController _camera;
         private MultiMeshBatch[] _batches;
+        private MultiMeshBatch[] _silhouettes;   // 가려졌을 만한 유닛만 (R10 ②)
+        private Material _silhouette;
+        private NativeArray<InstanceData> _silSorted;
+        private NativeArray<byte> _hidden;
+        private NativeArray<int> _silStarts;
+        // 가림 지도: 칸마다 가리는 것의 꼭대기 높이 (월드 y). _occGround = 지형·숲, _occTop = 거기에 바위·건물을 더한 것
+        private NativeArray<float> _occGround, _occTop;
+        private float _occMax;
+        private int _occVersion = -1;
+        private RectInt _occDirty;
+        /// <summary>바위·건물 자리를 읽을 소품 렌더러. 없으면 실루엣은 모든 유닛에 그린다.</summary>
+        public PropRenderer Props { get; set; }
+        /// <summary>이번 프레임에 실루엣을 그린 유닛 수.</summary>
+        public int SilhouetteCount { get; private set; }
+        /// <summary>가림 지도의 나무·건물 높이 (m, 넉넉하게).</summary>
+        public const float TreeOccluderHeight = 7f, BuildingOccluderHeight = 8f;
         private NativeArray<InstanceData> _instances, _sorted;
         private NativeArray<int> _keys, _starts;
         private int _typeCount;
         private EntityQuery _units;
         private World _queryWorld;
         private NativeArray<float4> _teamColors;
+        private NativeArray<float> _typeScales;     // 병종마다 몸집 배율 (R10 ③)
         private NativeArray<float2> _attackClips;   // 메시 번호마다 (공격 동작 길이 초, 맞는 순간 0~1)
         private NativeArray<byte> _noVision;
         // 맞음 표시: 엔티티 번호마다 지난 프레임 체력·판 번호·마지막으로 맞은 시각
@@ -149,6 +166,8 @@ namespace PJ1.Presentation
         private MultiMeshBatch _loadBatch;
         private InstanceBatch _shadowBatch;   // 발밑 둥근 그림자 (그래픽 2단계, 그리기 호출 1번)
         private int _workerType;
+        /// <summary>병종 메시 뒤에 붙는 보급 수레 메시 수 (빈 것, 실은 것).</summary>
+        private const int CartMeshes = 2;
         public const byte WorkGathering = 1, WorkCarrying = 2, WorkStone = 4;
         /// <summary>이번 프레임에 그린 일꾼 짐 수.</summary>
         public int LoadsDrawn => _loadCount.IsCreated ? _loadCount[0] : 0;
@@ -176,6 +195,17 @@ namespace PJ1.Presentation
         public static float Lunge(float progress, float impact) =>
             progress >= 1f ? 0f : math.exp(-math.square((progress - impact) / 0.15f));
 
+        /// <summary>가려진 유닛 실루엣 재질 (PJ1/UnitSilhouette, 뼈 텍스처는 유닛 재질과 같다).</summary>
+        public static Material CreateSilhouetteMaterial()
+        {
+            var m = new Material(Resources.Load<Shader>("PJ1/UnitSilhouette")) { name = "PJ1 Unit Silhouette", renderQueue = SilhouetteQueue };
+            UnitMeshes.ApplyMaterial(m);
+            return m;
+        }
+
+        /// <summary>실루엣 그리는 차례: 불투명(나무·건물·지형·유닛 2000) 뒤, 투명 앞.</summary>
+        public const int SilhouetteQueue = 2460;
+
         public void Init(TerrainRenderer terrain, RtsCameraController camera)
         {
             _terrain = terrain;
@@ -183,6 +213,12 @@ namespace PJ1.Presentation
             var material = UnitMeshes.CreateMaterial();
             _batches = new MultiMeshBatch[UnitMeshes.LodCount];
             for (int l = 0; l < _batches.Length; l++) _batches[l] = new MultiMeshBatch(BuildMeshes(l), material);
+            _silhouette = CreateSilhouetteMaterial();
+            _silhouettes = new MultiMeshBatch[UnitMeshes.LodCount];
+            for (int l = 1; l < _silhouettes.Length; l++) _silhouettes[l] = new MultiMeshBatch(_batches[l].Meshes, _silhouette);   // 단색이라 가까워도 LOD1 이면 된다
+            _silStarts = new NativeArray<int>(_batches[0].MeshCount + 1, Allocator.Persistent);
+            _occDirty = new RectInt(0, 0, terrain.Map.Width, terrain.Map.Height);
+            terrain.CellsChanged += MarkOccluders;
             _starts = new NativeArray<int>(_batches[0].MeshCount + 1, Allocator.Persistent);
             _teamColors = new NativeArray<float4>(TeamColors.Length, Allocator.Persistent);
             for (int i = 0; i < TeamColors.Length; i++)
@@ -190,6 +226,8 @@ namespace PJ1.Presentation
                 var c = TeamColors[i].linear;
                 _teamColors[i] = new float4(c.r, c.g, c.b, VisualScale);
             }
+            _typeScales = new NativeArray<float>(_typeCount, Allocator.Persistent);
+            for (int i = 0; i < _typeCount; i++) _typeScales[i] = i < UnitCatalog.All.Count ? UnitMeshes.BodyScale(UnitCatalog.All[i]) : 1f;
             _noVision = new NativeArray<byte>(0, Allocator.Persistent);
             _corpseCountOut = new NativeArray<int>(1, Allocator.Persistent);
             _workerType = UnitCatalog.Worker.Id;
@@ -252,11 +290,13 @@ namespace PJ1.Presentation
             int need = total + _corpseCount;
             if (!_instances.IsCreated || _instances.Length < need)
             {
-                if (_instances.IsCreated) { _instances.Dispose(); _sorted.Dispose(); _keys.Dispose(); }
+                if (_instances.IsCreated) { _instances.Dispose(); _sorted.Dispose(); _keys.Dispose(); _silSorted.Dispose(); _hidden.Dispose(); }
                 int cap = math.max(1024, math.ceilpow2(need));
                 _instances = new NativeArray<InstanceData>(cap, Allocator.Persistent);
                 _sorted = new NativeArray<InstanceData>(cap, Allocator.Persistent);
                 _keys = new NativeArray<int>(cap, Allocator.Persistent);
+                _silSorted = new NativeArray<InstanceData>(cap, Allocator.Persistent);
+                _hidden = new NativeArray<byte>(cap, Allocator.Persistent);
             }
 
             var entities = _units.ToEntityArray(Allocator.TempJob);
@@ -288,6 +328,11 @@ namespace PJ1.Presentation
             int workers = 0;
             for (int i = 0; i < entities.Length; i++)
             {
+                if (workerCores[i].TypeId == SupplyCartRules.TypeId)   // 보급 수레: 짐이 있으면 실은 모양
+                {
+                    _work[entities[i].Index] = field.CartLoad(entities[i]) > 1f ? WorkCarrying : (byte)0;
+                    continue;
+                }
                 if (workerCores[i].TypeId != _workerType) continue;
                 var e = entities[i];
                 byte w = 0;
@@ -312,7 +357,11 @@ namespace PJ1.Presentation
             }
 
             var view = _camera.VisibleGround(3f);
-            var count = new NativeArray<int>(1, Allocator.TempJob);
+            var count = new NativeArray<int>(2, Allocator.TempJob);   // [0] 그린 유닛, [1] 실루엣
+            bool silhouettes = GraphicsOptions.Silhouettes;
+            UpdateOccluders(silhouettes);
+            float3 look = _camera.Camera.transform.forward;
+            float flat = math.max(math.length(look.xz), 1e-3f);
             {
                 var vision = ViewerTeam >= 0 ? field.VisionOf((byte)ViewerTeam).States : _noVision.AsReadOnly();
                 var positions = _units.ToComponentDataArray<Position>(Allocator.TempJob);
@@ -335,11 +384,14 @@ namespace PJ1.Presentation
                     TypeCount = _typeCount,
                     Alpha = math.saturate(TickAlpha),
                     Viewer = ViewerTeam, Vision = vision,
-                    TeamColors = _teamColors, AttackClips = _attackClips,
+                    TeamColors = _teamColors, AttackClips = _attackClips, TypeScales = _typeScales,
                     Corner = _terrain.CornerHeights,
                     MapW = _terrain.Map.Width, MapH = _terrain.Map.Height, CellSize = _terrain.Map.CellSize,
                     ViewMin = new float2(view.xMin, view.yMin), ViewMax = new float2(view.xMax, view.yMax),
                     Out = _instances, Keys = _keys, Sorted = _sorted, MeshStarts = _starts, Count = count,
+                    Silhouettes = silhouettes, MaskOccluders = Props != null, OccTop = _occTop, OccMax = _occMax,
+                    ToCamera = -look.xz / flat, RaySlope = -look.y / flat,
+                    Hidden = _hidden, SilSorted = _silSorted, SilStarts = _silStarts,
                 }.Run();
                 positions.Dispose(); starts.Dispose(); teams.Dispose(); facings.Dispose();
                 motions.Dispose(); combats.Dispose(); stealths.Dispose(); cores.Dispose();
@@ -349,14 +401,89 @@ namespace PJ1.Presentation
             entities.Dispose();
             CorpseCount = _corpseCountOut[0];
             DrawnCount = count[0];
+            SilhouetteCount = count[1];
             count.Dispose();
             if (DrawnCount == 0) return;
             Lod = ChooseLod(_camera.Camera, DrawnCount);
             var center = new Vector3(view.center.x, 0, view.center.y);
             _batches[Lod].Draw(_sorted, DrawnCount, _starts, new Bounds(center, new Vector3(view.width, 40f, view.height)));
+            _silhouettes[math.max(Lod, 1)].Draw(_silSorted, SilhouetteCount, _silStarts, new Bounds(center, new Vector3(view.width, 40f, view.height)));   // 가려진 유닛 (ESC 옵션창에서 끔)
             _shadowBatch.Upload(_sorted, GraphicsOptions.Shadows ? DrawnCount : 0);   // 그림자 끄기 (ESC 옵션창)
             _shadowBatch.Draw(new Bounds(center, new Vector3(view.width, 40f, view.height)));
             if (_loadCount[0] > 0) _loadBatch.Draw(_loadsSorted, _loadCount[0], _loadStarts, new Bounds(center, new Vector3(view.width, 40f, view.height)));
+        }
+
+        private void MarkOccluders(RectInt changed)
+        {
+            if (_occDirty.width <= 0) { _occDirty = changed; return; }
+            int x0 = math.min(_occDirty.xMin, changed.xMin), y0 = math.min(_occDirty.yMin, changed.yMin);
+            _occDirty = new RectInt(x0, y0, math.max(_occDirty.xMax, changed.xMax) - x0, math.max(_occDirty.yMax, changed.yMax) - y0);
+        }
+
+        /// <summary>가림 지도를 바뀐 만큼만 고친다: 지형·숲은 바뀐 칸 둘레만, 바위·건물은 바뀌었을 때 다시 얹는다.</summary>
+        private void UpdateOccluders(bool update)
+        {
+            var map = _terrain.Map;
+            int w = map.Width, h = map.Height;
+            if (!_occGround.IsCreated)
+            {
+                _occGround = new NativeArray<float>(w * h, Allocator.Persistent);
+                _occTop = new NativeArray<float>(w * h, Allocator.Persistent);
+            }
+            if (!update) return;   // 배열은 Job 에 늘 넣어야 해서 만들기만 한다
+            int version = Props != null ? Props.OccluderVersion : 0;
+            if (_occDirty.width <= 0 && version == _occVersion) return;
+            var corner = _terrain.CornerHeights;
+            // 나무는 칸 밖으로 수관이 나가므로 이웃 칸까지 (바뀐 칸의 이웃도 다시)
+            for (int y = math.max(_occDirty.yMin - 1, 0); y < math.min(_occDirty.yMax + 1, h) && _occDirty.width > 0; y++)
+                for (int x = math.max(_occDirty.xMin - 1, 0); x < math.min(_occDirty.xMax + 1, w); x++)
+                {
+                    int c = y * (w + 1) + x;
+                    float top = math.max(math.max(corner[c], corner[c + 1]), math.max(corner[c + w + 1], corner[c + w + 2]));
+                    bool tree = false;
+                    for (int yy = y - 1; yy <= y + 1 && !tree; yy++)
+                        for (int xx = x - 1; xx <= x + 1 && !tree; xx++) tree = map.InBounds(xx, yy) && map[xx, yy] == TerrainType.Forest;
+                    _occGround[y * w + x] = tree ? top + TreeOccluderHeight : top;
+                }
+            _occDirty = default;
+            _occVersion = version;
+            NativeArray<float>.Copy(_occGround, _occTop);
+            if (Props != null)
+            {
+                Props.EachRock(r => RaiseOccluder(map, r.xy, 1f, r.z));
+                foreach (var b in Props.BuildingList) RaiseOccluder(map, b.xy, b.z + 1f, _terrain.HeightAt(b.xy) + BuildingOccluderHeight);
+            }
+            _occMax = float.MinValue;
+            for (int i = 0; i < _occTop.Length; i++) _occMax = math.max(_occMax, _occTop[i]);
+        }
+
+        private void RaiseOccluder(TerrainMap map, float2 p, float radius, float top)
+        {
+            var c0 = map.CellOf(p - radius);
+            var c1 = map.CellOf(p + radius);
+            for (int y = math.max(c0.y, 0); y <= math.min(c1.y, map.Height - 1); y++)
+                for (int x = math.max(c0.x, 0); x <= math.min(c1.x, map.Width - 1); x++)
+                    _occTop[y * map.Width + x] = math.max(_occTop[y * map.Width + x], top);
+        }
+
+        /// <summary>
+        /// 발밑 p(높이 y)에서 카메라 쪽으로 가며, 시선보다 높이 솟은 칸이 하나라도 있으면 true (가려졌을 수 있음, 넉넉하게 잡는다).
+        /// 실제로 가려진 픽셀만 그리는 일은 셰이더의 깊이 비교가 한다. slope = 시선이 1m 갈 때 오르는 높이.
+        /// </summary>
+        public static bool MaybeHidden(NativeArray<float> top, float topMax, int w, int h, float cell, float2 p, float y, float2 toCamera, float slope)
+        {
+            float step = cell * 0.7f, half = 0.5f * cell;
+            float ray = y + 0.3f, rise = math.max(step * slope, 0.05f);   // 0.3: 평평한 땅의 작은 굴곡은 무시
+            float2 at = p;
+            while (ray < topMax)
+            {
+                int cx = (int)math.floor((at.x + w * half) / cell), cy = (int)math.floor((at.y + h * half) / cell);
+                if (cx < 0 || cy < 0 || cx >= w || cy >= h) return false;
+                if (top[cy * w + cx] > ray) return true;
+                at += toCamera * step;
+                ray += rise;
+            }
+            return false;
         }
 
         /// <summary>유닛 1m 가 화면에서 몇 픽셀인지와 그릴 유닛 수로 LOD 를 고른다.</summary>
@@ -371,11 +498,16 @@ namespace PJ1.Presentation
 
         private void OnDestroy()
         {
+            if (_terrain != null) _terrain.CellsChanged -= MarkOccluders;
             if (_batches != null) foreach (var b in _batches) b?.Dispose();
-            if (_instances.IsCreated) { _instances.Dispose(); _sorted.Dispose(); _keys.Dispose(); }
+            if (_silhouettes != null) foreach (var b in _silhouettes) b?.Dispose();
+            if (_silStarts.IsCreated) _silStarts.Dispose();
+            if (_occGround.IsCreated) { _occGround.Dispose(); _occTop.Dispose(); }
+            if (_instances.IsCreated) { _instances.Dispose(); _sorted.Dispose(); _keys.Dispose(); _silSorted.Dispose(); _hidden.Dispose(); }
             if (_starts.IsCreated) _starts.Dispose();
             if (_teamColors.IsCreated) _teamColors.Dispose();
             if (_attackClips.IsCreated) _attackClips.Dispose();
+            if (_typeScales.IsCreated) _typeScales.Dispose();
             if (_noVision.IsCreated) _noVision.Dispose();
             if (_lastHp.IsCreated) { _lastHp.Dispose(); _hitTime.Dispose(); _lastVersion.Dispose(); }
             if (_corpses.IsCreated) _corpses.Dispose();
@@ -417,6 +549,7 @@ namespace PJ1.Presentation
             [ReadOnly] public NativeArray<byte>.ReadOnly Vision;   // 길이 0 이면 안개 없음
             [ReadOnly] public NativeArray<float4> TeamColors;
             [ReadOnly] public NativeArray<float2> AttackClips;
+            [ReadOnly] public NativeArray<float> TypeScales;
             [ReadOnly] public NativeArray<float> Corner;
             public int MapW, MapH;
             public float CellSize;
@@ -424,6 +557,14 @@ namespace PJ1.Presentation
             public NativeArray<InstanceData> Out, Sorted;
             public NativeArray<int> Keys, MeshStarts;   // Keys = 개체별 메시 번호, MeshStarts = 메시별 시작 위치 (길이 메시 수 + 1)
             public NativeArray<int> Count;
+            // 가려진 유닛 실루엣 (R10 ②): 앞에 솟은 칸이 있는 유닛만 SilSorted 에 메시 순으로 담는다
+            public bool Silhouettes, MaskOccluders;
+            [ReadOnly] public NativeArray<float> OccTop;
+            public float OccMax, RaySlope;
+            public float2 ToCamera;
+            public NativeArray<byte> Hidden;
+            public NativeArray<InstanceData> SilSorted;
+            public NativeArray<int> SilStarts;
 
             public void Execute()
             {
@@ -458,14 +599,15 @@ namespace PJ1.Presentation
                     float yaw = math.atan2(f.x, f.y);
                     var motion = Motions[i];
                     var combat = Combats[i];
-                    int type = math.clamp(Cores[i].TypeId, 0, TypeCount - 1);   // 능력치로만 만든 유닛(-1)은 첫 병종 모양
+                    bool cart = Cores[i].TypeId == SupplyCartRules.TypeId;
+                    int type = cart ? TypeCount - CartMeshes + ((Work[e.Index] & WorkCarrying) != 0 ? 1 : 0) : math.clamp(Cores[i].TypeId, 0, TypeCount - CartMeshes - 1);   // 능력치로만 만든 유닛(-1)은 첫 병종 모양
                     int key = math.min(team, TeamColors.Length - 1) * TypeCount + type;
                     // 무기가 맞는 장면이 피해 순간(= 칼 궤적 효과)과 같도록 젖히기는 공격 전에, 마무리는 공격 뒤에
                     var clip = AttackClips[key];
                     float attack = AttackProgress(combat.Target != Entity.Null, motion.IsMoving, combat.TimeSinceAttack, combat.Cooldown,
                         Cores[i].Stats.AttackCooldown, clip.x, clip.y);
                     if (Cores[i].Stats.ProjectileSpeed <= 0f) p += f * (LungeMeters * Lunge(attack, clip.y));   // 근접: 맞는 순간 한 발 내딛기
-                    float stride = Cores[i].Stats.Mounted ? RideStrideLength : StrideLength;
+                    float stride = Cores[i].Stats.Mounted || cart ? RideStrideLength : StrideLength;
                     float phase = motion.DistanceTravelled / stride * 6.2831853f;
 
                     float h = TerrainRenderer.HeightAt(Corner, MapW, MapH, CellSize, p);
@@ -487,11 +629,12 @@ namespace PJ1.Presentation
                             };
                         }
                     }
+                    Hidden[n] = (byte)(Silhouettes && (!MaskOccluders || MaybeHidden(OccTop, OccMax, MapW, MapH, CellSize, p, h, ToCamera, RaySlope)) ? 1 : 0);
                     Keys[n] = key;
                     Out[n++] = new InstanceData
                     {
                         PosYaw = new float4(p.x, h, p.y, yaw),
-                        Color = TeamColors[math.min(team, TeamColors.Length - 1)],
+                        Color = TeamColors[math.min(team, TeamColors.Length - 1)] * new float4(1f, 1f, 1f, TypeScales[type]),
                         Anim = new float4(motion.IsMoving ? 1f : 0f, attack, phase, math.saturate(1f - (Now - HitTime[e.Index]) / HitReactSeconds)),
                     };
                 }
@@ -513,11 +656,12 @@ namespace PJ1.Presentation
                     float sink = math.saturate((age - CorpseSinkStart) / (CorpseSeconds - CorpseSinkStart)) * 0.7f;
                     float h = TerrainRenderer.HeightAt(Corner, MapW, MapH, CellSize, p) - sink;
                     int team = math.min(c.Team, TeamColors.Length - 1);
+                    Hidden[n] = 0;   // 시체는 비추지 않는다
                     Keys[n] = team * TypeCount + c.Type;
                     Out[n++] = new InstanceData
                     {
                         PosYaw = new float4(p.x, h, p.y, c.Yaw),
-                        Color = TeamColors[team],
+                        Color = TeamColors[team] * new float4(1f, 1f, 1f, TypeScales[c.Type]),
                         Anim = new float4(-1f, math.saturate(age / CorpseFallSeconds), 0f, 0f),
                     };
                 }
@@ -530,6 +674,16 @@ namespace PJ1.Presentation
                 for (int k = 0; k < ln; k++) LoadsSorted[LoadKeys[k] == 0 ? la++ : lb++] = Loads[k];
                 LoadCount[0] = ln;
                 Count[0] = n;
+
+                // 실루엣: 같은 메시 순서로 나누기
+                int sn = 0;
+                for (int m = 0; m < SilStarts.Length; m++) SilStarts[m] = 0;
+                for (int k = 0; k < n; k++) if (Hidden[k] != 0) { SilStarts[Keys[k] + 1]++; sn++; }
+                for (int m = 1; m < SilStarts.Length; m++) SilStarts[m] += SilStarts[m - 1];
+                for (int k = 0; k < n; k++) if (Hidden[k] != 0) SilSorted[SilStarts[Keys[k]]++] = Out[k];
+                for (int m = SilStarts.Length - 1; m > 0; m--) SilStarts[m] = SilStarts[m - 1];
+                SilStarts[0] = 0;
+                Count[1] = sn;
 
                 // 메시 번호 순으로 세어 나누기 (메시마다 버퍼 한 구간)
                 for (int m = 0; m < MeshStarts.Length; m++) MeshStarts[m] = 0;
@@ -552,7 +706,8 @@ namespace PJ1.Presentation
         private Mesh[] BuildMeshes(int lod)
         {
             var types = UnitCatalog.All;
-            _typeCount = types.Count;
+            _typeCount = types.Count + CartMeshes;   // 병종 뒤에 보급 수레 (빈 것, 실은 것)
+            var carts = new[] { UnitMeshes.BuildCart(false, lod), UnitMeshes.BuildCart(true, lod) };
             int teams = TeamColors.Length;
             var skins = Skins ?? SkinSettings.ForTeams(teams, ViewerTeam >= 0 ? ViewerTeam : 0, 1u);
             var cache = new System.Collections.Generic.Dictionary<(int, UnitSkin), Mesh>();   // LOD 마다 따로
@@ -562,6 +717,12 @@ namespace PJ1.Presentation
             for (int t = 0; t < teams; t++)
                 for (int i = 0; i < _typeCount; i++)
                 {
+                    if (i >= types.Count)
+                    {
+                        meshes[t * _typeCount + i] = carts[i - types.Count];
+                        _attackClips[t * _typeCount + i] = new float2(1f, 0.5f);   // 수레는 공격하지 않는다
+                        continue;
+                    }
                     var skin = t < skins.Length && skins[t] != null && i < skins[t].Length ? skins[t][i] : UnitSkinCatalog.ByType[i].Default;
                     skin = UnitSkinCatalog.ByType[i].Sanitize(skin);
                     if (!cache.TryGetValue((i, skin), out var mesh)) cache[(i, skin)] = mesh = UnitMeshes.Build(types[i], skin, lod);

@@ -210,6 +210,7 @@ namespace PJ1.Simulation
             /// <summary>공격 대상을 정리하고 돌려준다. 없으면 새로 찾고, 자동 대상이면 더 가까운 적으로 바꾼다.</summary>
             Entity CurrentTarget(Entity self, ref UnitCombat combat, in UnitOrder order, in UnitCore core, byte myTeam, float2 start)
             {
+                if (core.TypeId == SupplyCartRules.TypeId) { combat.Target = Entity.Null; return Entity.Null; }   // 보급 수레는 싸우지 않는다
                 var target = combat.Target;
                 if (!IsValidTarget(target, myTeam))
                 {

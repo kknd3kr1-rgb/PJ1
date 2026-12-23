@@ -80,7 +80,7 @@ namespace PJ1.Presentation
                     Add(k, counts, new float4(p.x, y, p.y, 0f), new float4(c.r, c.g, c.b, 1f), scorch);
                     // 그림자 판 반경 = 0.6 × a (UnitShadow.shader). 산성은 목책 안이 통째로 어두워져 뺀다.
                     // shortcut: 판이 건물 중심 높이에 평평해 비탈에선 일부가 땅에 묻힌다, 비탈 건물이 어색해 보이면 지형 투영으로.
-                    if (GraphicsOptions.Shadows && !EconomyRules.IsFort(b.Kind)) Add(_shadow, counts, new float4(p.x, y, p.y, 0f), new float4(1f, 1f, 1f, b.Radius * 2.2f));
+                    if (GraphicsOptions.Shadows && !EconomyRules.IsFort(b.Kind)) Add(_shadow, counts, new float4(p.x, y, p.y, 0f), new float4(1f, 1f, 1f, b.Radius * 1.4f));   // R6 구운 건물 그림자가 생겨 발밑 판은 닿는 곳 그늘만 (×2.2 는 겹쳐 너무 검었다, R7a ④)
                     if (b.Complete && hp < SmokeBelow) Smoke(p, y, b, counts);
                     if (EconomyRules.IsFort(b.Kind)) Palisade(p, b.Radius, new float4(c.r, c.g, c.b, 1f), counts, ref min, ref max);
                 }
@@ -152,7 +152,7 @@ namespace PJ1.Presentation
         /// <summary>목책 기둥 하나: 석축 덩이(땅속부터 0.6m 위까지) 위에 뾰족한 나무 기둥.</summary>
         private static Mesh PostMesh()
         {
-            var k = new MeshKit();
+            var k = NewKit();
             var wood = new Color(0.52f, 0.38f, 0.24f);
             Box(k, new Vector3(0, -0.4f, 0), new Vector3(0.95f, 2.0f, 1.1f), GraniteCol);   // 석축 (땅 위 0.6m)
             Box(k, new Vector3(0, 0.62f, 0), new Vector3(1.0f, 0.06f, 1.15f), StoneDark);   // 석축 윗돌
@@ -164,7 +164,7 @@ namespace PJ1.Presentation
         /// <summary>성문 (누각 성문): 석축 문기둥 둘 위에 붉은 기둥 누각과 팀 색 기와 지붕 (가운데가 원점, 폭 4.8m, +X 방향으로 벌어짐).</summary>
         private static Mesh GateMesh()
         {
-            var k = new MeshKit();
+            var k = NewKit();
             var gl = new Vector3(-2.4f, 0f, 0f); var gr = new Vector3(2.4f, 0f, 0f);
             foreach (var g in new[] { gl, gr })
             {
@@ -209,7 +209,7 @@ namespace PJ1.Presentation
         /// <summary>연기 덩이 (반지름 1m, 어두운 회색).</summary>
         private static Mesh SmokeMesh()
         {
-            var k = new MeshKit();
+            var k = NewKit();
             k.Blob(Vector3.zero, 1f, new Color(0.3f, 0.29f, 0.28f), 7, 4);
             k.Blob(new Vector3(0.45f, 0.25f, 0.2f), 0.65f, new Color(0.38f, 0.37f, 0.36f), 6, 3);
             return k.ToMesh("Smoke");
@@ -232,7 +232,7 @@ namespace PJ1.Presentation
         /// <summary>기초: 다진 흙 바닥 + 둘레 주춧돌 + 모서리 말뚝과 줄 + 팀 색 깃발.</summary>
         private static Mesh FoundationMesh()
         {
-            var k = new MeshKit();
+            var k = NewKit();
             const float h = 0.82f;
             Box(k, new Vector3(0, 0.02f, 0), new Vector3(h * 2f, 0.04f, h * 2f), SoilCol);
             for (int i = 0; i < 12; i++)   // 둘레 주춧돌
@@ -260,7 +260,7 @@ namespace PJ1.Presentation
         /// <summary>뼈대: 기둥 9개와 위 들보, 가운데 마룻대 (아직 벽·지붕 없음).</summary>
         private static Mesh FrameMesh()
         {
-            var k = new MeshKit();
+            var k = NewKit();
             const float h = 0.7f, top = 0.55f, ridge = 0.85f;
             for (int x = -1; x <= 1; x++)
                 for (int z = -1; z <= 1; z++)
@@ -284,7 +284,7 @@ namespace PJ1.Presentation
         /// <summary>길 공사 칸 (칸 크기 1 기준): 양쪽 말뚝 두 개와 팀 색 끈.</summary>
         private static Mesh RoadStakesMesh()
         {
-            var k = new MeshKit();
+            var k = NewKit();
             foreach (float x in new[] { -0.42f, 0.42f })
             {
                 k.Bar(new Vector3(x, 0, 0), new Vector3(x, 0.28f, 0), 0.05f, TimberCol);
@@ -298,7 +298,7 @@ namespace PJ1.Presentation
         /// <summary>길 공사 흙더미 (칸 크기 1 기준, 진행만큼 커진다).</summary>
         private static Mesh RoadMoundMesh()
         {
-            var k = new MeshKit();
+            var k = NewKit();
             Box(k, new Vector3(0, 0.03f, 0), new Vector3(0.8f, 0.06f, 0.8f), SoilCol);
             Cone(k, new Vector3(0.12f, 0f, 0.1f), 7, 0.28f, 0f, 0.2f, new Color(0.52f, 0.4f, 0.26f));
             Box(k, new Vector3(-0.2f, 0.04f, -0.18f), new Vector3(0.16f, 0.08f, 0.12f), StoneCol);
@@ -327,7 +327,22 @@ namespace PJ1.Presentation
         private static readonly Color LacquerCol = new(0.6f, 0.22f, 0.16f);    // 붉은 칠 기둥
         private static readonly Color GreenTrim = new(0.24f, 0.5f, 0.44f);     // 처마 밑 단청 띠
         private static readonly Color RidgeCol = new(0.26f, 0.26f, 0.28f);     // 용마루·지붕 끝 검은 기와
-        private static readonly Color TileTeam = new(0.54f, 0.54f, 0.56f);     // 팀 색으로 물드는 기와 (유닛보다 어둡게)
+        private static readonly Color TileTeam = new(0.54f, 0.54f, 0.56f);     // 팀 색으로 물드는 기와 (유닛보다 어둡게) — R9 부터 용마루·추녀마루·처마 끝 줄에만
+        private static readonly Color TileCol = new(0.40f, 0.41f, 0.44f);      // R9 지붕 경사면 먹회색 기와 (팀 색 없음: 파란 지붕이 화면을 덮지 않게)
+
+        /// <summary>R9 건물 재질: 면 색으로 셰이더 무늬(Instanced.shader _Building)를 고른다. 1 기와·2 회벽·3 목재·4 돌·5 초가.</summary>
+        private static int MaterialOf(Color c)
+        {
+            bool Is(Color a) => Mathf.Abs(a.r - c.r) + Mathf.Abs(a.g - c.g) + Mathf.Abs(a.b - c.b) < 0.003f;
+            if (Is(TileCol) || Is(TileTeam) || Is(RidgeCol)) return 1;
+            if (Is(PlasterCol)) return 2;
+            if (Is(TimberCol) || Is(TimberDark) || Is(LacquerCol)) return 3;
+            if (Is(StoneCol) || Is(StoneDark) || Is(GraniteCol)) return 4;
+            if (Is(ThatchCol)) return 5;
+            return 0;
+        }
+
+        private static MeshKit NewKit() => new MeshKit { MaterialOf = MaterialOf };
 
         /// <summary>
         /// 종류별 모양 (동아시아 목조·석축 양식 로우폴리, docs/building-design.md): 석축·나무·회벽은 고정 색, 기와 지붕·깃발은 팀 색으로 물든다. 크기는 건물 반경에 맞춘다.
@@ -336,7 +351,7 @@ namespace PJ1.Presentation
         /// </summary>
         private static Mesh BuildMesh(BuildingKind kind)
         {
-            var k = new MeshKit();
+            var k = NewKit();
             float r = BuildingCatalog.Of(kind).Radius;
             switch (kind)
             {
@@ -537,7 +552,10 @@ namespace PJ1.Presentation
         /// </summary>
         private static void HipRoof(MeshKit k, Vector3 c, float hx, float hz, float rise, float ridgeFrac, float lift, Color? col = null)
         {
-            var tile = col ?? TileTeam;
+            // R9: 팀 지붕도 경사면은 먹회색 기와(팀 색 없음), 팀 색은 용마루·추녀마루·처마 끝 줄·치미에만 (지붕 파랑이 화면을 덮지 않게)
+            bool teamRoof = k.TeamTint && col == null;
+            var tile = col ?? TileCol;
+            k.TeamTint = false;
             Vector3 E(float sx, float sz) => c + new Vector3(sx * hx, lift, sz * hz);   // 들린 네 귀
             Vector3 fl = E(-1, -1), fr = E(1, -1), br = E(1, 1), bl = E(-1, 1);
             Vector3 mf = c + new Vector3(0, 0, -hz), mb = c + new Vector3(0, 0, hz), ml = c + new Vector3(-hx, 0, 0), mr = c + new Vector3(hx, 0, 0);
@@ -549,24 +567,25 @@ namespace PJ1.Presentation
             // 옆 경사면
             LitTri(k, bl, ml, r0, tile); LitTri(k, ml, fl, r0, tile);
             LitTri(k, fr, mr, r1, tile); LitTri(k, mr, br, r1, tile);
-            bool tint = k.TeamTint;
-            k.TeamTint = false;
-            float t = math.clamp(hz * 0.09f, 0.08f, 0.24f);
-            if (rh > 0.01f) k.Bar(r0 + Vector3.up * 0.04f, r1 + Vector3.up * 0.04f, t * 1.4f, RidgeCol);   // 용마루
+            bool tint = teamRoof;
+            k.TeamTint = teamRoof;
+            var line = teamRoof ? TileTeam : RidgeCol;   // 팀 지붕의 마루·처마 줄은 팀 색 기와
+            float t = math.clamp(hz * 0.09f, 0.08f, 0.24f) * (teamRoof ? 1.35f : 1f);   // 팀 색 줄은 조금 굵게 (기본 줌에서 팀이 읽히게)
+            if (rh > 0.01f) k.Bar(r0 + Vector3.up * 0.04f, r1 + Vector3.up * 0.04f, t * 1.4f, line);   // 용마루
             foreach (var (e, rr) in new[] { (fl, r0), (bl, r0), (fr, r1), (br, r1) })
             {
-                k.Bar(e, rr, t, RidgeCol);                                           // 추녀마루
-                k.Bar(e, e + new Vector3(0, lift * 0.6f + 0.1f, 0) + (e - c).normalized * 0.12f, t * 0.9f, RidgeCol);   // 들린 귀 끝
+                k.Bar(e, rr, t, line);                                           // 추녀마루
+                k.Bar(e, e + new Vector3(0, lift * 0.6f + 0.1f, 0) + (e - c).normalized * 0.12f, t * 0.9f, line);   // 들린 귀 끝
             }
             foreach (var (a, m, b) in new[] { (fl, mf, fr), (br, mb, bl), (bl, ml, fl), (fr, mr, br) })
             {
-                k.Bar(a, m, t * 0.6f, RidgeCol);   // 처마 끝 기와 줄
-                k.Bar(m, b, t * 0.6f, RidgeCol);
+                k.Bar(a, m, t * 0.6f, line);   // 처마 끝 기와 줄
+                k.Bar(m, b, t * 0.6f, line);
             }
             if (rh > 0.01f)
                 foreach (var (rr, sx) in new[] { (r0, -1f), (r1, 1f) })
-                    k.Bar(rr, rr + new Vector3(sx * 0.2f, t * 3f, 0), t * 1.2f, RidgeCol);   // 용마루 끝 치미
-            k.TeamTint = tint;
+                    k.Bar(rr, rr + new Vector3(sx * 0.2f, t * 3f, 0), t * 1.2f, line);   // 용마루 끝 치미
+            k.TeamTint = tint;   // 들어올 때 팀 색이었으면 그대로 돌려준다 (부르는 쪽이 끈다)
         }
 
         /// <summary>면 방향으로 햇빛 음영을 넣은 삼각형 (위를 향하게).</summary>
@@ -669,7 +688,7 @@ namespace PJ1.Presentation
 
         private static Mesh FortressMesh(int level)
         {
-            var k = new MeshKit();
+            var k = NewKit();
             Fortress(k, EconomyRules.Fortress(level).Radius, new Color(0.52f, 0.38f, 0.24f), level);
             return k.ToMesh("Building_Fortress" + level);
         }

@@ -69,6 +69,69 @@ namespace PJ1.Tests
             }
         }
 
+        /// <summary>R10 ①: 모든 병종·스킨 조합에서 팀 색 면이 겉넓이의 일정 몫 이상 (겉옷 띠·방패 바깥면·말 덮개). 몫은 로그로 남긴다.</summary>
+        [Test]
+        public void 모든_병종이_팀_색_면을_넉넉히_가진다()
+        {
+            var log = new System.Text.StringBuilder("[R10 팀 색 몫]");
+            for (int i = 0; i < UnitCatalog.All.Count; i++)
+            {
+                var type = UnitCatalog.All[i];
+                var o = UnitSkinCatalog.ByType[i];
+                for (int n = 0; n < 6; n++)
+                {
+                    var skin = o.Variant(n);
+                    var mesh = UnitMeshes.Build(type, skin, 0);
+                    float share = TeamAreaShare(mesh);
+                    if (n == 0) log.Append($" {type.Key} {share:0.00}");
+                    Assert.GreaterOrEqual(share, 0.08f, $"{type.Name} {skin.Top}/{skin.Shield}/{skin.Mount}: 팀 색 몫 {share:0.000}");
+                    UnityEngine.Object.DestroyImmediate(mesh);
+                }
+            }
+            Debug.Log(log.ToString());
+        }
+
+        /// <summary>R10 ②: 카메라 쪽에 높은 칸이 있는 유닛만 실루엣 후보가 된다.</summary>
+        [Test]
+        public void 앞에_높은_것이_있을_때만_실루엣_후보()
+        {
+            const int w = 20;
+            var top = new Unity.Collections.NativeArray<float>(w * w, Unity.Collections.Allocator.Temp);
+            top[10 * w + 12] = 7f;   // 칸 (12, 10) 에 나무, 칸 크기 2m → 중심 (5, 1)
+            var right = new Unity.Mathematics.float2(1, 0);
+            bool Hidden(float x, Unity.Mathematics.float2 toCam) => UnitRenderer.MaybeHidden(top, 7f, w, w, 2f, new Unity.Mathematics.float2(x, 1f), 0f, toCam, 0.7f);
+            Assert.IsTrue(Hidden(1f, right), "나무 뒤");
+            Assert.IsTrue(Hidden(5f, right), "나무 칸 안");
+            Assert.IsFalse(Hidden(1f, -right), "카메라가 반대쪽");
+            Assert.IsFalse(Hidden(-15f, right), "멀어서 시선이 나무 위로 지나감");
+            Assert.IsFalse(Hidden(9f, right), "나무보다 카메라 쪽");
+            top.Dispose();
+        }
+
+        /// <summary>R10 ③: 갑옷이 무거울수록 몸집이 크고, 멀리 볼수록 무기가 굵다.</summary>
+        [Test]
+        public void 갑옷이_무거울수록_크고_멀수록_무기가_굵다()
+        {
+            foreach (var a in UnitCatalog.All)
+                foreach (var b in UnitCatalog.All)
+                    if (a.Id != UnitCatalog.Worker.Id && b.Id != UnitCatalog.Worker.Id && a.Stats.Armor < b.Stats.Armor)
+                        Assert.Less(UnitMeshes.BodyScale(a), UnitMeshes.BodyScale(b), $"{a.Name} < {b.Name}");
+            for (int l = 1; l < UnitMeshes.LodCount; l++) Assert.Greater(UnitMeshes.WeaponScale(l), UnitMeshes.WeaponScale(l - 1));
+        }
+
+        private static float TeamAreaShare(Mesh mesh)
+        {
+            var v = mesh.vertices; var c = mesh.colors32; var t = mesh.triangles;
+            float all = 0f, team = 0f;
+            for (int k = 0; k < t.Length; k += 3)
+            {
+                float a = Vector3.Cross(v[t[k + 1]] - v[t[k]], v[t[k + 2]] - v[t[k]]).magnitude * 0.5f;
+                all += a;
+                if (c[t[k]].a > 127) team += a;
+            }
+            return all > 0f ? team / all : 0f;
+        }
+
         [Test]
         public void 저장_형식을_다시_읽으면_같다()
         {

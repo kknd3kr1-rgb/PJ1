@@ -364,6 +364,55 @@ namespace PJ1.EditorTools
                 Object.DestroyImmediate(rubble.gameObject);
             }
 
+            // ESC 옵션창 (사용자 요청 2026-12-20): 열고 닫기, 일시정지 → 시간 멈춤 → 계속, 그림자 끄기 → 전역 _PJ1ShadowsOff = 1, 품질 바꾸기 (끝나면 원래 설정으로)
+            {
+                bool wasOpen = OptionsMenu.IsOpen;
+                OptionsMenu.Toggle();
+                Check(OptionsMenu.IsOpen != wasOpen, $"옵션창 열기/닫기 (열림 {OptionsMenu.IsOpen})");
+                OptionsMenu.SetPaused(true);
+                Check(Time.timeScale == 0f && OptionsMenu.Paused, $"일시정지 → 시간 멈춤 (timeScale {Time.timeScale})");
+                OptionsMenu.SetPaused(false);
+                Check(Time.timeScale == 1f && !OptionsMenu.Paused, $"계속 → 시간 흐름 (timeScale {Time.timeScale})");
+                bool shadows0 = GraphicsOptions.Shadows; int quality0 = GraphicsOptions.Quality;
+                GraphicsOptions.SetShadows(false);
+                Check(Shader.GetGlobalFloat("_PJ1ShadowsOff") == 1f, "그림자 끄기 → 전역 _PJ1ShadowsOff = 1");
+                GraphicsOptions.SetShadows(true);
+                Check(Shader.GetGlobalFloat("_PJ1ShadowsOff") == 0f, "그림자 켜기 → 전역 _PJ1ShadowsOff = 0");
+                GraphicsOptions.SetQuality(0);
+                Check(GraphicsOptions.Quality == 0, $"그래픽 품질 낮음 ({GraphicsOptions.QualityNames[GraphicsOptions.Quality]})");
+                bool sil0 = GraphicsOptions.Silhouettes;
+                var silMat = UnitRenderer.CreateSilhouetteMaterial();
+                Check(silMat.shader != null && silMat.shader.isSupported && silMat.renderQueue == UnitRenderer.SilhouetteQueue, $"가려진 유닛 실루엣 셰이더 (지원 {silMat.shader != null && silMat.shader.isSupported}, 대기열 {silMat.renderQueue})");
+                Object.Destroy(silMat);
+                GraphicsOptions.SetSilhouettes(false);
+                Check(!GraphicsOptions.Silhouettes, "가려진 유닛 실루엣 끄기");
+                GraphicsOptions.SetSilhouettes(sil0);
+                GraphicsOptions.SetQuality(quality0);
+                GraphicsOptions.SetShadows(shadows0);
+                if (OptionsMenu.IsOpen != wasOpen) OptionsMenu.Toggle();
+            }
+
+            // 소리 (설계 13-7): 소리 자리 22개, 합성 끝, 명령 → 효과음 1번, 크기 0 이면 안 남, 크기 저장 (끝나면 원래 크기로)
+            {
+                float master0 = SoundOptions.Master, effects0 = SoundOptions.Effects, music0 = SoundOptions.Music;
+                var sound = new GameObject("시험 소리").AddComponent<GameSound>();
+                sound.transform.SetParent(game.transform);
+                sound.Init(game);
+                Check(sound.SourceCount == 22, $"소리 자리 {sound.SourceCount}개 (효과음 16·소음 4·음악 2)");
+                sound.FinishLoading();
+                Check(sound.Ready, "효과음·소음·음악 합성");
+                SoundOptions.Set(0.8f, 0.8f, 0.5f);
+                CommandMarkers.Notify(float2.zero, CommandMarkKind.Move, System.Array.Empty<Entity>());
+                Check(sound.Played == 1, $"이동 명령 → 효과음 {sound.Played}번");
+                SoundOptions.Set(0f, 0.8f, 0.5f);
+                Check(SoundOptions.Master == 0f, "전체 소리 크기 0 저장");
+                GameSound.Play(SoundKind.Built);
+                Check(sound.Played == 1, "전체 크기 0 → 효과음 안 남");
+                SoundOptions.Set(master0, effects0, music0);
+                Object.DestroyImmediate(sound.gameObject);
+                Check(GameSound.Current == null, "소리 정리");
+            }
+
             // 굶주림 단계·후방 피격 표시 (기획 할당 ②④): 부대 단계가 깃발 점·카드에 들어가고, 뒤에서 맞은 부대원 → 불꽃·카드 주황 → 시간이 지나면 사라짐
             {
                 var squads = field.SquadsOf(game.PlayerTeam);

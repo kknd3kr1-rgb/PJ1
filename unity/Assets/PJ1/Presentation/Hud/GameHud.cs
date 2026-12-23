@@ -147,7 +147,7 @@ namespace PJ1.Presentation
         private bool OverHud(Vector2 screen)
         {
             var g = new Vector2(screen.x, ScreenHeight - screen.y);
-            return MinimapRect.Contains(g) || PanelRect.Contains(g) || InfoRect.Contains(g) || TopRect.Contains(g) || SquadBarRect.Contains(g)
+            return GuideOverlay.Contains(g) || OverPresets(g) || MinimapRect.Contains(g) || PanelRect.Contains(g) || InfoRect.Contains(g) || TopRect.Contains(g) || SquadBarRect.Contains(g)
                 || (HasUnits && (SkillBarRect.Contains(g) || FormationBarRect.Contains(g)));
         }
 
@@ -259,6 +259,7 @@ namespace PJ1.Presentation
             {
                 var b = Field.BuildingOf(_building);
                 if (b.Kind == BuildingKind.CommandCenter && kb.wKey.wasPressedThisFrame) Train(UnitCatalog.Worker);
+                if (Battlefield.TrainsCarts(b.Kind) && kb.rKey.wasPressedThisFrame) TrainCart();
                 if (b.Kind == BuildingKind.CommandCenter && kb.eKey.wasPressedThisFrame) ResearchScoutTraining();
                 if (EconomyRules.IsFort(b.Kind) && kb.uKey.wasPressedThisFrame) UpgradeFortress();
                 if (b.Kind == BuildingKind.Barracks)
@@ -374,6 +375,29 @@ namespace PJ1.Presentation
         // ── 명령 ─────────────────────────────────────────────
 
         private bool HasUnits => Selection != null && Selection.Selected.Count > 0;
+        private bool OnlyCarts => HasUnits && Selection.Selected.All(Field.IsSupplyCart);
+
+        private string CartSquadText(Entity cart)
+            => !Field.CartAssigned(cart) ? $"자동{(Field.CartSquad(cart) is int a ? $" (F{a + 1})" : "")}" : Field.CartSquad(cart) is int s ? $"F{s + 1}" : "자동";
+
+        /// <summary>고른 수레가 따라갈 부대를 다음 (병사가 있는) 부대로 바꾼다. 끝까지 가면 자동.</summary>
+        private void CycleCartSquad()
+        {
+            var first = Selection.Selected[0];
+            int from = Field.CartAssigned(first) && Field.CartSquad(first) is int now ? now + 1 : 0;
+            int? next = null;
+            for (int i = from; i < Roster.Squads.Count && next == null; i++) if (Roster.Squads[i].Count > 0) next = i;
+            foreach (var c in Selection.Selected) Field.AssignCart(c, next);
+        }
+
+        private void TrainCart()
+        {
+            if (_building == Entity.Null) return;
+            var result = Field.TrainSupplyCart(_building);
+            if (result == TrainResult.QueueFull && Field.QueueLength(_building) < EconomyRules.MaxQueue) Notice($"보급 수레는 {SupplyCartRules.MaxPerTeam}대까지");
+            else if (result != TrainResult.Ok) Notice(TrainText(result));
+        }
+
         private bool HasWorkers => HasUnits && Selection.Selected.Any(IsWorker);
         private bool IsWorker(Entity e) => Field.IsAlive(e) && Field.TypeOf(e)?.Id == UnitCatalog.Worker.Id;
 
@@ -656,7 +680,7 @@ namespace PJ1.Presentation
             if (!HasUnits) return;
             _guiLead = Selection.Selected.Where(Field.IsAlive).Select(Field.TypeOf).Where(t => t != null)
                 .GroupBy(t => t.Id).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.First()).FirstOrDefault();
-            var groups = Selection.Selected.Where(Field.IsAlive).GroupBy(e => Field.TypeOf(e)?.Name ?? "?")
+            var groups = Selection.Selected.Where(Field.IsAlive).GroupBy(e => Field.TypeOf(e)?.Name ?? (Field.IsSupplyCart(e) ? $"{SupplyCartRules.Name} (식량 {Field.CartLoad(e):0}/{SupplyCartRules.Capacity:0})" : "?"))
                 .OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}");
             var roster = Roster;
             var squadNames = Selection.Selected.Select(u => roster.SquadOf(u)).Where(s => s.HasValue).Select(s => s.Value).Distinct().OrderBy(s => s)
@@ -683,6 +707,7 @@ namespace PJ1.Presentation
             DrawVictory();
             DrawAlert();
             DrawPointVictory();
+            DrawPresetWindow();
             if (_tip != null) HudTip.Draw(_tip.Value.Tip, _tip.Value.Anchor, Event.current.mousePosition, Scale, Field.EconomyOf(_game.PlayerTeam));   // 마우스를 올린 버튼의 이름·비용·설명
             if (_cursorHint != null && Mouse.current != null)
             {
@@ -901,13 +926,16 @@ namespace PJ1.Presentation
             var squads = new HashSet<int>();
             var scoutRoster = ScoutRoster;
             var scoutTeams = new HashSet<int>();
+            var carts = new List<Entity>();
             foreach (var u in Selection.Selected)
             {
                 if (!Field.IsAlive(u)) continue;
                 if (IsWorker(u)) result.Add(u);
+                else if (Field.IsSupplyCart(u)) carts.Add(u);
                 else if (roster.SquadOf(u) is int s && squads.Add(s)) result.AddRange(roster.Squads[s].Units.Where(Field.IsAlive));
                 else if (scoutRoster.TeamOf(u) is ScoutTeam t && scoutTeams.Add(t.Index)) result.AddRange(t.Units.Where(Field.IsAlive));   // 정찰대는 팀째로
             }
+            if (result.Count == 0) result.AddRange(carts);   // 보급 수레는 수레만 골랐을 때만 (병력과 함께 끌면 뺀다)
             if (!result.SequenceEqual(Selection.Selected)) Selection.SetSelection(result);
             _selectionVersion = Selection.Version;
         }
@@ -931,6 +959,7 @@ namespace PJ1.Presentation
         {
             var kb = Keyboard.current;
             if (kb == null) return;
+            HandlePresetKey();
             for (int i = 0; i < SquadKeys.Length; i++)
                 if (kb[SquadKeys[i]].wasPressedThisFrame) SelectSquad(i, kb.shiftKey.isPressed);
             if (kb.backquoteKey.wasPressedThisFrame) PickScoutSlot();
@@ -972,7 +1001,8 @@ namespace PJ1.Presentation
             // 대기 칸: 부대에 들지 않은 병사 (일꾼 제외), 같은 카드 모양 (graphics-plan 7단계 17번)
             var wait = CardRect(0);
             SquadCardView.Draw(wait, _waitCard, Scale);
-            Hover(wait, r, new HudTip("대기").Line("어느 부대에도 들지 않은 병사").Line($"{_waitCard.Count}기"));
+            Hover(wait, r, new HudTip("대기").Line("어느 부대에도 들지 않은 병사").Line($"{_waitCard.Count}기").Line("누르면 부대 프리셋 창 (P)"));
+            if (GUI.Button(wait, new GUIContent(""), GUIStyle.none)) TogglePresets();
 
             DrawScoutCell(CardRect(1), selected);
 
@@ -1200,7 +1230,14 @@ namespace PJ1.Presentation
         private List<(string Label, bool Active, System.Action Action, HudTip Tip)> PanelButtons()
         {
             var list = new List<(string, bool, System.Action, HudTip)>();
-            if (HasUnits)
+            if (OnlyCarts)
+            {
+                string who = CartSquadText(Selection.Selected[0]);
+                list.Add(($"따라갈 부대\n{who}", false, CycleCartSquad,
+                    new HudTip("따라갈 부대").Line($"지금: {who}").Line("누를 때마다 식량을 나를 부대를 바꿈 (자동 → F1 … F9)")
+                        .Line("부대를 오른쪽 클릭해도 됨. 수레는 스스로 움직임")));
+            }
+            else if (HasUnits)
             {
                 list.Add(("공격 이동\n(A)", _pending == Pending.AttackMove || Selection.PendingAttackMove, () => Begin(Pending.AttackMove),
                     new HudTip("공격 이동", "A").Line("땅을 고르면 가는 길에 만난 적과 싸우며 이동")));
@@ -1227,6 +1264,11 @@ namespace PJ1.Presentation
             else if (_building != Entity.Null)
             {
                 var b = Field.BuildingOf(_building);
+                if (Battlefield.TrainsCarts(b.Kind))
+                    list.Add(($"{SupplyCartRules.Name}\n(R)", false, TrainCart, new HudTip(SupplyCartRules.Name, "R").WithCost(SupplyCartRules.Price)
+                        .Line($"만드는 시간 {SupplyCartRules.TrainSeconds:0}초 · 식량 {SupplyCartRules.Capacity:0} 실음 · 느리고 약함")
+                        .Line("보급 범위를 벗어난 부대를 따라가 식량을 채우고, 비면 돌아가 다시 실음")
+                        .Line("적이 부수면 실은 식량의 절반을 빼앗김")));
                 if (b.Kind == BuildingKind.CommandCenter)
                 {
                     list.Add(("일꾼\n(W)", false, () => Train(UnitCatalog.Worker), HudTip.ForUnit(UnitCatalog.Worker, "W")));

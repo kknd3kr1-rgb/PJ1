@@ -72,11 +72,11 @@ namespace PJ1.Simulation
         public int Teams { get; }
         public int UnitsPerTeam { get; }
 
-        /// <summary>팀별 색 번호 (화면이 읽음, null = 기본 순서).</summary>
-        public int[] ColorIndices { get; internal set; }
-
         /// <summary>맵을 만든 시드 (화면은 AI 팀 스킨을 고를 때도 쓴다).</summary>
         public int Seed { get; }
+
+        /// <summary>팀별 색 번호 (화면이 읽음, null = 기본 순서).</summary>
+        public int[] ColorIndices { get; internal set; }
         public IReadOnlyList<TeamAi> Ais => _ais;
         public IReadOnlyList<ScoutExplorer> Explorers => _explorers;
 
@@ -96,8 +96,8 @@ namespace PJ1.Simulation
             Teams = math.clamp(o.Teams, 2, 4);
             UnitsPerTeam = math.max(0, o.UnitsPerTeam);
             PlayerTeam = o.PlayerTeam;
-            ColorIndices = o.ColorIndices;
             Seed = o.Seed;
+            ColorIndices = o.ColorIndices;
 
             // 시작 위치: 맵 중심에서 같은 거리의 모서리 방향. 군대 크기에 맞춰 평지 반경과 거리를 정한다
             float half = o.MapCells * 2f / 2f;

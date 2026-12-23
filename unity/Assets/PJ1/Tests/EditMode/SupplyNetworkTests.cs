@@ -69,8 +69,8 @@ namespace PJ1.Tests
         public void 부대_정리_정찰_팀_보급_판정은_서로_다른_틱에_돈다()
         {
             // 한 틱에 몰리면 4팀×2,000기에서 +4~6ms 튄다 (테스트 세션 측정 2026-12-23). 다른 0.5초 주기 일(주둔 2·부대 앞 4·승패 5)과도 겹치지 않게.
-            var phases = new[] { EconomyRules.SquadPhase, EconomyRules.ScoutTeamPhase, EconomyRules.SupplyPhase };
-            Assert.That(phases.Distinct().Count(), Is.EqualTo(3));
+            var phases = new[] { EconomyRules.SquadPhase, EconomyRules.ScoutTeamPhase, EconomyRules.SupplyPhase, SupplyCartRules.Phase };
+            Assert.That(phases.Distinct().Count(), Is.EqualTo(4));
             foreach (int p in phases)
             {
                 Assert.That(p, Is.InRange(0, EconomyRules.SupplyIntervalTicks - 1));

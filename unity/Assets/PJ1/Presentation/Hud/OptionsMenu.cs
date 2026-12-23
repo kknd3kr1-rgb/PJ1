@@ -13,7 +13,7 @@ namespace PJ1.Presentation
         private static OptionsMenu _instance;
         private bool _open;
         private string _saveResult;   // 마지막 저장 결과 (창을 다시 열면 지움)
-        private int _tab;   // 0 게임, 1 그래픽
+        private int _tab;   // 0 게임, 1 그래픽, 2 소리
         private GUIStyle _title, _label, _button, _on;
         private float _styleScale = -1f;
 
@@ -47,9 +47,10 @@ namespace PJ1.Presentation
             float pad = 18f * S, x = r.x + pad, y = r.y + pad, cw = r.width - 2 * pad, rowH = 40f * S;
             GUI.Label(new Rect(x, y, cw, 36f * S), "옵션", _title);
             y += 46f * S;
-            float tw = (cw - 8f * S) / 2f;
+            float tw = (cw - 16f * S) / 3f;
             if (GUI.Button(new Rect(x, y, tw, rowH), "게임", _tab == 0 ? _on : _button)) _tab = 0;
             if (GUI.Button(new Rect(x + tw + 8f * S, y, tw, rowH), "그래픽", _tab == 1 ? _on : _button)) _tab = 1;
+            if (GUI.Button(new Rect(x + 2f * (tw + 8f * S), y, tw, rowH), "소리", _tab == 2 ? _on : _button)) _tab = 2;
             y += rowH + 16f * S;
             if (_tab == 0)
             {
@@ -66,6 +67,13 @@ namespace PJ1.Presentation
                 y += rowH + 4f * S;
                 GUI.Label(new Rect(x, y, cw, 30f * S), _saveResult ?? "5분마다 자동 저장됩니다", _label);
             }
+            else if (_tab == 2)
+            {
+                float master = Volume("전체", SoundOptions.Master, x, ref y, cw, rowH);
+                float effects = Volume("효과음", SoundOptions.Effects, x, ref y, cw, rowH);
+                float music = Volume("음악", SoundOptions.Music, x, ref y, cw, rowH);
+                SoundOptions.Set(master, effects, music);
+            }
             else
             {
                 GUI.Label(new Rect(x, y, 120f * S, rowH), "품질", _label);
@@ -79,8 +87,22 @@ namespace PJ1.Presentation
                 if (GUI.Button(new Rect(x + 120f * S, y, bw, rowH), "켜기", GraphicsOptions.Shadows ? _on : _button)) GraphicsOptions.SetShadows(true);
                 if (GUI.Button(new Rect(x + 120f * S + bw + 8f * S, y, bw, rowH), "끄기", GraphicsOptions.Shadows ? _button : _on)) GraphicsOptions.SetShadows(false);
                 y += rowH + 12f * S;
-                GUI.Label(new Rect(x, y, cw, 60f * S), "낮음: 후처리 끔·가벼운 렌더 설정  ·  높음: 가장자리 부드럽게(MSAA)\n그림자 끄기: 유닛 발밑·산·숲 그림자를 모두 끕니다", new GUIStyle(_label) { fontSize = Mathf.RoundToInt(13f * S), wordWrap = true });
+                GUI.Label(new Rect(x, y, 120f * S, rowH), "가려진 유닛", _label);
+                if (GUI.Button(new Rect(x + 120f * S, y, bw, rowH), "켜기", GraphicsOptions.Silhouettes ? _on : _button)) GraphicsOptions.SetSilhouettes(true);
+                if (GUI.Button(new Rect(x + 120f * S + bw + 8f * S, y, bw, rowH), "끄기", GraphicsOptions.Silhouettes ? _button : _on)) GraphicsOptions.SetSilhouettes(false);
+                y += rowH + 12f * S;
+                GUI.Label(new Rect(x, y, cw, 80f * S), "낮음: 후처리 끔·가벼운 렌더 설정  ·  높음: 가장자리 부드럽게(MSAA)\n그림자 끄기: 유닛 발밑·산·숲 그림자를 모두 끕니다\n가려진 유닛: 나무·건물 뒤 유닛을 팀 색으로 비춥니다", new GUIStyle(_label) { fontSize = Mathf.RoundToInt(13f * S), wordWrap = true });
             }
+        }
+
+        /// <summary>소리 크기 한 줄: 이름·막대·퍼센트.</summary>
+        private float Volume(string name, float value, float x, ref float y, float cw, float rowH)
+        {
+            GUI.Label(new Rect(x, y, 120f * S, rowH), name, _label);
+            value = GUI.HorizontalSlider(new Rect(x + 120f * S, y + rowH * 0.35f, cw - 190f * S, rowH), value, 0f, 1f);
+            GUI.Label(new Rect(x + cw - 60f * S, y, 60f * S, rowH), $"{Mathf.RoundToInt(value * 100f)}%", _label);
+            y += rowH + 12f * S;
+            return value;
         }
 
         private static float S => Mathf.Clamp(Screen.height / 1080f, 0.75f, 1.6f);

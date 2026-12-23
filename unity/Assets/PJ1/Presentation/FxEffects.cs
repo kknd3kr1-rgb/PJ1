@@ -21,6 +21,9 @@ namespace PJ1.Presentation
     {
         public static FxEffects Current { get; private set; }
 
+        /// <summary>true = 그림 묶음 대신 부드러운 입자(<see cref="SoftParticles"/>, R11). 화면 확인 전이라 기본은 꺼 둔다.</summary>
+        public static bool SoftMode;
+
         /// <summary>픽셀당 m: pixelfx 사람(38px) ≈ 1.7m.</summary>
         public const float MetersPerPixel = 0.045f;
         public const int MaxActive = 1500, MaxSpawnPerTick = 80;
@@ -48,6 +51,7 @@ namespace PJ1.Presentation
         Battlefield _source;
         Mesh _quad;
         Sheet[] _sheets;
+        SoftParticles _soft;
         readonly List<Live> _live = new();
         readonly List<(Entity Unit, ResourceKind Kind, float2 Spot)> _workers = new();
         readonly Dictionary<Entity, float> _nextChip = new();
@@ -58,8 +62,8 @@ namespace PJ1.Presentation
         int _spawnedThisTick;
         readonly List<Entity> _gone = new();
 
-        /// <summary>지금 살아 있는 효과 수, 지난 프레임에 그린 수 (시험·측정용).</summary>
-        public int Active => _live.Count;
+        /// <summary>지금 살아 있는 효과 수(부드러운 입자는 알 수), 지난 프레임에 그린 수 (시험·측정용).</summary>
+        public int Active => _live.Count + (_soft?.Active ?? 0);
         public int Drawn { get; private set; }
         public int CountOf(FxKind kind) { int n = 0; foreach (var l in _live) if (l.Kind == kind) n++; return n; }
         public static int KindCount => Enum.GetValues(typeof(FxKind)).Length;
@@ -69,6 +73,8 @@ namespace PJ1.Presentation
             _game = game;
             _quad = BuildQuad();
             _sheets = LoadSheets();
+            _soft?.Dispose();
+            _soft = new SoftParticles();
             Attach();
             Current = this;
         }
@@ -117,6 +123,7 @@ namespace PJ1.Presentation
             if (_source != null) _source.Ticked -= Collect;
             _source = field;
             _live.Clear();
+            _soft?.Clear();
             _nextChip.Clear(); _buildProgress.Clear(); _nextBuild.Clear();
             if (_source != null)
             {
@@ -129,6 +136,8 @@ namespace PJ1.Presentation
         {
             if (Current == this) Current = null;
             if (_source != null) _source.Ticked -= Collect;
+            _soft?.Dispose();
+            _soft = null;
             if (_sheets != null)
                 foreach (var s in _sheets)
                 {
@@ -138,11 +147,20 @@ namespace PJ1.Presentation
                 }
         }
 
-        /// <summary>효과 하나를 띄운다 (적 쪽이 안 보이는 곳이거나 상한이면 버림). 미리보기·시험도 부른다.</summary>
-        public bool Spawn(FxKind kind, float2 at, bool flip = false, float scale = 1f)
+        /// <summary>효과 하나를 띄운다 (적 쪽이 안 보이는 곳이거나 상한이면 버림). 미리보기·시험도 부른다.
+        /// dir = 때린 방향·먼지가 날리는 방향 (xz, 부드러운 입자만 씀).</summary>
+        public bool Spawn(FxKind kind, float2 at, bool flip = false, float scale = 1f, float2 dir = default)
         {
-            if (!Loaded(kind) || _live.Count >= MaxActive || _spawnedThisTick >= MaxSpawnPerTick) return false;
+            if (_spawnedThisTick >= MaxSpawnPerTick) return false;
+            bool soft = SoftMode && _soft != null && _soft.Ready;
+            if (!soft && (!Loaded(kind) || _live.Count >= MaxActive)) return false;
             float y = _game != null && _game.HeightAt != null ? _game.HeightAt(at) : 0f;
+            if (soft)
+            {
+                if (!_soft.Emit(kind, new float3(at.x, y, at.y), dir, scale)) return false;
+                _spawnedThisTick++;
+                return true;
+            }
             _live.Add(new Live { Kind = kind, Pos = new float3(at.x, y, at.y), Flip = flip, Scale = scale, Start = _time });
             _spawnedThisTick++;
             return true;
@@ -179,10 +197,11 @@ namespace PJ1.Presentation
                 if (!Seen(at)) continue;
                 bool flip = h.AttackerType >= 0 && ScreenRight(h.AttackerPosition, at) < 0f;
                 float scale = FxRules.Scale(h.AttackerType);
-                if (h.AttackerType >= 0 && FxRules.Swing(h.AttackerType) is FxKind swing) Spawn(swing, h.AttackerPosition, flip, scale);
+                float2 dir = h.AttackerType >= 0 ? at - h.AttackerPosition : float2.zero;   // 때린 쪽 → 맞은 쪽
+                if (h.AttackerType >= 0 && FxRules.Swing(h.AttackerType) is FxKind swing) Spawn(swing, h.AttackerPosition, flip, scale, dir);
                 var impact = FxRules.Impact(h.AttackerType, building);
                 var p = building ? at + Jitter(i, em.GetComponentData<Building>(h.Target).Radius * 0.6f) : at;
-                Spawn(impact, p, flip, scale);
+                Spawn(impact, p, flip, scale, dir);
             }
             // 쓰러진 병사: 바닥 흙먼지 (말 탄 병종은 크게)
             var dead = field.DeadThisTick;
@@ -235,6 +254,7 @@ namespace PJ1.Presentation
         {
             _time += dt;
             _spawnedThisTick = 0;
+            _soft?.Update(dt);
             if (_source == null) return;
             var field = _source;
             var em = field.EntityManager;
@@ -290,7 +310,7 @@ namespace PJ1.Presentation
                     float min = mounted ? hoofStep : marchStep;
                     if (math.lengthsq(step) < min * min || !Seen(pos[i].Value)) continue;
                     var at = pos[i].Value - math.normalize(step) * (mounted ? 0.8f : 0.4f);
-                    if (Spawn(FxKind.Hoof, at, ScreenRight(start[i].Value, pos[i].Value) < 0f, mounted ? 1f : 0.6f))
+                    if (Spawn(FxKind.Hoof, at, ScreenRight(start[i].Value, pos[i].Value) < 0f, mounted ? 1f : 0.6f, -step))
                     {
                         if (mounted) hoof--; else march--;
                     }
@@ -302,7 +322,7 @@ namespace PJ1.Presentation
 
         public void Draw()
         {
-            Drawn = 0;
+            Drawn = _soft?.Draw() ?? 0;
             for (int s = 0; s < _sheets.Length; s++) if (_sheets[s] != null) _sheets[s].Count = 0;
             float2 lo = float.MaxValue, hi = float.MinValue;
             for (int i = _live.Count - 1; i >= 0; i--)

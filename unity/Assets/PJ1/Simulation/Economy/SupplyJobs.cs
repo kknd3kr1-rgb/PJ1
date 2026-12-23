@@ -53,7 +53,7 @@ namespace PJ1.Simulation
                 }
                 else if (range.x >= 0 && FortOf[i] < 0 && d <= fort.ReachSq) FortOf[i] = f;
             }
-            if (range.x < 0 || Strategies[i].HeldPoint >= 0) return;   // 보급 수레는 식량을 먹지 않는다
+            if (range.x < 0 || Strategies[i].HeldPoint >= 0 || Strategies[i].IsCart) return;   // 보급 수레는 식량을 먹지 않는다
             for (int k = range.x; k < range.x + range.y; k++)
                 if (math.distancesq(p, Sources[k].xy) <= Sources[k].z * Sources[k].z) return;
             Out[i] = true;

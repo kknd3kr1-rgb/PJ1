@@ -607,14 +607,14 @@ namespace PJ1.Simulation
             public NativeQueue<DeadUnit>.ParallelWriter Dead;
 
             void Execute(Entity entity, [ChunkIndexInQuery] int chunkIndex, in Health health, in UnitCore core,
-                         in Position position, in Facing facing, in Team team, in UnitCombat combat)
+                         in Position position, in Facing facing, in Team team, in UnitCombat combat, in UnitStrategy strategy)
             {
                 if (health.Value > 0f) return;
                 Commands.DestroyEntity(chunkIndex, entity);
                 Dead.Enqueue(new DeadUnit
                 {
                     Entity = entity, Id = core.Id, TypeId = core.TypeId, Team = team.Value,
-                    Position = position.Value, Facing = facing.Value, Killer = combat.LastAttacker,
+                    Position = position.Value, Facing = facing.Value, Killer = combat.LastAttacker, CartLoad = strategy.CartLoad,
                 });
             }
         }

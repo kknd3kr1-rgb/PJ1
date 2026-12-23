@@ -28,9 +28,9 @@ namespace PJ1.Presentation
         private static readonly Color PineTrunk = new Color32(0x7a, 0x4a, 0x32, 255);   // 소나무 붉은 줄기
 
         // 종류 번호 = ModelNames 순서. 0~2 활엽, 3~5 소나무, 6 덤불
-        private static readonly string[] ModelNames = { "CommonTree_1", "CommonTree_2", "CommonTree_5", "Pine_1", "Pine_2", "Pine_5", "Bush_Common_Flowers" };
-        private const int Species = 7;
-        private const int BushKind = 6;
+        internal static readonly string[] ModelNames = { "CommonTree_1", "CommonTree_2", "CommonTree_5", "Pine_1", "Pine_2", "Pine_5", "Bush_Common_Flowers" };
+        internal const int Species = 7;
+        internal const int BushKind = 6;
         private const int LodCount = 2;
         // 나무 종류 비율(누적, 덤불 제외 6종): 안쪽 블록 / 가장자리 블록 (가장자리는 활엽 쪽)
         private static readonly float[] InnerShare = { 0.17f, 0.34f, 0.5f, 0.67f, 0.84f, 1f };
@@ -61,6 +61,8 @@ namespace PJ1.Presentation
         private Camera _camera;
 
         public int TreeCount { get; private set; }
+
+        private readonly List<TreePlacement> _placeBuffer = new();
 
         /// <summary>
         /// 숲 칸에 남은 나무 양 (x, y → 0~<see cref="GatherRules.WoodPerForestCell"/>). 있으면 일꾼이 베는 만큼 나무가 사라진다:
@@ -107,9 +109,19 @@ namespace PJ1.Presentation
                 }
         }
 
-        /// <summary>칸에 남은 나무 비율 0~1 (WoodLeft 가 없으면 1).</summary>
-        private float LeftFraction(int x, int y)
-            => WoodLeft == null ? 1f : math.saturate(WoodLeft(x, y) / GatherRules.WoodPerForestCell);
+        /// <summary>칸에 남은 나무 비율 0~1 (woodLeft 가 없으면 1).</summary>
+        public static float LeftFraction(Func<int, int, float> woodLeft, int x, int y)
+            => woodLeft == null ? 1f : math.saturate(woodLeft(x, y) / GatherRules.WoodPerForestCell);
+
+        /// <summary>칸 사각형 안 숲 칸들의 남은 양 단계(1/12 단위) 합. 바뀌면 그 안 나무가 베인 것 (조각 다시 심기·그림자 다시 굽기 판정).</summary>
+        public static int CutSignature(TerrainMap map, RectInt cells, Func<int, int, float> woodLeft)
+        {
+            int sig = 0;
+            for (int y = math.max(cells.yMin, 0); y < math.min(cells.yMax, map.Height); y++)
+                for (int x = math.max(cells.xMin, 0); x < math.min(cells.xMax, map.Width); x++)
+                    if (map[x, y] == TerrainType.Forest) sig += (int)math.ceil(LeftFraction(woodLeft, x, y) * 12f);
+            return sig;
+        }
 
         /// <summary>조각마다 칸별 남은 양 단계(1/12 단위)의 합을 다시 세어, 달라진 조각만 다시 심는다.</summary>
         private void CheckCutTrees()
@@ -118,11 +130,7 @@ namespace PJ1.Presentation
             List<int2> dirty = null;
             foreach (var kv in _chunks)
             {
-                int sig = 0;
-                int x0 = kv.Key.x, y0 = kv.Key.y;
-                for (int y = y0; y < math.min(y0 + ChunkCells, map.Height); y++)
-                    for (int x = x0; x < math.min(x0 + ChunkCells, map.Width); x++)
-                        if (map[x, y] == TerrainType.Forest) sig += (int)math.ceil(LeftFraction(x, y) * 12f);
+                int sig = CutSignature(map, new RectInt(kv.Key.x, kv.Key.y, ChunkCells, ChunkCells), WoodLeft);
                 if (sig != kv.Value.Signature) (dirty ??= new List<int2>()).Add(kv.Key);
             }
             if (dirty == null) return;
@@ -136,8 +144,83 @@ namespace PJ1.Presentation
             }
         }
 
+        /// <summary>나무·덤불 한 그루가 설 자리 (<see cref="PlaceTrees"/>).</summary>
+        public struct TreePlacement
+        {
+            public float2 Pos;   // 세계 x·z
+            public float Size;   // 키 (m) = 인스턴스 크기 배율 (메시는 키 1)
+            public float Yaw;
+            public int Kind;     // ModelNames 번호 (BushKind = 덤불)
+            public uint Tint;    // 잎 색 흔들기 해시
+        }
+
+        /// <summary>
+        /// 칸 사각형 cells 에 서는 나무·덤불을 output 에 더한다: 숲 가장자리 칸의 덤불(칸마다) + 2×2칸 블록마다 나무 1그루(블록이 cells 에 걸치면).
+        /// 숲 그리기(BuildChunk)와 그림자 굽기(TerrainShadows)가 같은 자리를 쓰도록 하나뿐인 놓기 규칙이다. 해시로 정해져 같은 입력이면 늘 같은 결과.
+        /// </summary>
+        public static void PlaceTrees(TerrainMap map, RectInt cells, Func<int, int, float> woodLeft, List<TreePlacement> output)
+        {
+            int xMin = math.max(cells.xMin, 0), yMin = math.max(cells.yMin, 0);
+            int xMax = math.min(cells.xMax, map.Width), yMax = math.min(cells.yMax, map.Height);
+            if (xMax <= xMin || yMax <= yMin) return;
+            float cs = map.CellSize;
+
+            // 가장자리 덤불: 열린 쪽 이웃 방향으로 덤불 띠 (한 칸에 최대 1개, 칸의 절반쯤)
+            for (int y = yMin; y < yMax; y++)
+                for (int x = xMin; x < xMax; x++)
+                {
+                    if (map[x, y] != TerrainType.Forest) continue;
+                    int ox = 0, oy = 0;
+                    if (!IsForest(map, x - 1, y)) ox = -1; else if (!IsForest(map, x + 1, y)) ox = 1;
+                    if (!IsForest(map, x, y - 1)) oy = -1; else if (!IsForest(map, x, y + 1)) oy = 1;
+                    if (ox == 0 && oy == 0) continue;
+                    uint hb = Hash(x * 31 + 11, y * 17 + 7);
+                    if ((hb & 0xff) / 255f > 0.55f) continue;
+                    if (LeftFraction(woodLeft, x, y) <= ((hb >> 8) & 0xff) / 255f * 0.5f) continue;   // 벤 만큼 사라짐
+                    float2 c = new float2((x + 0.5f) * cs - map.HalfWidth, (y + 0.5f) * cs - map.HalfHeight);
+                    float2 jit = new float2(((hb >> 16) & 0xff) / 255f - 0.5f, ((hb >> 24) & 0xff) / 255f - 0.5f) * 0.9f * cs;
+                    output.Add(new TreePlacement
+                    {
+                        Pos = c + new float2(ox, oy) * 0.35f * cs + jit,
+                        Size = math.lerp(BushHeightRange.x, BushHeightRange.y, ((hb >> 4) & 0xff) / 255f),
+                        Yaw = (hb & 0xffff) / 65535f * math.PI * 2f,
+                        Kind = BushKind,
+                        Tint = Hash(y * 7 + 3, x * 13 + 5),
+                    });
+                }
+
+            // 나무: 블록마다 1그루
+            for (int by = yMin / BlockCells; by <= (yMax - 1) / BlockCells; by++)
+                for (int bx = xMin / BlockCells; bx <= (xMax - 1) / BlockCells; bx++)
+                {
+                    uint hash = Hash(bx * 5 + 1, by * 3 + 2);
+                    float2 center = new float2((bx + 0.5f) * BlockCells * cs - map.HalfWidth, (by + 0.5f) * BlockCells * cs - map.HalfHeight);
+                    float2 jit = new float2((hash & 0xff) / 255f - 0.5f, ((hash >> 8) & 0xff) / 255f - 0.5f) * 1.6f;   // ±0.8m
+                    float2 p = center + jit;
+                    int cx = (int)math.floor((p.x + map.HalfWidth) / cs), cy = (int)math.floor((p.y + map.HalfHeight) / cs);
+                    if (!map.InBounds(cx, cy) || map[cx, cy] != TerrainType.Forest) continue;   // 나무 중심 칸이 숲일 때만
+                    bool edge = !IsForest(map, cx - 1, cy) || !IsForest(map, cx + 1, cy) || !IsForest(map, cx, cy - 1) || !IsForest(map, cx, cy + 1);
+                    if (edge && ((hash >> 16) & 0xff) / 255f < 0.35f) continue;   // 가장자리는 듬성하게 (덤불이 메운다)
+                    float threshold = ((hash >> 24) & 0xff) / 255f * 0.85f;
+                    if (BlockLeft(map, bx, by, woodLeft) <= threshold) continue;   // 벤 만큼 사라짐
+                    var share = edge ? EdgeShare : InnerShare;
+                    float pick = ((hash >> 4) & 0xff) / 255f;
+                    int kind = 0;
+                    while (kind < BushKind - 1 && pick >= share[kind]) kind++;
+                    uint h2 = Hash(by * 7 + 3, bx * 13 + 5);
+                    output.Add(new TreePlacement
+                    {
+                        Pos = p,
+                        Size = math.lerp(TreeHeightRange.x, TreeHeightRange.y, (h2 & 0xff) / 255f),
+                        Yaw = ((hash >> 8) & 0xff) / 255f * math.PI * 2f,
+                        Kind = kind,
+                        Tint = h2 >> 8,
+                    });
+                }
+        }
+
         /// <summary>블록(2×2칸)의 숲 칸 남은 비율 평균 (숲 칸이 없으면 0).</summary>
-        private float BlockLeft(TerrainMap map, int bx, int by)
+        private static float BlockLeft(TerrainMap map, int bx, int by, Func<int, int, float> woodLeft)
         {
             float sum = 0f; int n = 0;
             for (int dy = 0; dy < BlockCells; dy++)
@@ -145,7 +228,7 @@ namespace PJ1.Presentation
                 {
                     int x = bx * BlockCells + dx, y = by * BlockCells + dy;
                     if (!map.InBounds(x, y) || map[x, y] != TerrainType.Forest) continue;
-                    sum += LeftFraction(x, y); n++;
+                    sum += LeftFraction(woodLeft, x, y); n++;
                 }
             return n == 0 ? 0f : sum / n;
         }
@@ -173,53 +256,13 @@ namespace PJ1.Presentation
             var lists = new NativeList<InstanceData>[Species];
             for (int k = 0; k < Species; k++) lists[k] = new NativeList<InstanceData>(64, Allocator.Temp);
             float minY = float.MaxValue, maxY = float.MinValue;
-            int signature = 0;
             float cs = map.CellSize;
-
-            // 칸 신호(벤 양 단계) + 가장자리 덤불
-            for (int y = y0; y < math.min(y0 + ChunkCells, map.Height); y++)
-                for (int x = x0; x < math.min(x0 + ChunkCells, map.Width); x++)
-                {
-                    if (map[x, y] != TerrainType.Forest) continue;
-                    float left = LeftFraction(x, y);
-                    signature += (int)math.ceil(left * 12f);
-                    // 열린 쪽 이웃 방향으로 덤불 띠 (한 칸에 최대 1개, 칸의 절반쯤)
-                    int ox = 0, oy = 0;
-                    if (!IsForest(map, x - 1, y)) ox = -1; else if (!IsForest(map, x + 1, y)) ox = 1;
-                    if (!IsForest(map, x, y - 1)) oy = -1; else if (!IsForest(map, x, y + 1)) oy = 1;
-                    if (ox == 0 && oy == 0) continue;
-                    uint hb = Hash(x * 31 + 11, y * 17 + 7);
-                    if ((hb & 0xff) / 255f > 0.55f) continue;
-                    if (left <= ((hb >> 8) & 0xff) / 255f * 0.5f) continue;   // 벤 만큼 사라짐
-                    float2 c = new float2((x + 0.5f) * cs - map.HalfWidth, (y + 0.5f) * cs - map.HalfHeight);
-                    float2 jit = new float2(((hb >> 16) & 0xff) / 255f - 0.5f, ((hb >> 24) & 0xff) / 255f - 0.5f) * 0.9f * cs;
-                    float2 p = c + new float2(ox, oy) * 0.35f * cs + jit;
-                    float s = math.lerp(BushHeightRange.x, BushHeightRange.y, ((hb >> 4) & 0xff) / 255f);
-                    AddInstance(lists, BushKind, p, (hb & 0xffff) / 65535f * math.PI * 2f, s, Hash(y * 7 + 3, x * 13 + 5), ref minY, ref maxY);
-                }
-
-            // 나무: 블록마다 1그루
-            for (int by = y0 / BlockCells; by < (y0 + ChunkCells) / BlockCells; by++)
-                for (int bx = x0 / BlockCells; bx < (x0 + ChunkCells) / BlockCells; bx++)
-                {
-                    uint hash = Hash(bx * 5 + 1, by * 3 + 2);
-                    float2 center = new float2((bx + 0.5f) * BlockCells * cs - map.HalfWidth, (by + 0.5f) * BlockCells * cs - map.HalfHeight);
-                    float2 jit = new float2((hash & 0xff) / 255f - 0.5f, ((hash >> 8) & 0xff) / 255f - 0.5f) * 1.6f;   // ±0.8m
-                    float2 p = center + jit;
-                    int cx = (int)math.floor((p.x + map.HalfWidth) / cs), cy = (int)math.floor((p.y + map.HalfHeight) / cs);
-                    if (!map.InBounds(cx, cy) || map[cx, cy] != TerrainType.Forest) continue;   // 나무 중심 칸이 숲일 때만
-                    bool edge = !IsForest(map, cx - 1, cy) || !IsForest(map, cx + 1, cy) || !IsForest(map, cx, cy - 1) || !IsForest(map, cx, cy + 1);
-                    if (edge && ((hash >> 16) & 0xff) / 255f < 0.35f) continue;   // 가장자리는 듬성하게 (덤불이 메운다)
-                    float threshold = ((hash >> 24) & 0xff) / 255f * 0.85f;
-                    if (BlockLeft(map, bx, by) <= threshold) continue;   // 벤 만큼 사라짐
-                    var share = edge ? EdgeShare : InnerShare;
-                    float pick = ((hash >> 4) & 0xff) / 255f;
-                    int kind = 0;
-                    while (kind < BushKind - 1 && pick >= share[kind]) kind++;
-                    uint h2 = Hash(by * 7 + 3, bx * 13 + 5);
-                    float s = math.lerp(TreeHeightRange.x, TreeHeightRange.y, (h2 & 0xff) / 255f);
-                    AddInstance(lists, kind, p, ((hash >> 8) & 0xff) / 255f * math.PI * 2f, s, h2 >> 8, ref minY, ref maxY);
-                }
+            var cells = new RectInt(x0, y0, ChunkCells, ChunkCells);
+            int signature = CutSignature(map, cells, WoodLeft);
+            _placeBuffer.Clear();
+            PlaceTrees(map, cells, WoodLeft, _placeBuffer);
+            foreach (var t in _placeBuffer)
+                AddInstance(lists, t.Kind, t.Pos, t.Yaw, t.Size, t.Tint, ref minY, ref maxY);
 
             int total = 0;
             for (int k = 0; k < Species; k++) total += lists[k].Length;

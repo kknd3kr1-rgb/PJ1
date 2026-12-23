@@ -40,7 +40,7 @@ Shader "PJ1/Instanced"
             float _Tree, _TreeTop, _TreeSway;   // _Tree 1 = 나무 (ForestRenderer 머티리얼): 바람 흔들림·잎 높이 명암·정점 AO(색 a). 건물·표식은 0
 
             struct Attributes { float4 positionOS : POSITION; float4 color : COLOR; float2 part : TEXCOORD0; uint id : SV_InstanceID; };
-            struct Varyings { float4 positionCS : SV_POSITION; float4 color : COLOR; float fog : TEXCOORD0; float4 scorch : TEXCOORD1; };   // scorch.xyz = 월드 위치, w = 그을림
+            struct Varyings { float4 positionCS : SV_POSITION; float4 color : COLOR; float fog : TEXCOORD0; float4 scorch : TEXCOORD1; float4 local : TEXCOORD2; };   // local.xyz = 건물 로컬 위치(m, 돌리기 전), w = 건물 재질 번호 (R9)   // scorch.xyz = 월드 위치, w = 그을림
 
             float3 RotX(float3 p, float pivotY, float ang)
             {
@@ -85,7 +85,9 @@ Shader "PJ1/Instanced"
 
                 Varyings o;
                 o.positionCS = TransformWorldToHClip(world);
-                o.color = float4(lerp(v.color.rgb, v.color.rgb * inst.color.rgb * 1.3, v.part.y) * treeShade, 1);
+                float tint = fmod(v.part.y + 0.01, 2.0) > 0.5 ? 1.0 : 0.0;   // R9: uv0.y = 팀 색(0/1) + 2 × 건물 재질 번호 (MeshKit.MaterialOf). 재질 무늬는 다음 단계
+                o.color = float4(lerp(v.color.rgb, v.color.rgb * inst.color.rgb * 1.3, tint) * treeShade, 1);
+                o.local = float4(p, floor((v.part.y + 0.01) * 0.5));   // R9 재질 번호 (0 = 무늬 없음: 유닛·나무·소품)
                 o.scorch = float4(world, inst.anim.w);   // 그을림은 픽셀마다 (지붕처럼 넓은 면에도 얼룩이 보이게)
                 o.fog = SoftFogLod(inst.posYaw.xz, 0);   // 개체 하나는 발밑 안개 하나로 (반쯤 잘려 보이지 않게)
                 return o;
@@ -95,6 +97,35 @@ Shader "PJ1/Instanced"
             {
                 // 빛 (그래픽 2단계): 나무·건물도 지형·유닛과 같은 햇빛·그늘 (면 법선)
                 float3 c = i.color.rgb * SunShade(FaceNormal(i.scorch.xyz, -GetViewForwardDir()));
+                // R9 건물 재질 (코드 건물 + 절차 무늬, docs/graphics-rebuild.md 결정 2·3): 텍스처 없이 로컬 위치로 그린다
+                int mat = (int)(i.local.w + 0.5);
+                if (mat > 0)
+                {
+                    float3 lp = i.local.xyz;
+                    float k = 1.0;
+                    if (mat == 1)        // 기와: 처마와 나란한 줄(0.35m) + 경사 따라 골(0.3m)
+                    {
+                        float row = abs(frac(lp.y / 0.35) - 0.5) * 2.0;
+                        float col = abs(frac((lp.x + lp.z) / 0.3) - 0.5) * 2.0;
+                        k = lerp(0.8, 1.06, smoothstep(0.15, 0.55, row)) * lerp(0.88, 1.04, smoothstep(0.2, 0.6, col));
+                    }
+                    else if (mat == 2)   // 회벽: 옅은 얼룩 + 아래 1m 빗물 때
+                        k = (0.95 + 0.1 * vnoise(lp.xz * 1.7 + lp.y * 2.3)) * lerp(0.86, 1.0, saturate(lp.y / 1.0));
+                    else if (mat == 3)   // 목재: 세로 나뭇결
+                        k = 0.9 + 0.14 * vnoise(float2((lp.x + lp.z) * 9.0, lp.y * 0.8));
+                    else if (mat == 4)   // 돌: 0.45m 줄, 줄마다 엇갈린 0.7m 블록, 줄눈 어둡게
+                    {
+                        float r = lp.y / 0.45, rid = floor(r);
+                        float u = (lp.x + lp.z) / 0.7 + rid * 0.5;
+                        float joint = min(abs(frac(r) - 0.5), abs(frac(u) - 0.5) * 0.64);
+                        k = lerp(0.68, 1.0, smoothstep(0.38, 0.46, 0.5 - joint)) * (0.92 + 0.16 * frac(sin(dot(float2(rid, floor(u)), float2(12.9898, 78.233))) * 43758.5453));
+                    }
+                    else if (mat == 5)   // 초가: 아래로 흐르는 짚 결
+                        k = 0.86 + 0.2 * vnoise(float2((lp.x + lp.z) * 6.0, lp.y * 1.5));
+                    // 접지 AO: 땅에 닿은 아랫부분 어둡게 (구운 AO 대신, 지붕 높이에선 영향 없음)
+                    k *= lerp(0.72, 1.0, saturate(lp.y / 1.2));
+                    c *= k;
+                }
                 // 그을림 (건물 피해): 자리마다 다른 얼룩이 그을림 값만큼 번져 검게 타고, 가장자리는 갈색으로 눌는다
                 if (i.scorch.w > 0.0)
                 {
