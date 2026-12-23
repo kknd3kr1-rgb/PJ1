@@ -142,6 +142,7 @@ namespace PJ1.Presentation
         {
             if (_page == Page.Skins && page != Page.Skins && _dirty) { SkinSettings.Save(); _dirty = false; }
             _page = page;
+            if (page == Page.Title) _saveInfo = SaveFiles.Describe();
             _fade = 1f;
             if (CaptureMode.MenuRequested) Debug.Log($"[메뉴] 화면 {page} ({Time.realtimeSinceStartup:F1}초)");
         }
@@ -197,6 +198,28 @@ namespace PJ1.Presentation
             _batches.Add((MeshFor(_type, skin), new[] { inst }));
             _portrait.Render(_batches, new Vector3(0, mounted ? 0.8f : 0.55f, mounted ? 0.2f : 0f), mounted ? 1.5f : 1.0f, 0f, new Color(0, 0, 0, 0), 22f);
         }
+
+        private string _saveInfo, _loadError;   // 이어할 저장 설명, 열지 못한 이유
+
+        /// <summary>첫 화면 "이어하기": 가장 나중 저장을 연다. 못 열면 첫 화면으로 돌아와 이유를 보인다.</summary>
+        private IEnumerator ContinueRoutine()
+        {
+            _tip = Tips[UnityEngine.Random.Range(0, Tips.Length)];
+            _continuing = true;
+            Go(Page.Loading);
+            yield return null;
+            yield return null;
+            var session = SaveFiles.LoadNewest(out _loadError);
+            if (session == null)
+            {
+                _continuing = false;
+                Go(Page.Title);
+                yield break;
+            }
+            PresentationBootstrap.StartGame(_cam, null, session);
+            Destroy(gameObject);
+        }
+        private bool _continuing;
 
         private IEnumerator StartGameRoutine()
         {
@@ -334,6 +357,12 @@ namespace PJ1.Presentation
             if (!menu) return;
 
             float bw = 330 * S, bh = 58 * S, by = y + 230 * S, gap = 14 * S;
+            if (_saveInfo != null)   // 저장한 판이 있을 때만 맨 위에
+            {
+                if (GUI.Button(new Rect(x, by, bw, bh), "이어하기", _button)) StartCoroutine(ContinueRoutine());
+                GUI.Label(new Rect(x + bw + 16 * S, by, 700 * S, bh), _loadError ?? _saveInfo, _small);
+                by += bh + gap;
+            }
             if (GUI.Button(new Rect(x, by, bw, bh), "게임 시작", _button)) Go(Page.Setup);
             if (GUI.Button(new Rect(x, by + (bh + gap), bw, bh), "병종 스킨", _button)) Go(Page.Skins);
             if (GUI.Button(new Rect(x, by + 2 * (bh + gap), bw, bh), "종료", _button)) Quit();
@@ -563,7 +592,7 @@ namespace PJ1.Presentation
         private void DrawLoading(float w, float h)
         {
             GUI.Label(new Rect(0, h * 0.4f, w, 60 * S), "전장 준비 중…", _big);
-            GUI.Label(new Rect(0, h * 0.4f + 60 * S, w, 30 * S), $"{_teams}팀 · {(_practice ? $"전투 연습 {UnitChoices[_unitChoice]:N0}기" : "본 게임")} · 지도 {_seed}", new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter });
+            GUI.Label(new Rect(0, h * 0.4f + 60 * S, w, 30 * S), _continuing ? _saveInfo : $"{_teams}팀 · {(_practice ? $"전투 연습 {UnitChoices[_unitChoice]:N0}기" : "본 게임")} · 지도 {_seed}", new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter });
             float t = Time.unscaledTime;
             var bar = new Rect(w * 0.35f, h * 0.55f, w * 0.3f, 8 * S);
             Fill(bar, new Color(0, 0, 0, 0.6f));
