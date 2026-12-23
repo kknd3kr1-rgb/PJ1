@@ -633,6 +633,22 @@ namespace PJ1.Tests
             Assert.That(ai.HuntersSent, Is.EqualTo(TeamAi.HuntersPerScout));
         }
 
+        [Test]
+        public void AI_정찰대는_통째로_적_정찰대를_쫓는다()
+        {
+            using var field = new Battlefield(new TerrainMap(150, 150, 2f));
+            for (int i = 0; i < 4; i++) field.Spawn(UnitCatalog.Swordsman, 0, new float2(i * 2f, 0));   // 근처 자기 군대
+            var roster = field.ScoutsOf(0);
+            var team = Enumerable.Range(0, 3).Select(i => field.Spawn(UnitCatalog.ScoutCavalry, 0, new float2(10 + i * 2f, 4))).ToList();
+            foreach (var u in team) Assert.That(roster.Enlist(u), Is.Not.Null);
+            var enemy = field.Spawn(UnitCatalog.Scout, 1, new float2(30, 0));
+            var ai = new TeamAi(field, 0);
+
+            ai.HuntScouts();
+
+            Assert.That(field.UnitsOf(0).Where(u => field.TargetOf(u) == enemy), Is.EquivalentTo(team), "정찰대 전원만 쫓음");
+        }
+
         // ── AI 안개 모드·요충지 확보 ─────────────────────────
 
         [Test]

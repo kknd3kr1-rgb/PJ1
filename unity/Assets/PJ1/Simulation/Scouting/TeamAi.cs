@@ -187,13 +187,16 @@ namespace PJ1.Simulation
                     }
                 if (!inTerritory || near.Count == 0) continue;
 
-                var hunters = near.OrderBy(n => n.Time).ThenBy(n => n.U.Id).Take(HuntersPerScout).Select(n => n.U).ToList();
+                var hunters = near.OrderBy(n => n.Time).ThenBy(n => n.U.Id).Take(HuntersPerScout).Select(n => n.U.Entity).ToList();
+                // 가장 빨리 닿는 유닛이 정찰대원이면 그 정찰대가 통째로 쫓는다 (정찰대는 팀 단위로 움직인다, 설계 9장)
+                if (_world.ScoutsOf(Team).TeamOf(hunters[0]) is ScoutTeam scoutTeam)
+                    hunters = scoutTeam.Units.Where(m => _world.IsAlive(m) && _world.TargetOf(m) == Entity.Null && !_huntTargetOf.ContainsKey(m)).ToList();
                 foreach (var h in hunters)
                 {
-                    _world.SetAutoExplore(h.Entity, false);
-                    _huntTargetOf[h.Entity] = (scout.Entity, h.Position);
+                    _world.SetAutoExplore(h, false);
+                    _huntTargetOf[h] = (scout.Entity, _world.PositionOf(h));
                 }
-                _world.IssueAttack(hunters.Select(h => h.Entity).ToList(), scout.Entity);
+                _world.IssueAttack(hunters, scout.Entity);
                 HuntersSent += hunters.Count;
                 hunted.Add(scout.Entity);
                 hunts++;
