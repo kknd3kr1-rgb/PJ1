@@ -142,6 +142,19 @@ namespace PJ1.Tests
             Assert.AreEqual(session.Battlefield.TickNumber, loaded.Battlefield.TickNumber);
         }
 
+        /// <summary>지금 지형으로 계산한 흐름장은 저장할 때 다시 계산하지 않는다 (불러온 판은 모두 계산). 그래도 파일은 같다.</summary>
+        [Test]
+        public void SecondSave_RebuildsNoFlows()
+        {
+            using var session = Played(900);
+            var first = SaveGame.Save(session);
+            var second = SaveGame.Save(session);
+            Assert.AreEqual(0, session.Battlefield.LastFlowRebuilds, "바뀌지 않은 지형인데 흐름장을 다시 계산했다");
+            AssertSame(first, second, "두 번째 저장 파일이 다르다");
+            using var loaded = SaveGame.Load(first);
+            Assert.Greater(loaded.Battlefield.LastFlowRebuilds, 0, "불러온 판은 흐름장을 계산해야 한다");
+        }
+
         [Test]
         public void BrokenFile_IsRejected()
         {
@@ -164,7 +177,7 @@ namespace PJ1.Tests
             long packMs = watch.ElapsedMilliseconds;
             watch.Restart();
             using var loaded = SaveGame.Load(saved);
-            Debug.Log($"[저장] 8,000기: {saved.Length / 1024} KB (압축 전 {raw.Length / 1024} KB), 게임 멈춤 {SaveGame.LastCaptureMs:F0} ms (그중 흐름장 {SaveGame.LastFlowMs:F0} ms), "
+            Debug.Log($"[저장] 8,000기: {saved.Length / 1024} KB (압축 전 {raw.Length / 1024} KB), 게임 멈춤 {SaveGame.LastCaptureMs:F0} ms (그중 흐름장 {SaveGame.LastFlowMs:F0} ms, 다시 계산 {session.Battlefield.LastFlowRebuilds}개), "
                       + $"뒤에서 압축 {packMs} ms, 불러오기 {watch.ElapsedMilliseconds} ms");
             Assert.Less(saved.Length, 4 * 1024 * 1024);
         }

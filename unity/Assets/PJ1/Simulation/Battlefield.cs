@@ -480,6 +480,7 @@ namespace PJ1.Simulation
             }.Schedule();
             JobHandle.ScheduleBatchedJobs();
             _pending.Add(new PendingFlow { Slot = slot, ApplyTick = TickNumber + FlowApplyDelayTicks, Handle = handle, Cost = cost, Header = result });
+            NoteFlowGrid(slot);
             FlowBuilds++;
             return slot;
         }
@@ -628,6 +629,7 @@ namespace PJ1.Simulation
                     }.Run();
                     _flowHeaders[slot] = header[0];
                 }
+                NoteFlowGrid(slot);
                 _chaseCache[r.Key] = new ChaseEntry { Slot = slot, BuiltTick = TickNumber };
                 ChaseBuilds++;
             }
@@ -641,8 +643,10 @@ namespace PJ1.Simulation
         public void RefreshTerrain()
         {
             foreach (var p in _pending) p.Handle.Complete();
+            var fresh = TerrainGrid.From(Terrain, Allocator.Persistent);
+            if (!SameGrid(_grid, fresh)) _gridSerial++;
             _grid.Dispose();
-            _grid = TerrainGrid.From(Terrain, Allocator.Persistent);
+            _grid = fresh;
             UpdateContext();
         }
 

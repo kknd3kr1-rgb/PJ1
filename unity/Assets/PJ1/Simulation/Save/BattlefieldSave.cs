@@ -242,6 +242,29 @@ namespace PJ1.Simulation
         /// <summary>한꺼번에 다시 계산하는 흐름장 수 (하나에 칸 수 × 4바이트를 임시로 쓴다).</summary>
         const int FlowRebuildBatch = 16;
 
+        /// <summary>
+        /// 지형 사본의 번호. 내용이 바뀐 지형으로 <see cref="RefreshTerrain"/> 할 때만 늘어난다
+        /// (성문 여닫기처럼 TerrainMap 버전을 올리지 않는 변화도 내용으로 비교해 잡는다).
+        /// </summary>
+        int _gridSerial;
+
+        /// <summary>흐름장 번호 → 그 흐름장을 계산한 지형 사본 번호. 지금 지형으로 계산한 흐름장은 저장할 때 다시 계산하지 않는다.</summary>
+        readonly Dictionary<int, int> _flowGrid = new Dictionary<int, int>();
+
+        /// <summary>마지막 저장·불러오기에서 다시 계산한 흐름장 수 (확인용).</summary>
+        public int LastFlowRebuilds { get; private set; }
+
+        /// <summary>slot 의 흐름장을 지금 지형 사본으로 계산했다고 적는다.</summary>
+        void NoteFlowGrid(int slot) => _flowGrid[slot] = _gridSerial;
+
+        /// <summary>slot 의 흐름장이 지금 지형 사본으로 계산한 것인지 (그렇다면 다시 계산해도 똑같다).</summary>
+        bool FlowIsCurrent(int slot) => _flowGrid.TryGetValue(slot, out int g) && g == _gridSerial;
+
+        static bool SameGrid(in TerrainGrid a, in TerrainGrid b)
+            => a.IsCreated && b.IsCreated && a.Width == b.Width && a.Height == b.Height && a.CellSize == b.CellSize
+               && a.Types.ArraysEqual(b.Types) && a.Levels.ArraysEqual(b.Levels) && a.Blocked.ArraysEqual(b.Blocked)
+               && a.Gates.ArraysEqual(b.Gates) && a.Water.ArraysEqual(b.Water);
+
         /// <summary>아무도 따르지 않는 흐름장을 비운다.</summary>
         void ClearUnusedFlows()
         {
@@ -258,10 +281,14 @@ namespace PJ1.Simulation
                 if (!used[i] || !_flowHeaders[i].Ready) _flowHeaders[i] = default;
         }
 
-        /// <summary>쓰는 흐름장과 만들던 흐름장을 지금 지형으로 모두 다시 계산한다 (저장할 때와 불러올 때 똑같이).</summary>
+        /// <summary>
+        /// 쓰는 흐름장과 만들던 흐름장을 지금 지형으로 다시 계산한다 (저장할 때와 불러올 때 똑같이).
+        /// 이미 지금 지형으로 계산한 것은 다시 계산해도 같으므로 건너뛴다 (불러온 판은 기록이 없어 모두 계산).
+        /// </summary>
         void RebuildFlows()
         {
-            var slots = Enumerable.Range(0, _flowHeaders.Length).Where(i => _flowHeaders[i].Ready).ToList();
+            var slots = Enumerable.Range(0, _flowHeaders.Length).Where(i => _flowHeaders[i].Ready && !FlowIsCurrent(i)).ToList();
+            LastFlowRebuilds = slots.Count;
             for (int start = 0; start < slots.Count; start += FlowRebuildBatch)
             {
                 int n = math.min(FlowRebuildBatch, slots.Count - start);
@@ -280,6 +307,7 @@ namespace PJ1.Simulation
                     handles[k].Complete();
                     NativeArray<float>.Copy(jobs[k].Cost, 0, _flowCosts, slots[start + k] * _cells, _cells);
                     _flowHeaders[slots[start + k]] = jobs[k].Header[0];
+                    NoteFlowGrid(slots[start + k]);
                     jobs[k].Cost.Dispose();
                     jobs[k].Header.Dispose();
                 }
@@ -289,8 +317,11 @@ namespace PJ1.Simulation
             {
                 var p = _pending[i];
                 p.Handle.Complete();
+                if (FlowIsCurrent(p.Slot)) continue;
                 p.Handle = FlowJobFor(p.Header[0], p.Cost, p.Header).Schedule();
                 _pending[i] = p;
+                NoteFlowGrid(p.Slot);
+                LastFlowRebuilds++;
             }
             foreach (var p in _pending) p.Handle.Complete();
         }
