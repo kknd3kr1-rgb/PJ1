@@ -10,6 +10,41 @@ namespace PJ1.Tests
     /// <summary>지형 효과·산 단계·기병 통행·길찾기 (core MountainTests·PathfinderTests 의 지형 부분).</summary>
     public class TerrainTests
     {
+        /// <summary>지형 사본(TerrainGrid.From)은 칸별 읽기 함수와 같은 값이다 (배열로 한 번에 채우게 바꾼 것 확인).</summary>
+        [Test]
+        public void 지형_사본은_칸별_읽기와_같다()
+        {
+            var map = new TerrainMap(12, 9, 2f);
+            map[1, 1] = TerrainType.Mountain;
+            map.SetMountainLevel(1, 1, 4);
+            map[2, 1] = TerrainType.Mountain;   // 단계 없음 → 1
+            map[3, 3] = TerrainType.Forest;
+            for (int x = 0; x < 12; x++) map[x, 5] = TerrainType.Valley;
+            map.SetWater(4, 5, WaterKind.Stream);
+            map.SetWater(5, 5, WaterKind.Ford);
+            map.SetWater(6, 5, WaterKind.Stream);
+            map.SetBridge(6, 5, true);
+            map.SetWater(7, 2, WaterKind.Stream);   // 계곡이 아닌 칸의 물은 없음
+            map.Block(8, 8, true);
+            map.Block(8, 8, true);                  // 겹쳐 막아도 1
+            map.SetGate(9, 7, 3);
+
+            using var grid = TerrainGrid.From(map, Allocator.Temp);
+            for (int y = 0; y < map.Height; y++)
+                for (int x = 0; x < map.Width; x++)
+                {
+                    int i = y * map.Width + x;
+                    string at = $"({x},{y})";
+                    Assert.That(grid.Types[i], Is.EqualTo((byte)map[x, y]), "종류 " + at);
+                    Assert.That(grid.Levels[i], Is.EqualTo((byte)map.MountainLevelAt(x, y)), "산 단계 " + at);
+                    Assert.That(grid.Blocked[i], Is.EqualTo((byte)(map.IsBlocked(x, y) ? 1 : 0)), "막힘 " + at);
+                    Assert.That(grid.Gates[i], Is.EqualTo(map.GateAt(x, y)), "성문 " + at);
+                    Assert.That(grid.Water[i], Is.EqualTo((byte)map.WaterAt(x, y)), "물 " + at);
+                }
+            Assert.That(grid.Water[5 * 12 + 6], Is.EqualTo((byte)WaterKind.Bridge));
+            Assert.That(grid.Blocked[8 * 12 + 8], Is.EqualTo(1));
+        }
+
         [Test]
         public void 산_단계별_높이와_기병_통행()
         {

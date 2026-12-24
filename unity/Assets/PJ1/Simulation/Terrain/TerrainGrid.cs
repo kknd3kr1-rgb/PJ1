@@ -32,16 +32,14 @@ namespace PJ1.Simulation
                 Gates = new NativeArray<byte>(map.Width * map.Height, allocator),
                 Water = new NativeArray<byte>(map.Width * map.Height, allocator),
             };
-            for (int y = 0; y < map.Height; y++)
-                for (int x = 0; x < map.Width; x++)
-                {
-                    int i = y * map.Width + x;
-                    grid.Types[i] = (byte)map[x, y];
-                    grid.Levels[i] = (byte)map.MountainLevelAt(x, y);
-                    grid.Blocked[i] = (byte)(map.IsBlocked(x, y) ? 1 : 0);
-                    grid.Gates[i] = map.GateAt(x, y);
-                    grid.Water[i] = (byte)map.WaterAt(x, y);
-                }
+            int n = map.Width * map.Height;
+            byte[] types = new byte[n], levels = new byte[n], blocked = new byte[n], gates = new byte[n], water = new byte[n];
+            map.FillGrid(types, levels, blocked, gates, water);
+            grid.Types.CopyFrom(types);
+            grid.Levels.CopyFrom(levels);
+            grid.Blocked.CopyFrom(blocked);
+            grid.Gates.CopyFrom(gates);
+            grid.Water.CopyFrom(water);
             return grid;
         }
 

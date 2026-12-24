@@ -56,6 +56,8 @@ namespace PJ1.Presentation
         public static Texture2D PavedRoad => Command("pavedroad", () => DrawRoad(true));
         public static Texture2D Upgrade => Command("upgrade", DrawUpgrade);
         public static Texture2D Rally => Command("rally", DrawRally);
+        public static Texture2D Ram => Command("ram", DrawRam);
+        public static Texture2D Catapult => Command("catapult", DrawCatapult);
         public static Texture2D Building(BuildingKind kind) => Command("b" + (int)kind, () => DrawBuilding(kind));
 
         private static Texture2D Command(string key, Func<Texture2D> draw)
@@ -65,7 +67,7 @@ namespace PJ1.Presentation
         }
 
         /// <summary>
-        /// 명령 패널 버튼 글자로 아이콘을 고른다 (공격 이동·정지·흙길·돌길·증설·편입 부대·건물 이름·병종 이름). 모르는 글자면 null.
+        /// 명령 패널 버튼 글자로 아이콘을 고른다 (공격 이동·정지·흙길·돌길·증설·편입 부대·건물 이름·병종 이름·공성 병기). 모르는 글자면 null.
         /// 병종은 내 스킨 3D 모델 아이콘(<see cref="UnitIcons"/>)을 쓴다.
         /// </summary>
         public static Texture ForPanelLabel(string label)
@@ -79,6 +81,8 @@ namespace PJ1.Presentation
             if (head.StartsWith("돌길")) return PavedRoad;
             if (head.StartsWith("증설")) return Upgrade;
             if (head.StartsWith("편입 부대")) return Rally;
+            if (head == SiegeRules.NameOf(SiegeKind.Ram)) return Ram;
+            if (head == SiegeRules.NameOf(SiegeKind.Catapult)) return Catapult;
             foreach (var b in BuildingCatalog.All)
                 if (head == b.Name) return Building(b.Kind);
             foreach (var t in UnitCatalog.All)
@@ -113,6 +117,49 @@ namespace PJ1.Presentation
             float2[] head = { new(18, 32), new(34, 46), new(34, 18) };
             c.Shape(p => Sdf.Polygon(p, head), blue);
             return c.ToTexture("PJ1 Icon Retreat");
+        }
+
+        /// <summary>바퀴: 나무 테와 가운데 축.</summary>
+        private static void Wheel(Canvas c, float x, float y, float r)
+        {
+            c.Shape(p => Sdf.Circle(p, new float2(x, y), r), new Color(0.42f, 0.28f, 0.16f));
+            c.Shape(p => Sdf.Circle(p, new float2(x, y), r * 0.62f), new Color(0.66f, 0.48f, 0.3f), outline: false);
+            c.Shape(p => Sdf.Circle(p, new float2(x, y), r * 0.25f), new Color(0.2f, 0.2f, 0.22f), outline: false);
+        }
+
+        /// <summary>충차: 맞배지붕 아래 쇠머리 통나무가 앞(오른쪽)으로 나온 수레.</summary>
+        private static Texture2D DrawRam()
+        {
+            var c = new Canvas();
+            var wood = new Color(0.55f, 0.38f, 0.22f);
+            var iron = new Color(0.62f, 0.64f, 0.7f);
+            foreach (float x in new[] { 12f, 40f }) c.Shape(p => Sdf.Segment(p, new float2(x, 14), new float2(x, 40)) - 2f, wood);   // 기둥
+            c.Shape(p => Sdf.Segment(p, new float2(8, 28), new float2(50, 28)) - 4.5f, new Color(0.7f, 0.5f, 0.3f));   // 통나무
+            float2[] head = { new(48, 21), new(56, 21), new(62, 28), new(56, 35), new(48, 35) };
+            c.Shape(p => Sdf.Polygon(p, head), iron);
+            c.Shape(p => Sdf.Box(p, new float2(26, 15), new float2(22, 3)), wood);   // 바닥 틀
+            float2[] roof = { new(2, 38), new(50, 38), new(42, 56), new(10, 56) };
+            c.Shape(p => Sdf.Polygon(p, roof), new Color(0.25f, 0.42f, 0.88f));
+            Wheel(c, 13, 9, 7);
+            Wheel(c, 39, 9, 7);
+            return c.ToTexture("PJ1 Icon Ram");
+        }
+
+        /// <summary>투석기: 받침틀에 비스듬히 선 던지는 팔, 끝에 돌 바구니.</summary>
+        private static Texture2D DrawCatapult()
+        {
+            var c = new Canvas();
+            var wood = new Color(0.55f, 0.38f, 0.22f);
+            var arm = new Color(0.72f, 0.53f, 0.32f);
+            c.Shape(p => Sdf.Segment(p, new float2(20, 16), new float2(34, 38)) - 2.4f, wood);   // 받침 두 다리
+            c.Shape(p => Sdf.Segment(p, new float2(48, 16), new float2(34, 38)) - 2.4f, wood);
+            c.Shape(p => Sdf.Segment(p, new float2(50, 22), new float2(16, 50)) - 2.8f, arm);   // 던지는 팔
+            c.Shape(p => Sdf.Box(p, new float2(51, 21), new float2(5, 5)), new Color(0.42f, 0.42f, 0.45f));   // 무게추
+            c.Shape(p => Sdf.Circle(p, new float2(13, 54), 7.5f), new Color(0.72f, 0.72f, 0.74f));   // 돌
+            c.Shape(p => Sdf.Box(p, new float2(32, 15), new float2(26, 3)), wood);
+            Wheel(c, 14, 9, 7);
+            Wheel(c, 50, 9, 7);
+            return c.ToTexture("PJ1 Icon Catapult");
         }
 
         /// <summary>정지: 빨간 팔각형 안 흰 가로 막대.</summary>

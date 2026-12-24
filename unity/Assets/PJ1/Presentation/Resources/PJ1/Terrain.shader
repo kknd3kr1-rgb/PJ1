@@ -197,10 +197,10 @@ Shader "PJ1/Terrain"
                 wc = lerp(wc, float3(1.55, 1.65, 1.6), foam * 0.5);   // 흰빛 (물 색과 같은 ×5.2 배율 안의 값)
                 // 여울 바닥: 모래 위에 바위 높이로 자른 둥근 돌(약 1m), 얕은 물빛을 반쯤 덮는다. 돌 둘레엔 흰 물살이 일렁인다 (건널 곳이 멀리서도 보이게)
                 float stones = HBlend(0.55, rk.a);
-                float3 bed = lerp(sandC * 0.62, _RockCol.rgb * rockT * 1.9, stones * 0.75);           // 땅 배율 (땅은 뒤에서 ×0.75)
-                float3 fordC = lerp(bed, _WaterShallow.rgb * 1.18 * 4.95, 0.42 - 0.18 * stones);       // 돌 꼭대기는 물이 더 얇다
+                float3 bed = lerp(sandC * 0.62, _RockCol.rgb * rockT * 1.9, stones * 0.6);            // 땅 배율 (땅은 뒤에서 ×0.75)
+                float3 fordC = lerp(bed, _WaterShallow.rgb * 1.18 * 4.95, 0.62 - 0.2 * stones);        // 돌 꼭대기는 물이 더 얇다. R16 ford_26·ford_12: 0.42−0.18 은 물빛이 거의 없어 마른 회색 자갈밭으로 보였다 → 0.62−0.2
                 float riffle = (smoothstep(0.42, 0.52, rk.a) - smoothstep(0.55, 0.68, rk.a)) * smoothstep(0.35, 0.7, ripple);
-                fordC = lerp(fordC, float3(1.55, 1.65, 1.6), saturate(riffle * 0.55 + smoothstep(0.7, 0.9, ripple) * 0.12));
+                fordC = lerp(fordC, float3(1.55, 1.65, 1.6), saturate(riffle * 0.45 + smoothstep(0.7, 0.9, ripple) * 0.12));   // 흰 물살 0.55→0.45 (얼룩이 너무 많았다)
                 wc = lerp(wc, fordC, ford);
                 c = lerp(c, wc, water);
 

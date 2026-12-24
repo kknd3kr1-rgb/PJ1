@@ -177,7 +177,7 @@ namespace PJ1.Tests
             long packMs = watch.ElapsedMilliseconds;
             watch.Restart();
             using var loaded = SaveGame.Load(saved);
-            Debug.Log($"[저장] 8,000기: {saved.Length / 1024} KB (압축 전 {raw.Length / 1024} KB), 게임 멈춤 {SaveGame.LastCaptureMs:F0} ms (그중 흐름장 {SaveGame.LastFlowMs:F0} ms, 다시 계산 {session.Battlefield.LastFlowRebuilds}개), "
+            Debug.Log($"[저장] 8,000기: {saved.Length / 1024} KB (압축 전 {raw.Length / 1024} KB), 게임 멈춤 {SaveGame.LastCaptureMs:F0} ms (그중 흐름장 {SaveGame.LastFlowMs:F0} ms, 다시 계산 {session.Battlefield.LastFlowRebuilds}개, 잡 기다림 {SaveGame.LastJobWaitMs:F0} ms, 지형 사본 {SaveGame.LastTerrainMs:F0} ms), "
                       + $"뒤에서 압축 {packMs} ms, 불러오기 {watch.ElapsedMilliseconds} ms");
             Assert.Less(saved.Length, 4 * 1024 * 1024);
         }

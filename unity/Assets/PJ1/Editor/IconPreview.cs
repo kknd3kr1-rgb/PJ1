@@ -24,6 +24,7 @@ namespace PJ1.EditorTools
                 HudIcons.AttackMove, HudIcons.Stop, HudIcons.DirtRoad, HudIcons.PavedRoad, HudIcons.Upgrade, HudIcons.Rally,
                 HudIcons.Building(BuildingKind.CommandCenter), HudIcons.Building(BuildingKind.Barracks), HudIcons.Building(BuildingKind.Farm),
                 HudIcons.Building(BuildingKind.Storehouse), HudIcons.Building(BuildingKind.Fortress), HudIcons.Building(BuildingKind.PlainFort),
+                HudIcons.Ram, HudIcons.Catapult,
             };
             const int scale = 2, pad = 16, s = HudIcons.Size;
             int w = icons.Length * (s * scale + pad) + pad, h = s * scale + pad * 2 + s + pad;

@@ -29,7 +29,9 @@ namespace PJ1.Simulation
         {
             var flowWatch = System.Diagnostics.Stopwatch.StartNew();
             EntityManager.CompleteAllTrackedJobs();
+            SaveGame.LastJobWaitMs = flowWatch.Elapsed.TotalMilliseconds;
             RefreshTerrain();
+            SaveGame.LastTerrainMs = flowWatch.Elapsed.TotalMilliseconds - SaveGame.LastJobWaitMs;
             ClearUnusedFlows();
             RebuildFlows();
             SaveGame.LastFlowMs = flowWatch.Elapsed.TotalMilliseconds;
