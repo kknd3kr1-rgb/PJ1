@@ -152,6 +152,18 @@ namespace PJ1.Presentation
         }
 
         /// <summary>한 걸음: 중력·공기 저항·땅에 닿으면 멈춤. 아직 살아 있으면 true.</summary>
+        public static bool Step(ref SoftParticle p, float dt) => SoftParticleMath.Step(ref p, dt);
+
+        /// <summary>지금 지름 (m): 먼지는 빨리 퍼지다 느려진다.</summary>
+        public static float Size(in SoftParticle p) => SoftParticleMath.Size(p);
+
+        /// <summary>지금 불투명도: 먼지는 살짝 나타났다 천천히 옅어지고, 알갱이는 끝 30% 에서만, 궤적은 뒤로 갈수록 빨리 옅어진다.</summary>
+        public static float Alpha(in SoftParticle p) => SoftParticleMath.Alpha(p);
+    }
+
+    /// <summary>한 알의 걸음·크기·불투명도 (정적 필드 없음 → Burst 잡에서 부른다. SoftParticleRules 는 겹 표가 있어 잡에서 못 부름).</summary>
+    public static class SoftParticleMath
+    {
         public static bool Step(ref SoftParticle p, float dt)
         {
             p.Age += dt;
@@ -162,14 +174,12 @@ namespace PJ1.Presentation
             return p.Age < p.Life;
         }
 
-        /// <summary>지금 지름 (m): 먼지는 빨리 퍼지다 느려진다.</summary>
         public static float Size(in SoftParticle p)
         {
             float t = math.saturate(p.Age / math.max(1e-4f, p.Life));
             return math.lerp(p.Size0, p.Size1, 1f - (1f - t) * (1f - t));
         }
 
-        /// <summary>지금 불투명도: 먼지는 살짝 나타났다 천천히 옅어지고, 알갱이는 끝 30% 에서만, 궤적은 뒤로 갈수록 빨리 옅어진다.</summary>
         public static float Alpha(in SoftParticle p)
         {
             float t = math.saturate(p.Age / math.max(1e-4f, p.Life));
@@ -188,7 +198,7 @@ namespace PJ1.Presentation
         public const float Cell = 2f;
         /// <summary>땅 1m² 를 덮는 불투명도 합의 상한 (옆 칸과 섞어 읽어 실제로는 1.5배쯤까지 넘고, 그때 화면 불투명도가 대략 1/4).</summary>
         public const float Limit = 0.18f;
-        const int N = 128;   // 256m 마다 되풀이: 화면(142m)보다 넓어 서로 섞이지 않는다
+        public const int N = 128;   // 256m 마다 되풀이: 화면(142m)보다 넓어 서로 섞이지 않는다
         readonly float[] _sum = new float[N * N];
 
         public void Clear() => System.Array.Clear(_sum, 0, _sum.Length);
@@ -213,7 +223,8 @@ namespace PJ1.Presentation
         /// <summary>그 자리의 알에 곱할 불투명도 배율 (상한 아래면 1).</summary>
         public float Scale(float2 at) => Limit / math.max(Limit, At(at));
 
-        static void Corners(float2 at, out int4 i, out float4 w)
+        /// <summary>그 자리를 나눠 담는 네 칸과 무게 (SoftParticles 의 Burst 잡도 같은 셈을 쓴다).</summary>
+        public static void Corners(float2 at, out int4 i, out float4 w)
         {
             float2 g = at / Cell, f = math.frac(g);
             int2 a = (int2)math.floor(g) & (N - 1), b = (a + 1) & (N - 1);

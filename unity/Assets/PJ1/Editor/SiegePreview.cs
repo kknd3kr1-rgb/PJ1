@@ -1,3 +1,4 @@
+using System.Collections;
 using System.IO;
 using PJ1.Presentation;
 using PJ1.Simulation;
@@ -19,13 +20,20 @@ namespace PJ1.EditorTools
 
         public static void Run()
         {
-            int code = 0;
-            try { Render(); }
-            catch (System.Exception e) { Debug.LogException(e); code = 1; }
-            EditorApplication.Exit(code);
+            // 프레임이 넘어가지 않으면 앞 장의 그리기가 비워지지 않아 다음 장에 겹친다 → 에디터 업데이트 한 번에 한 장씩 찍는다
+            var steps = Render();
+            void Step()
+            {
+                int code = 0;
+                try { if (steps.MoveNext()) return; }
+                catch (System.Exception e) { Debug.LogException(e); code = 1; }
+                EditorApplication.update -= Step;
+                EditorApplication.Exit(code);
+            }
+            EditorApplication.update += Step;
         }
 
-        static void Render()
+        static IEnumerator Render()
         {
             var args = System.Environment.GetCommandLineArgs();
             int ai = System.Array.IndexOf(args, "-out");
@@ -73,8 +81,7 @@ namespace PJ1.EditorTools
                 for (int i = 0; i < 60 * 40; i++)
                 {
                     game.Session.Tick();
-                    ticks++;
-                    units.SendMessage("LateUpdate");
+                    ticks++;   // 틱마다 LateUpdate 를 부르지 않는다: 그리기가 쌓여 한 장에 겹친다
                     if (done()) return;
                 }
                 throw new System.Exception($"[SiegePreview] 40초 안에 오지 않은 장면: {what}");
@@ -100,17 +107,21 @@ namespace PJ1.EditorTools
 
             Until(() => ticks >= 60, "굴러가기");
             Shot("siege_roll", c + new float2(0, -4f), 10f);
+            yield return null;
             Until(() => field.CombatOf(catapult).Setup > SiegeRules.SetupSeconds * 0.5f, "투석기 세우기");
             Shot("siege_deploy", field.PositionOf(catapult), 7f);
+            yield return null;
             int fired = -1;
             Until(() =>
             {
                 if (fired < 0 && field.CombatOf(catapult).TimeSinceAttack < 0.1f) fired = ticks;
-                return fired >= 0 && ticks - fired >= 30;   // 쏘고 0.5초 뒤 = 돌이 날아가는 중
+                return fired >= 0 && ticks - fired >= 21;   // 쏘고 0.35초 뒤 = 돌이 날아가는 중
             }, "투석기 발사");
-            Shot("siege_stone", c + new float2(0, 4f), 14f);
+            Shot("siege_stone", c + new float2(-4f, 1f), 8f);   // 돌이 병영 울타리와 겹치지 않는 순간을 가까이
+            yield return null;
             Until(() => field.CombatOf(ram).TimeSinceAttack < 0.1f, "충차 공격");
             Shot("siege_ram", field.PositionOf(ram), 7f);
+            yield return null;
 
             Object.DestroyImmediate(buildings.gameObject);
             Object.DestroyImmediate(root);

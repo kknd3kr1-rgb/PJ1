@@ -98,7 +98,10 @@ namespace PJ1.Tests
         static double Median(List<double> v) { var s = v.OrderBy(x => x).ToList(); return s.Count == 0 ? 0 : s[s.Count / 2]; }
 
         static readonly string[] Columns = { "식량", "전투 병력", "일꾼", "저장소", "이어진 저장소", "성", "이어진 성", "보급원", "보급 밖 유닛", "굶주림",
-            "보급 밖 전투 병력", "보급 밖 부대→보급 반경 끝 m", "전선 저장소 누적", "저장소 상한 도달(0~1)", "공격 이동 중 병력", "표적 있는 병력", "보급 수레" };
+            "보급 밖 전투 병력", "보급 밖 부대→보급 반경 끝 m", "전선 저장소 누적", "저장소 상한 도달(0~1)", "공격 이동 중 병력", "표적 있는 병력", "보급 수레",
+            "가운데는 보급 안인 부대의 밖 병력", "주둔 부대의 밖 병력", "나무", "돌", "수레 때 아껴 둔 나무", "수레 때 아껴 둔 돌", "AI 판단 횟수",
+            "수레: 필요 없음", "수레: 충분", "수레: 만드는 중", "수레: 식량 모자람", "수레: 나무 모자람", "수레: 돌 모자람", "수레: 만들 건물 없음",
+            "수레: 주문함", "수레: 보급원 없음", "수레: 거절됨" };   // 수레 열은 누적, 순서 = TeamAi.CartStop
 
         [UnityTest, Order(2), Timeout(4 * 60 * 60 * 1000)]
         public IEnumerator AI_경기_보급망()
@@ -106,7 +109,9 @@ namespace PJ1.Tests
             if (!On) yield break;
             int seeds = int.TryParse(Environment.GetEnvironmentVariable("PJ1_SIMSUPPLY_SEEDS"), out var sv) && sv > 0 ? sv : 3;
             var rows = new List<float[]>[Minutes];
-            for (int m = 0; m < Minutes; m++) rows[m] = new List<float[]>();
+            var names = new List<string>[Minutes];   // rows 와 같은 순서의 "판·팀"
+            for (int m = 0; m < Minutes; m++) { rows[m] = new List<float[]>(); names[m] = new List<string>(); }
+            var ends = new List<string>();
             var watch = Stopwatch.StartNew();
             int maxDisconnected = 0;
             float firstDisconnected = -1;
@@ -117,7 +122,6 @@ namespace PJ1.Tests
                 using var session = new PlaySession(options);
                 var field = session.Battlefield;
                 int ticksPerMinute = (int)Math.Round(60f / SimTime.TickSeconds);
-                float[][] last = new float[2][];
                 for (int tick = 1; tick <= Minutes * ticksPerMinute; tick++)
                 {
                     session.Tick();
@@ -127,8 +131,8 @@ namespace PJ1.Tests
                         for (byte team = 0; team < 2; team++)
                         {
                             var row = Snapshot(field, team, session.Ais.FirstOrDefault(a => a.Team == team));
-                            last[team] = row;
                             rows[m].Add(row);
+                            names[m].Add($"{seed}·{team}");
                             int disc = (int)(row[3] - row[4]);
                             if (disc > maxDisconnected) maxDisconnected = disc;
                             if (disc > 0 && firstDisconnected < 0) firstDisconnected = tick * SimTime.TickSeconds;
@@ -137,9 +141,8 @@ namespace PJ1.Tests
                     if (tick % TicksPerFrame == 0) yield return null;
                     if (session.TeamsAlive < 2)
                     {
-                        // 끝난 판은 마지막 줄로 채운다
-                        for (int m = tick / ticksPerMinute; m < Minutes; m++)
-                            for (int team = 0; team < 2; team++) if (last[team] != null) rows[m].Add(last[team]);
+                        // 끝난 판은 그 뒤 평균에서 뺀다 (2026-12-24 전에는 마지막 값으로 채웠다)
+                        ends.Add($"판 {seed}: {tick * SimTime.TickSeconds / 60f:0.0}분");
                         break;
                     }
                 }
@@ -158,11 +161,12 @@ namespace PJ1.Tests
                 }
                 Report.Append("\n");
             }
+            Report.Append($"\n일찍 끝난 판 (그 뒤 평균에서 뺌): {(ends.Count == 0 ? "없음" : string.Join(", ", ends))}.\n");
             Report.Append($"\n끊긴 저장소: 한 팀 최대 {maxDisconnected}개, 처음 나온 때 {(firstDisconnected < 0 ? "없음" : $"{(int)(firstDisconnected / 60)}:{(int)(firstDisconnected % 60):00}")}.\n");
             Report.Append($"\n10·15·20분 팀별 (시드·팀 순서):\n\n| 분 | 판·팀 | " + string.Join(" | ", Columns) + " |\n|" + string.Concat(Enumerable.Repeat("---|", Columns.Length + 2)) + "\n");
             foreach (int m in new[] { 10, 15, 20 })
                 for (int i = 0; m <= Minutes && i < rows[m - 1].Count; i++)
-                    Report.Append($"| {m} | {i / 2}·{i % 2} | " + string.Join(" | ", rows[m - 1][i].Select(v => float.IsNaN(v) ? "-" : $"{v:0.#}")) + " |\n");
+                    Report.Append($"| {m} | {names[m - 1][i]} | " + string.Join(" | ", rows[m - 1][i].Select(v => float.IsNaN(v) ? "-" : $"{v:0.#}")) + " |\n");
             UnityEngine.Debug.Log($"[supply] 끊긴 저장소 최대 {maxDisconnected}, 처음 {firstDisconnected}초");
             Write();
         }
@@ -198,18 +202,24 @@ namespace PJ1.Tests
             }
             // 보급 밖 부대(가운데 기준, 요충지 주둔 제외 — TeamAi.ArmyOutOfSupply 와 같은 기준)에서 가장 가까운 보급 반경 끝까지, 병력 수 가중 평균
             float gapSum = 0;
-            int gapCount = 0;
+            int gapCount = 0, insideOut = 0, heldOut = 0;
             foreach (var squad in field.SquadsOf(team).Squads)
             {
                 if (sources.Count == 0 || !(field.SquadCenter(squad) is float2 center)) continue;
                 float gap = sources.Min(s => math.distance(s.Position, center) - s.Radius);
-                if (gap <= 0 || squad.Units.Any(u => field.IsAlive(u) && field.StrategyOf(u).HeldPoint >= 0)) continue;
+                int outs = squad.Units.Count(u => field.IsAlive(u) && field.StrategyOf(u).OutOfSupply);
+                if (gap <= 0) { insideOut += outs; continue; }
+                if (squad.Units.Any(u => field.IsAlive(u) && field.StrategyOf(u).HeldPoint >= 0)) { heldOut += outs; continue; }
                 gapSum += gap * squad.Count;
                 gapCount += squad.Count;
             }
-            return new float[] { e?.Food ?? 0, army, workers, store, storeLinked, forts, fortsLinked, sources.Count, e?.OutOfSupplyUnits ?? 0, starving,
+            var row = new List<float> { e?.Food ?? 0, army, workers, store, storeLinked, forts, fortsLinked, sources.Count, e?.OutOfSupplyUnits ?? 0, starving,
                 armyOut, gapCount == 0 ? float.NaN : gapSum / gapCount, ai?.FrontStorehousesPlaced ?? 0,
-                storeAll >= TeamAi.MaxAllStorehouses ? 1 : 0, attackMove, targeting, field.SupplyCartsOf(team).Count };
+                storeAll >= TeamAi.MaxAllStorehouses ? 1 : 0, attackMove, targeting, field.SupplyCartsOf(team).Count,
+                insideOut, heldOut, e?.Wood ?? 0, e?.Stone ?? 0, ai?.LastCartWoodKept ?? 0, ai?.LastCartStoneKept ?? 0, ai?.Thinks ?? 0 };
+            for (int i = 0; i < Enum.GetValues(typeof(TeamAi.CartStop)).Length; i++) row.Add(ai?.CartStops[i] ?? 0);
+            Assert.That(row.Count, Is.EqualTo(Columns.Length));
+            return row.ToArray();
         }
     }
 }

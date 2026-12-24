@@ -138,6 +138,7 @@ namespace PJ1.Tests
             for (int i = 0; i < 1000; i++) soft.Emit(FxKind.Hit, float3.zero, new float2(1, 0), 1f);
             Assert.That(soft.Active, Is.EqualTo(SoftParticles.MaxParticles));
             Assert.That(soft.Emit(FxKind.Hit, float3.zero, float2.zero, 1f), Is.False, "가득 차면 버림");
+            Assert.That(soft.Draw(), Is.EqualTo(SoftParticles.MaxParticles), "가득 찬 채로 그림 (Burst 그리기 준비)");
             soft.Update(0.3f);
             Assert.That(soft.Active, Is.GreaterThan(0), "아직 떠 있음");
             soft.Update(5f);

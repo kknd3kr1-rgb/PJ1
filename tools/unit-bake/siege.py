@@ -9,7 +9,8 @@
 #   catapult_fire   : 장전 자세에서 시작 → 놓기(맞는 순간 = 돌이 떠나는 장면) → 다시 감아 장전. 반복 발사에 그대로 이어진다.
 #   ram_hit         : 통나무를 뒤로 당겼다가 앞으로 쳐서(맞는 순간) 제자리로.
 # 부품 (종류 2 = 뼈 번호를 그대로 쓰는 부품, 말과 같음):
-#   Ram      : 충차 (바퀴 4·받침·기둥·가죽 지붕(팀 색)·매단 통나무와 쇠 머리)
+#   Ram      : 충차 (바퀴 4·받침·기둥·생가죽 지붕·용마루 띠와 깃발(팀 색)·지붕 앞으로 길게 나온 굵은 통나무와 쇠 머리.
+#              파란 지붕 수레는 보급 수레와 헷갈려 지붕을 가죽색으로 바꿈, 2026-12-24)
 #   Catapult : 투석기 (바퀴 4·받침·기둥과 가로대·꼰 밧줄 묶음·던지는 팔·돌·앞 방패판(팀 색)·깃발(팀 색))
 # 크기: 앞 = +z, 땅 = y 0, 모델 단위 ≈ m (말 키 1.54).
 # 사용: python -I siege.py <units.bytes>   (bake.py → cart.py → siege.py 순서. 이미 있는 공성 뼈·동작·부품은 바꿔 넣는다)
@@ -151,48 +152,61 @@ def build_ram(lod):
     m.at('Siege_Body')
     hw, z0, z1 = 0.8, -1.9, 1.9
     top, eave = 2.35, 1.45
+    rz1 = 1.35   # 지붕 앞 끝: 받침보다 짧게 해서 통나무 머리가 길게 드러난다
     # 모서리 기둥 + 가운데 기둥, 지붕 보
-    posts = (z0 + 0.08, 0.0 if lod < 2 else None, z1 - 0.08)
+    posts = (z0 + 0.08, -0.2 if lod < 2 else None, rz1 - 0.08)
     for z in posts:
         if z is None: continue
         for s in (-1, 1):
             m.box([s * hw - 0.07, DECK_Y, z - 0.07], [s * hw + 0.07, eave, z + 0.07], WOOD_D)
-    m.box([-0.08, top - 0.12, z0], [0.08, top, z1], WOOD_D)     # 용마루
-    # 지붕: 가죽 덮개 (팀 색), 처마 끝은 어두운 나무 띠. 화살에 강한 두꺼운 덮개 느낌.
+    m.box([-0.08, top - 0.12, z0], [0.08, top, rz1], WOOD_D)     # 용마루
+    # 지붕: 화살을 막는 두꺼운 생가죽 덮개 (팀 색 아님). 용마루 쪽 띠만 팀 색이라 멀리서 편이 보인다.
+    zb, zf = z0 - 0.15, rz1 + 0.15
+    ex, ey, ry = hw + 0.18, eave - 0.08, top + 0.06
+    band = 0.3   # 비탈에서 팀 색 띠가 차지하는 몫 (용마루부터)
     for s in (-1, 1):
-        a = [s * (hw + 0.18), eave - 0.08, z0 - 0.15]; b = [s * (hw + 0.18), eave - 0.08, z1 + 0.15]
-        c = [0, top + 0.06, z1 + 0.15]; d = [0, top + 0.06, z0 - 0.15]
-        m.poly([a, b, c, d], CLOTH, True, [0, 0.5, 0])
+        at = lambda t, z, up=0.0: [s * ex * (1 - t), ey + (ry - ey) * t + up, z]   # t 0 = 처마, 1 = 용마루
+        m.poly([at(0, zb), at(0, zf), at(1 - band, zf), at(1 - band, zb)], HIDE, False, [0, 0.5, 0])
+        m.poly([at(1 - band, zb), at(1 - band, zf), at(1, zf), at(1, zb)], CLOTH, True, [0, 0.5, 0])
         if lod < 2:
-            m.poly([[a[0], a[1] - 0.12, a[2]], [b[0], b[1] - 0.12, b[2]], b, a], WOOD_D, False, [0, eave, 0])
+            m.poly([at(0, zb, -0.12), at(0, zf, -0.12), at(0, zf), at(0, zb)], WOOD_D, False, [0, eave, 0])
             # 덮개 이음 띠 (가죽 조각 경계)
-            for z in np.linspace(z0 + 0.5, z1 - 0.5, 4):
-                p0 = [s * (hw + 0.17), eave - 0.06, z - 0.03]; p1 = [s * (hw + 0.17), eave - 0.06, z + 0.03]
-                p2 = [0, top + 0.08, z + 0.03]; p3 = [0, top + 0.08, z - 0.03]
-                m.poly([p0, p1, p2, p3], HIDE * 0.7, False, [0, 0.5, z])
+            for z in np.linspace(zb + 0.55, zf - 0.55, 4):
+                m.poly([at(0, z - 0.03, 0.02), at(0, z + 0.03, 0.02), at(1 - band, z + 0.03, 0.02), at(1 - band, z - 0.03, 0.02)], HIDE * 0.6, False, [0, 0.5, z])
     # 앞·뒤 박공 (나무판, 통나무가 나오는 앞은 아래가 열림)
-    for z, dz in ((z1 + 0.15, 1), (z0 - 0.15, -1)):
-        m.poly([[-(hw + 0.18), eave - 0.08, z], [hw + 0.18, eave - 0.08, z], [0, top + 0.06, z]], WOOD, False, [0, eave, z - dz])
+    for z, dz in ((zf, 1), (zb, -1)):
+        m.poly([[-ex, ey, z], [ex, ey, z], [0, ry, z]], WOOD, False, [0, eave, z - dz])
+    # 깃발 (팀 색): 지붕 뒤 끝
+    if lod < 2:
+        m.beam([0, top, z0 + 0.1], [0, top + 1.0, z0 + 0.1], 0.04, 0.04, WOOD_D)
+        m.poly([[0, top + 0.98, z0 + 0.1], [0, top + 0.5, z0 + 0.1], [0, top + 0.74, z0 - 0.65]], CLOTH, True, [1, top, z0])
     # 통나무 (매단 점 아래), 쇠 머리, 매단 줄
     m.at('Siege_Log')
-    r = 0.17
-    lz0, lz1 = -1.7, 2.45
+    r = 0.25
+    lz0, lz1 = -1.6, 3.2
     segl = 8 if lod < 2 else 5
     ang = [2 * np.pi * (k + 0.5) / segl for k in range(segl)]
     ring = lambda z, rr: [[rr * np.cos(t), LOG_Y + rr * np.sin(t), z] for t in ang]
-    a, b = ring(lz0, r), ring(lz1 - 0.35, r)
+    a, b = ring(lz0, r), ring(lz1 - 0.75, r)
     for k in range(segl):
         j = (k + 1) % segl
         m.poly([a[k], a[j], b[j], b[k]], WOOD_L if k % 2 else WOOD, False, [0, LOG_Y, (lz0 + lz1) / 2])
     m.poly(a, WOOD_D, False, [0, LOG_Y, lz0 + 1])
     # 쇠 머리 (뭉툭한 뿔)
-    h = ring(lz1 - 0.35, r * 1.35); tip = [0, LOG_Y, lz1]
+    n0, h = ring(lz1 - 0.75, r * 1.4), ring(lz1 - 0.2, r * 1.4); tip = [0, LOG_Y, lz1]
     for k in range(segl):
         j = (k + 1) % segl
-        m.poly([h[k], h[j], tip], IRON, False, [0, LOG_Y, lz1 - 0.3])
-        m.poly([b[k], b[j], h[j], h[k]], IRON, False, [0, LOG_Y, lz1 - 0.6])
+        m.poly([h[k], h[j], tip], IRON, False, [0, LOG_Y, lz1 - 0.5])
+        m.poly([n0[k], n0[j], h[j], h[k]], IRON, False, [0, LOG_Y, lz1 - 0.5])
+        m.poly([b[k], b[j], n0[j], n0[k]], IRON, False, [0, LOG_Y, lz1])
+    if lod < 2:   # 통나무를 감은 쇠 띠
+        for z in (1.75, 2.1):
+            q0, q1 = ring(z, r * 1.1), ring(z + 0.12, r * 1.1)
+            for k in range(segl):
+                j = (k + 1) % segl
+                m.poly([q0[k], q0[j], q1[j], q1[k]], IRON, False, [0, LOG_Y, z + 0.06])
     # 줄 (매단 점 → 통나무)
-    for z in ((-0.9, 1.3) if lod < 2 else (0.2,)):
+    for z in ((-0.9, 1.1) if lod < 2 else (0.2,)):
         for s in (-1, 1):
             m.beam([s * 0.12, LOG_PIVOT[1], z], [s * 0.1, LOG_Y + r * 0.8, z], 0.035, 0.035, ROPE)
     return m

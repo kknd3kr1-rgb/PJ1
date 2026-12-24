@@ -60,6 +60,8 @@ namespace PJ1.Simulation
         /// <summary>그 흐름장 단계 가운데 돌던 잡을 기다린 시간과 지형 사본을 다시 만든 시간 (ms, 확인용).</summary>
         public static double LastJobWaitMs { get; internal set; }
         public static double LastTerrainMs { get; internal set; }
+        /// <summary>마지막 지형 사본 비교(옛 사본과 새 사본이 같은지)에 걸린 시간 (ms). 지형 사본 시간 = 만들기 + 이 비교.</summary>
+        public static double LastGridCompareMs { get; internal set; }
 
         /// <summary>저장한 판을 되살린다. 형식이 다르거나 깨진 파일이면 <see cref="InvalidDataException"/>.</summary>
         public static PlaySession Load(byte[] data)

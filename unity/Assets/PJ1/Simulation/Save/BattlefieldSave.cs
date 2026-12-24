@@ -262,10 +262,25 @@ namespace PJ1.Simulation
         /// <summary>slot 의 흐름장이 지금 지형 사본으로 계산한 것인지 (그렇다면 다시 계산해도 똑같다).</summary>
         bool FlowIsCurrent(int slot) => _flowGrid.TryGetValue(slot, out int g) && g == _gridSerial;
 
+        /// <summary>두 지형 사본의 내용이 같은지. 배열을 메모리째 비교한다 (512×512×5 칸을 하나씩 비교하면 에디터에서 느림). 걸린 시간은 <see cref="SaveGame.LastGridCompareMs"/>.</summary>
         static bool SameGrid(in TerrainGrid a, in TerrainGrid b)
-            => a.IsCreated && b.IsCreated && a.Width == b.Width && a.Height == b.Height && a.CellSize == b.CellSize
-               && a.Types.ArraysEqual(b.Types) && a.Levels.ArraysEqual(b.Levels) && a.Blocked.ArraysEqual(b.Blocked)
-               && a.Gates.ArraysEqual(b.Gates) && a.Water.ArraysEqual(b.Water);
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            bool same = a.IsCreated && b.IsCreated && a.Width == b.Width && a.Height == b.Height && a.CellSize == b.CellSize
+                        && SameBytes(a.Types, b.Types) && SameBytes(a.Levels, b.Levels) && SameBytes(a.Blocked, b.Blocked)
+                        && SameBytes(a.Gates, b.Gates) && SameBytes(a.Water, b.Water);
+            SaveGame.LastGridCompareMs = watch.Elapsed.TotalMilliseconds;
+            return same;
+        }
+
+        static unsafe bool SameBytes(NativeArray<byte> a, NativeArray<byte> b)
+        {
+            if (!a.IsCreated || !b.IsCreated || a.Length != b.Length) return false;
+            if (a.Length == 0) return true;
+            return Unity.Collections.LowLevel.Unsafe.UnsafeUtility.MemCmp(
+                       Unity.Collections.LowLevel.Unsafe.NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(a),
+                       Unity.Collections.LowLevel.Unsafe.NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(b), a.Length) == 0;
+        }
 
         /// <summary>아무도 따르지 않는 흐름장을 비운다.</summary>
         void ClearUnusedFlows()
