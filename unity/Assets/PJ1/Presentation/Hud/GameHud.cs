@@ -1087,8 +1087,8 @@ namespace PJ1.Presentation
             bool any = teams.Count > 0 && teams.All(t => t.Units.All(u => !Field.IsAlive(u) || selected.Contains(u)));
             Card(cell, ScoutPicking ? new Color(0.55f, 0.8f, 0.95f) : any ? new Color(0.98f, 0.78f, 0.3f) : HudArt.Gui(new Color(0.42f, 0.34f, 0.2f)), ScoutPicking || any);
             float x = cell.x + 5f * Scale, y = cell.y + 2f * Scale, cw = cell.width - 10f * Scale;
-            GUI.Label(new Rect(x, y, cw, 20f * Scale), "<b>정찰 `</b>", _small);
-            GUI.Label(new Rect(x, y + 20f * Scale, cw, 18f * Scale), $"<color=#c8c0a8>팀당 {scouts.Cap}</color>", _tiny);   // 세로 카드는 좁아 둘째 줄에
+            GUI.Label(new Rect(x, y, cw, 26f * Scale), "<b>정찰 `</b>", _small);
+            GUI.Label(new Rect(x, y + 20f * Scale, cw, 24f * Scale), $"<color=#c8c0a8>팀당 {scouts.Cap}</color>", _tiny);   // 세로 카드는 좁아 둘째 줄에
             string list = teams.Count == 0 ? "<color=#808080>없음</color>"
                 : string.Join(" ", teams.Select(t => $"<color={(t.Mounted ? "#e8c860" : "#e8e8e0")}>{t.Index + 1}{(t.Mounted ? "기" : "보")}{t.Count}</color>"));
             GUI.Label(new Rect(x, y + 38f * Scale, cw, cell.height - 42f * Scale), list, _tinyWrap);

@@ -63,6 +63,8 @@ namespace PJ1.Presentation
             if (!PresetsOpen) return;
             var r = PresetRect;
             Panel(r);
+            float edge = 5f * Scale;   // 뒤의 유닛·카드가 비쳐 글자를 가리지 않게 안쪽을 한 번 더 어둡게
+            Fill(new Rect(r.x + edge, r.y + edge, r.width - 2f * edge, r.height - 2f * edge), HudArt.Gui(new Color(0.09f, 0.07f, 0.05f, 0.85f)));
             float pad = 16f * Scale, bh = 34f * Scale, bw = 110f * Scale;
             GUI.Label(new Rect(r.x + pad, r.y + 8f * Scale, r.width - 2f * pad, 28f * Scale), "부대 프리셋 (P)   적용하면 자리가 없는 부대원은 다른 부대나 대기로 옮겨집니다", _label);
             int changed = _presetPanel.Draw(new Rect(r.x + pad, r.y + 42f * Scale, r.width - 2f * pad, r.height - 58f * Scale - bh), _presetDraft, Scale);

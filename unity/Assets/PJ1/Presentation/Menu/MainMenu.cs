@@ -246,7 +246,7 @@ namespace PJ1.Presentation
 
         // ── 그리기 ───────────────────────────────────────────
 
-        private float S => Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
+        private float S => Mathf.Clamp(GameHud.ScreenHeight / 1080f, 0.75f, 2f);
         private GUIStyle _toggle, _title, _sub, _label, _small, _button, _big, _arrow, _listItem, _listOn, _header;
         private float _styleScale;
         private readonly Dictionary<Color, Texture2D> _solid = new();
@@ -300,7 +300,7 @@ namespace PJ1.Presentation
         private void OnGUI()
         {
             Styles();
-            float w = Screen.width, h = Screen.height;
+            float w = GameHud.ScreenWidth, h = GameHud.ScreenHeight;   // 미리보기 도구가 크기를 바꿀 수 있게 HUD 와 같은 값
             DrawBackdrop(w, h, _page == Page.Title || _page == Page.Setup ? 0f : 0.45f);
             switch (_page)
             {

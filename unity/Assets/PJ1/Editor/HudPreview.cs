@@ -52,6 +52,7 @@ namespace PJ1.EditorTools
             bool banners = System.Array.IndexOf(args, "-banners") >= 0;   // 전장 부대 깃발 (graphics-plan 7단계 18번)
             bool outlines = System.Array.IndexOf(args, "-outlines") >= 0;   // 진형 덩어리 테두리 (graphics-plan 7단계 19번)
             bool rear = System.Array.IndexOf(args, "-rear") >= 0;   // 후방 피격 표시 (기획 할당 ④)
+            bool presets = System.Array.IndexOf(args, "-presets") >= 0;   // 부대 프리셋 창 두 개 (게임 중 P, 게임 시작 전 설정)
             var game = PlayGame.Create(new PlaySession.Options { Seed = 12345, Teams = 2, UnitsPerTeam = cards ? 2000 : banners || outlines || rear ? 0 : 200 }, cam);
             var field = game.Battlefield;
             var root = PresentationBootstrap.Attach(cam, field, game.PlayerTeam, out var units);
@@ -90,9 +91,10 @@ namespace PJ1.EditorTools
                 Debug.Log($"[HudPreview] {name} → 마우스 {mouse}, 설명 상자: {tip}");
             }
 
-            if (cards || banners || outlines || rear)
+            if (cards || banners || outlines || rear || presets)
             {
-                if (cards) Cards(game, hud, onGui, scale, W, H, Shot);
+                if (presets) Presets(game, hud, target, dir, Shot);
+                else if (cards) Cards(game, hud, onGui, scale, W, H, Shot);
                 else if (rear) Rear(game, cam, Shot);
                 else if (outlines) Outlines(game, root.GetComponentInChildren<TerrainRenderer>(), cam, Shot);
                 else Banners(game, hud, root.GetComponentInChildren<TerrainRenderer>(), cam, Shot);
@@ -126,6 +128,63 @@ namespace PJ1.EditorTools
             Object.DestroyImmediate(game.gameObject);
             Object.DestroyImmediate(camObject);
             target.Release();
+        }
+
+        /// <summary>
+        /// 부대 프리셋 창: ① 게임 중 창(P) ② 게임 시작 전 설정 화면. 둘 다 빈 것·200기 가득·조금 찬 것을 섞어 찍는다.
+        /// 플레이어가 저장한 프리셋 파일은 읽지도 쓰지도 않는다 (미리보기용 값을 잠깐 끼운다).
+        /// </summary>
+        static void Presets(PlayGame game, GameHud hud, RenderTexture target, string dir, System.Action<string, Vector2> shot)
+        {
+            const BindingFlags I = BindingFlags.NonPublic | BindingFlags.Instance;
+            var quick = SquadPresetLibrary.CreateDefault().Presets;
+            var draft = SquadPresetPlan.Empty();
+            for (int i = 0; i < quick.Count && i < draft.Length; i++) draft[i] = quick[i];
+            // 이름이 가장 긴 경우: 병종 여섯 가지를 조금씩
+            foreach (var type in SquadPresetPlan.Types.Take(6)) draft[5] = SquadPresetPlan.Change(draft[5], type.Key, 10);
+
+            hud.TogglePresets();
+            var live = (SquadPreset[])typeof(GameHud).GetField("_presetDraft", I).GetValue(hud);
+            for (int i = 0; i < live.Length && i < draft.Length; i++) live[i] = draft[i];
+            ((bool[])typeof(GameHud).GetField("_presetChanged", I).GetValue(hud))[0] = true;   // "적용" 이 켜진 모습
+            var panel = (SquadPresetPanel)typeof(GameHud).GetField("_presetPanel", I).GetValue(hud);
+            shot("presets_game_full", new Vector2(-100, -100));
+            panel.Selected = 5;
+            shot("presets_game_mixed", new Vector2(-100, -100));
+            panel.Selected = 8;
+            shot("presets_game_empty", new Vector2(-100, -100));
+
+            var saved = typeof(SquadPresetSettings).GetField("_player", BindingFlags.NonPublic | BindingFlags.Static);
+            var before = saved.GetValue(null);
+            var menu = new GameObject("미리보기 메뉴").AddComponent<MainMenu>();
+            var backdrop = typeof(MainMenu).GetField("_backdrop", I);
+            var picture = MenuBackdrop.Make(960, 540, 20241217);
+            try
+            {
+                saved.SetValue(null, draft);
+                backdrop.SetValue(menu, picture);
+                typeof(MainMenu).GetField("_white", I).SetValue(menu, Texture2D.whiteTexture);
+                var page = typeof(MainMenu).GetField("_page", I);
+                page.SetValue(menu, System.Enum.Parse(page.FieldType, "Presets"));
+                var onGui = typeof(MainMenu).GetMethod("OnGUI", I);
+                RenderTexture.active = target;
+                GL.Clear(true, true, Color.black);
+                foreach (var type in new[] { EventType.Layout, EventType.Repaint })
+                    WithGui(hud, new Vector2(-100, -100), type, () => onGui.Invoke(menu, null));
+                var tex = new Texture2D(target.width, target.height, TextureFormat.RGBA32, false);
+                tex.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
+                tex.Apply();
+                RenderTexture.active = null;
+                File.WriteAllBytes(Path.Combine(dir, "hud_presets_menu.png"), tex.EncodeToPNG());
+                Object.DestroyImmediate(tex);
+            }
+            finally
+            {
+                saved.SetValue(null, before);
+                backdrop.SetValue(menu, null);
+                Object.DestroyImmediate(picture);
+                Object.DestroyImmediate(menu.gameObject);
+            }
         }
 
         /// <summary>

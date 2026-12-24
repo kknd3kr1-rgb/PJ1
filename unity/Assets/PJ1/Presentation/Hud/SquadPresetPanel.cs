@@ -13,7 +13,8 @@ namespace PJ1.Presentation
         private static readonly int[] Steps = { -10, -1, 1, 10 };
         private static readonly IReadOnlyList<SquadPreset> Quick = SquadPresetLibrary.CreateDefault().Presets;
 
-        private GUIStyle _label, _center, _button, _item, _itemOn;
+        private GUIStyle _label, _center, _button, _twoLine, _item, _itemOn;
+        private readonly GUIContent _content = new();
         private float _styleScale;
 
         /// <summary>고른 부대 번호 (0 = F1).</summary>
@@ -73,11 +74,16 @@ namespace PJ1.Presentation
 
             float qw = w / Quick.Count;   // 자주 쓰는 구성: 누르면 이 부대에 바로 넣는다
             for (int i = 0; i < Quick.Count; i++)
-                if (GUI.Button(new Rect(x + i * qw, y + 2f * scale, qw - 4f * scale, rowH - 4f * scale), Quick[i].Name, _button))
+            {
+                var cell = new Rect(x + i * qw, y + 2f * scale, qw - 4f * scale, rowH - 4f * scale);
+                _content.text = Quick[i].Name;
+                bool narrow = _button.CalcSize(_content).x > cell.width;   // 좁은 창(게임 중)에서는 병종마다 한 줄씩
+                if (GUI.Button(cell, narrow ? Quick[i].Name.Replace('+', '\n') : Quick[i].Name, narrow ? _twoLine : _button))
                 {
                     presets[Selected] = Quick[i];
                     changed = Selected;
                 }
+            }
             return changed;
         }
 
@@ -90,7 +96,8 @@ namespace PJ1.Presentation
             _label.normal.textColor = new Color(0.93f, 0.92f, 0.88f);
             _center = new GUIStyle(_label) { alignment = TextAnchor.MiddleCenter };
             _button = new GUIStyle(GUI.skin.button) { fontSize = F(14) };
-            _item = new GUIStyle(GUI.skin.button) { fontSize = F(16), alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Clip };
+            _twoLine = new GUIStyle(_button) { fontSize = F(13), padding = new RectOffset(2, 2, 0, 0) };
+            _item = new GUIStyle(GUI.skin.button) { fontSize = F(16), alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Ellipsis };
             _itemOn = new GUIStyle(_item) { fontStyle = FontStyle.Bold };
             _itemOn.normal.textColor = _itemOn.hover.textColor = new Color(1f, 0.82f, 0.4f);
         }
