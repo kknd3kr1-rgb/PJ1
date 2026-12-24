@@ -131,7 +131,7 @@ namespace PJ1.Simulation
         /// </summary>
         public static readonly BuildingType Fortress = new BuildingType
         {
-            Kind = BuildingKind.Fortress, Name = "산성", FoodCost = 800, WoodCost = 300, StoneCost = 150, BuildSeconds = 150, MaxHp = 3000, Radius = 10,
+            Kind = BuildingKind.Fortress, Name = "산성", FoodCost = 800, WoodCost = 300, StoneCost = 150, BuildSeconds = 150, MaxHp = 6000, Radius = 10,
             Sight = 32, MinMountainLevel = 3, GarrisonDamageTaken = 0.7f, Palisade = true,
         };
 
@@ -142,7 +142,7 @@ namespace PJ1.Simulation
         /// </summary>
         public static readonly BuildingType PlainFort = new BuildingType
         {
-            Kind = BuildingKind.PlainFort, Name = "평야 성채", FoodCost = 800, WoodCost = 300, StoneCost = 150, BuildSeconds = 225, MaxHp = 3000, Radius = 14,
+            Kind = BuildingKind.PlainFort, Name = "평야 성채", FoodCost = 800, WoodCost = 300, StoneCost = 150, BuildSeconds = 225, MaxHp = 6000, Radius = 14,
             Sight = 32, GarrisonDamageTaken = 0.7f, Palisade = true, AllowsInside = true, UpgradeTimeScale = 1.5f,
         };
 
@@ -332,6 +332,13 @@ namespace PJ1.Simulation
             s.Radius = radius;
             return s;
         }
+
+        /// <summary>
+        /// 공격이 닿는지 볼 때의 건물 반경: 완성된 성은 목책 칸의 바깥 끝까지. 성문이 닫혀 목책 앞에서 막힌 근접 병력·충차가
+        /// 목책을 칠 수 있게 한다 (목책은 반경보다 바깥까지 길을 막는다).
+        /// </summary>
+        public static float AttackRadius(in Building b, float cellSize)
+            => b.Radius + (b.Complete && IsFort(b.Kind) ? cellSize * (PalisadeHalfThickness + 0.5f) : 0f);
 
         /// <summary>
         /// 산 위 건물(산성) 자리의 칸: 산이어야 하고, 한가운데 칸은 <paramref name="minLevel"/> 단계 이상,

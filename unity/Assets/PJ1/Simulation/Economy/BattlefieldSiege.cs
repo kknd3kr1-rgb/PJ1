@@ -26,6 +26,17 @@ namespace PJ1.Simulation
         /// <summary>건물에 주는 피해 배율.</summary>
         public const float BuildingMultiplier = 4f;
 
+        /// <summary>
+        /// 완성된 산성·평야 성채가 공성 병기 아닌 유닛에게 받는 피해 배율 (설계 13-11, 측정 docs/balance-log.md 2026-12-24).
+        /// 목책은 충차·투석기로 부순다: 보병만으로는 오래 걸린다. 다른 건물은 그대로 받는다.
+        /// </summary>
+        public const float FortTakenFromUnits = 0.1f;
+
+        /// <summary>이 공격자가 이 건물을 칠 때의 피해 배율.</summary>
+        public static float AgainstBuilding(in UnitStats attacker, in Building building)
+            => attacker.Siege != SiegeKind.None ? BuildingMultiplier
+             : building.Complete && EconomyRules.IsFort(building.Kind) ? FortTakenFromUnits : 1f;
+
         /// <summary>충차가 받는 피해 배율: 원거리, 근접.</summary>
         public const float RamRangedTaken = 0.3f, RamMeleeTaken = 1.3f;
 

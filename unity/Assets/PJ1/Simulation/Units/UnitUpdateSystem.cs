@@ -19,6 +19,10 @@ namespace PJ1.Simulation
     [BurstCompile]
     public partial struct UnitUpdateSystem : ISystem
     {
+        /// <summary>측정용: true 면 성 목록을 만들지 않아 "성을 대신 치기"(<c>WallInstead</c>)가 꺼진다. 게임은 늘 false.</summary>
+        public static bool FortRuleOff { get => FortRuleOffFlag.Data; set => FortRuleOffFlag.Data = value; }
+        static readonly SharedStatic<bool> FortRuleOffFlag = SharedStatic<bool>.GetOrCreate<UnitUpdateSystem>();   // Burst 안에서 읽으려면 SharedStatic
+
         public void OnCreate(ref SystemState state) => state.RequireForUpdate<BattleContext>();
 
         [BurstCompile]
@@ -29,8 +33,16 @@ namespace PJ1.Simulation
             var shots = new NativeQueue<ShotRequest>(Allocator.TempJob);
             var chase = new NativeQueue<ChaseRequest>(Allocator.TempJob);
 
+            // 완성된 성 목록 (판에 몇 개뿐이라 틱마다 새로 모은다)
+            var forts = new NativeList<FortInfo>(8, Allocator.TempJob);
+            if (!FortRuleOffFlag.Data)
+            foreach (var (building, position, team, entity) in SystemAPI.Query<RefRO<Building>, RefRO<Position>, RefRO<Team>>().WithEntityAccess())
+                if (building.ValueRO.Complete && EconomyRules.IsFort(building.ValueRO.Kind))
+                    forts.Add(new FortInfo { Entity = entity, Position = position.ValueRO.Value, Radius = building.ValueRO.Radius, Team = team.ValueRO.Value });
+
             state.Dependency = new UpdateJob
             {
+                Forts = forts.AsArray(),
                 Terrain = context.Terrain,
                 Flows = context.Flows,
                 Grid = context.Grid,
@@ -90,6 +102,16 @@ namespace PJ1.Simulation
             damage.Dispose();
             shots.Dispose();
             chase.Dispose();
+            forts.Dispose();
+        }
+
+        /// <summary>완성된 성 하나 (목책 안에 주인 팀 유닛이 있으면 성문이 닫혀 있다).</summary>
+        struct FortInfo
+        {
+            public Entity Entity;
+            public float2 Position;
+            public float Radius;
+            public byte Team;
         }
 
         static void Reveal(EntityManager em, Entity unit)
@@ -116,6 +138,7 @@ namespace PJ1.Simulation
         partial struct UpdateJob : IJobEntity
         {
             [ReadOnly] public TerrainGrid Terrain;
+            [ReadOnly] public NativeArray<FortInfo> Forts;
             [ReadOnly] public FlowFieldSet Flows;
             [ReadOnly] public NativeParallelMultiHashMap<int, TargetGridEntry> Grid;
             public UnitGridInfo GridInfo;
@@ -156,7 +179,7 @@ namespace PJ1.Simulation
                 }
                 else
                 {
-                    var target = CurrentTarget(self, ref combat, order, core, team.Value, start.Value);
+                    var target = WallInstead(ref combat, core, start.Value, CurrentTarget(self, ref combat, order, core, team.Value, start.Value));
                     if (target != Entity.Null)
                     {
                         UpdateCombat(self, ref position.Value, ref facing.Value, ref motion, ref combat, core, team.Value, start.Value, target);
@@ -192,9 +215,36 @@ namespace PJ1.Simulation
                    && Healths[target].Value > 0f && Teams[target].Value != myTeam
                    && !(Stealths.HasComponent(target) && Stealths[target].IsHiddenFrom(Teams[target].Value, myTeam));   // 숲에 숨으면 놓친다
 
+            /// <summary>
+            /// 스스로 고른 적이 닫힌 성 안에 있어 닿지 않으면 그 성(목책)을 대신 노린다 (설계 6장: 적은 성문 앞에서 막혀 목책을 쳐서 부순다).
+            /// 안에 주인 팀 유닛이 있으면 성문은 닫혀 있으므로, 대상이 그 안에 있는 것만 보면 된다.
+            /// 플레이어가 찍은 대상은 바꾸지 않고, 밖에서 쏠 수 있는 원거리 유닛과 정찰대는 하던 대로 한다.
+            /// </summary>
+            Entity WallInstead(ref UnitCombat combat, in UnitCore core, float2 start, Entity target)
+            {
+                if (Forts.Length == 0 || target == Entity.Null || combat.TargetIsManual) return target;
+                if (core.Stats.IsRanged || core.Stats.IsScout || core.Stats.Siege != SiegeKind.None || !Cores.HasComponent(target)) return target;
+                var at = Starts[target].Value;
+                byte owner = Teams[target].Value;
+                for (int i = 0; i < Forts.Length; i++)
+                {
+                    var fort = Forts[i];
+                    if (fort.Team != owner || math.distance(at, fort.Position) > fort.Radius || math.distance(start, fort.Position) <= fort.Radius) continue;
+                    if (combat.Ignored.Contains(fort.Entity) || !(Healths[fort.Entity].Value > 0f)
+                        || UnitTargeting.InRange(Terrain, start, core.Stats, at, Cores[target].Stats.Radius)) return target;
+                    UnitCombatRules.SetAutoTarget(ref combat, fort.Entity);
+                    return fort.Entity;
+                }
+                return target;
+            }
+
             /// <summary>대상의 능력치 (건물이면 반경·중장갑만 있는 능력치).</summary>
             UnitStats TargetStats(Entity target)
                 => Cores.TryGetComponent(target, out var c) ? c.Stats : EconomyRules.BuildingTargetStats(Buildings[target].Radius);
+
+            /// <summary>공격이 닿는지 볼 때의 대상 반경 (성은 목책 바깥까지).</summary>
+            float AttackRadius(Entity target, in UnitStats targetStats)
+                => Buildings.TryGetComponent(target, out var b) ? EconomyRules.AttackRadius(b, Terrain.CellSize) : targetStats.Radius;
 
             /// <summary>대상이 받는 피해 배율 (협로·협곡 주둔 보너스, 부대 뒤쪽에서 치면 후방 공격, 진형별 방향 효과, 건물은 1).</summary>
             float TakenMultiplier(Entity target, float2 attacker, out bool rear)
@@ -336,7 +386,7 @@ namespace PJ1.Simulation
                 var stats = core.Stats;
                 var targetStart = Starts[target].Value;
                 var targetStats = TargetStats(target);
-                if (UnitTargeting.InRange(Terrain, start, stats, targetStart, targetStats.Radius))
+                if (UnitTargeting.InRange(Terrain, start, stats, targetStart, AttackRadius(target, targetStats)))
                 {
                     var dir = targetStart - position;
                     if (math.lengthsq(dir) > 1e-6f) facing = math.normalize(dir);
@@ -444,9 +494,9 @@ namespace PJ1.Simulation
                     CombatRules.FormationMoveSpeed(Strategies[self].HasFront, Strategies[self].Formation));   // 원진은 쫓을 때도 느림
             }
 
-            /// <summary>공성 병기가 건물을 칠 때의 배율.</summary>
+            /// <summary>건물을 칠 때의 배율 (공성 병기 ×4, 성을 치는 다른 유닛은 줄어듦). 유닛을 칠 때는 1.</summary>
             float SiegeMultiplier(in UnitStats stats, Entity target)
-                => stats.Siege != SiegeKind.None && Buildings.HasComponent(target) ? SiegeRules.BuildingMultiplier : 1f;
+                => Buildings.TryGetComponent(target, out var b) ? SiegeRules.AgainstBuilding(stats, b) : 1f;
 
             void PerformAttack(Entity self, float2 position, ref UnitMotion motion, ref UnitCombat combat, in UnitCore core,
                                byte myTeam, float2 start, Entity target)

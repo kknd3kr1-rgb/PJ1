@@ -439,9 +439,9 @@ namespace PJ1.Simulation
             bool InRange(Entity unit, Entity target)
                 => UnitTargeting.InRange(Terrain, Starts[unit].Value, Cores[unit].Stats, Starts[target].Value, RadiusOf(target));
 
-            /// <summary>대상 반경: 유닛은 병종 반경, 건물(공격 중인 대상이 건물일 수 있음)은 건물 반경.</summary>
+            /// <summary>대상 반경: 유닛은 병종 반경, 건물(공격 중인 대상이 건물일 수 있음)은 공격이 닿는 반경.</summary>
             float RadiusOf(Entity target)
-                => Cores.HasComponent(target) ? Cores[target].Stats.Radius : Buildings.HasComponent(target) ? Buildings[target].Radius : 0f;
+                => Cores.HasComponent(target) ? Cores[target].Stats.Radius : Buildings.HasComponent(target) ? EconomyRules.AttackRadius(Buildings[target], Terrain.CellSize) : 0f;
 
             /// <summary>맞은 유닛이 반응할 공격자로 candidate 가 current 보다 나은지.</summary>
             bool PreferAttacker(Entity victim, Entity candidate, Entity current)

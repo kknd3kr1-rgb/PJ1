@@ -229,5 +229,62 @@ namespace PJ1.Tests
                 }
             Write();
         }
+
+        /// <summary>
+        /// 완성된 성이 공성 병기 아닌 유닛에게 받는 피해 배율 k 후보 비교 (목표: 보병만 60초 이상, 충차 3 + 호위 30~60초, 투석기 2 + 호위 60초 안).
+        /// 게임 규칙 대신 성 체력과 공성 병기의 피해를 똑같이 1/k 배로 키워 흉내 낸다 (공성 병기 피해는 건물에만 쓰이므로 결과가 같다).
+        /// </summary>
+        [Test]
+        public void 측정_성이_보병에게_받는_피해_후보()
+        {
+            if (Off) return;
+            Report.AppendLine("\n## 6. 성이 무너지는 시간 (배율 1 = 게임 규칙 그대로)\n");
+            Report.AppendLine("궁병 40·검병 20이 지키는 평야 성채 1단계, 공격 쪽 값은 모두 검병 160기와 같음, 최대 240초, 3판.\n");
+            Report.AppendLine("| 배율 | 공격 쪽 | 무너진 때 (초, 판별) | 못 부쉈을 때 성 체력 | 공격 보병 남음 | 병기 남음 |\n|---|---|---|---|---|---|");
+            float budget = 160 * ValueOf(UnitCatalog.Swordsman);
+            foreach (float k in new[] { 1f })   // 1 = 게임 규칙 그대로. 다른 값은 지금 규칙에 더 곱한 배율을 흉내 낸다
+                foreach (var (name, type, rams, catapults) in new[]
+                {
+                    ("검병만", UnitCatalog.Swordsman, 0, 0), ("망치병만", UnitCatalog.Hammerman, 0, 0),
+                    ("충차 3 + 검병", UnitCatalog.Swordsman, 3, 0), ("투석기 2 + 검병", UnitCatalog.Swordsman, 0, 2),
+                })
+                {
+                    int infantry = (int)math.round((budget - rams * Sum(SiegeRules.RamPrice) - catapults * Sum(SiegeRules.CatapultPrice)) / ValueOf(type));
+                    var fallen = new List<string>();
+                    var left = new List<string>();
+                    var menLeft = new List<int>();
+                    var enginesLeft = new List<int>();
+                    for (int seed = 0; seed < 3; seed++)
+                    {
+                        using var field = new Battlefield(new TerrainMap(150, 150, 2f));
+                        var fort = field.SpawnBuilding(BuildingKind.PlainFort, 1, float2.zero);
+                        float full = field.HealthOf(fort) / k;
+                        field.EntityManager.SetComponentData(fort, new Health { Value = full });
+                        float shift = (seed - 1) * 6f;
+                        var guards = Block(field, UnitCatalog.Archer, 40, 1, new float2(0, -5f), -Up, 10);
+                        guards.AddRange(Block(field, UnitCatalog.Swordsman, 20, 1, new float2(0, -8f), -Up, 10));
+                        var men = Block(field, type, infantry, 0, new float2(shift, -50f), Up);
+                        var engines = new List<Entity>();
+                        UnitStats Strong(UnitStats stats) { stats.Damage /= k; return stats; }
+                        for (int i = 0; i < rams; i++) engines.Add(field.Spawn(Strong(SiegeRules.Ram), 0, new float2(shift + (i - 1) * 4f, -44f), Up));
+                        for (int i = 0; i < catapults; i++) engines.Add(field.Spawn(Strong(SiegeRules.Catapult), 0, new float2(shift + (i * 2 - 1) * 3f, -46f), Up));
+                        field.IssueAttackMove(men, float2.zero);
+                        if (engines.Count > 0) field.IssueAttack(engines, fort);
+                        float fell = -1f;
+                        for (int t = 0; t < 240 * 60 && fell < 0; t++)
+                        {
+                            field.Tick();
+                            if (!field.IsBuilding(fort)) fell = t * SimTime.TickSeconds;
+                            else if (t % 30 == 0 && !men.Any(field.IsAlive) && !engines.Any(field.IsAlive)) break;
+                        }
+                        fallen.Add(fell >= 0 ? $"{fell:F0}" : "-");
+                        if (fell < 0) left.Add($"{field.HealthOf(fort) / full:P0}");
+                        menLeft.Add(men.Count(field.IsAlive));
+                        enginesLeft.Add(engines.Count(field.IsAlive));
+                    }
+                    Report.AppendLine($"| {k:0.00} | {name} {infantry} | {string.Join(" / ", fallen)} | {(left.Count > 0 ? string.Join(" / ", left) : "-")} | {string.Join(" / ", menLeft)} | {(rams + catapults > 0 ? string.Join(" / ", enginesLeft) : "-")} |");
+                }
+            Write();
+        }
     }
 }

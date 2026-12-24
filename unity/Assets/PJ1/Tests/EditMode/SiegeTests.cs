@@ -116,6 +116,20 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 완성된_성만_보병에게_피해를_적게_받는다()
+        {
+            Building Of(BuildingKind kind, bool complete) => new Building { Kind = kind, Complete = complete };
+            var sword = UnitCatalog.Swordsman.Stats;
+            foreach (var kind in new[] { BuildingKind.Fortress, BuildingKind.PlainFort })
+            {
+                Assert.That(SiegeRules.AgainstBuilding(sword, Of(kind, true)), Is.EqualTo(SiegeRules.FortTakenFromUnits));
+                Assert.That(SiegeRules.AgainstBuilding(sword, Of(kind, false)), Is.EqualTo(1f), "짓는 중에는 그대로");
+                Assert.That(SiegeRules.AgainstBuilding(SiegeRules.Ram, Of(kind, true)), Is.EqualTo(SiegeRules.BuildingMultiplier));
+            }
+            Assert.That(SiegeRules.AgainstBuilding(sword, Of(BuildingKind.Barracks, true)), Is.EqualTo(1f));
+        }
+
+        [Test]
         public void 투석기는_최소_사거리_안은_쏘지_않는다()
         {
             var (field, _) = Base();

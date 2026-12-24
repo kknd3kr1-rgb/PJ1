@@ -186,6 +186,75 @@ namespace PJ1.Tests
             Assert.That(ai.PlainFortsPlaced, Is.EqualTo(0));
         }
 
+        /// <summary>수비병이 안에 있어 성문이 닫힌 평야 성채를 20초 동안 치게 하고 (남은 체력 비율, 성이 서 있는 동안 공격 쪽이 안에 들어간 적이 있는지) 를 돌려준다.</summary>
+        static (float Left, bool Entered) Siege(System.Func<Battlefield, System.Collections.Generic.List<Entity>> attackers)
+        {
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            var fort = field.SpawnBuilding(BuildingKind.PlainFort, 0, float2.zero);
+            field.SpawnSupplyCart(0, float2.zero);   // 싸우지 않는 우리 편: 성문만 닫아 둔다
+            Run(field, 1f);
+            Assert.That(field.GateOpen(fort), Is.False, "성문이 닫힘");
+            var units = attackers(field);
+            field.IssueAttack(units, fort);
+            float full = field.HealthOf(fort);
+            bool entered = false;
+            ScoutHelpers.Run(field, 20f, () => entered |= field.IsBuilding(fort) && units.Any(u => field.IsAlive(u) && math.length(field.PositionOf(u)) < BuildingCatalog.PlainFort.Radius - 2f));
+            return (field.IsBuilding(fort) ? field.HealthOf(fort) / full : 0f, entered);
+        }
+
+        [Test]
+        public void 검병은_성문이_닫힌_성채의_목책을_밖에서_친다()
+        {
+            var (left, entered) = Siege(f => Enumerable.Range(0, 10).Select(i => f.Spawn(UnitCatalog.Swordsman, 1, new float2(i * 1.2f - 6f, -26f))).ToList());
+            Assert.That(left, Is.LessThan(0.98f).And.GreaterThan(0f), "목책을 쳐서 체력이 준다");
+            Assert.That(entered, Is.False, "성문은 그대로 닫혀 있다");
+        }
+
+        [Test]
+        public void 충차는_성문이_닫힌_성채의_목책을_밖에서_친다()
+        {
+            // 성문 정면과 목책 모서리 쪽, 두 방향에서
+            foreach (var at in new[] { new float2(0, -26f), new float2(-19f, -19f) })
+            {
+                var (left, entered) = Siege(f => new System.Collections.Generic.List<Entity> { f.SpawnSiege(SiegeKind.Ram, 1, at) });
+                float fiveHits = 5 * SiegeRules.Ram.Damage * SiegeRules.BuildingMultiplier / BuildingCatalog.PlainFort.MaxHp;
+                Assert.That(left, Is.LessThan(1f - fiveHits), $"{at} 에서 온 충차가 다섯 번 넘게 친다");
+                Assert.That(entered, Is.False);
+            }
+        }
+
+        /// <summary>궁병 10기가 안에서 지키는 평야 성채 앞에 검병 20기를 세운다.</summary>
+        static (Battlefield Field, Entity Fort, System.Collections.Generic.List<Entity> Guards, System.Collections.Generic.List<Entity> Men) Defended()
+        {
+            var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            var fort = field.SpawnBuilding(BuildingKind.PlainFort, 0, float2.zero);
+            var guards = Enumerable.Range(0, 10).Select(i => field.Spawn(UnitCatalog.Archer, 0, new float2(i * 1.2f - 5f, -7f))).ToList();
+            var men = Enumerable.Range(0, 20).Select(i => field.Spawn(UnitCatalog.Swordsman, 1, new float2(i % 10 * 1.2f - 6f, -26f - i / 10 * 1.5f))).ToList();
+            Run(field, 0.1f);
+            return (field, fort, guards, men);
+        }
+
+        [Test]
+        public void 공격_이동한_검병은_안의_궁병_대신_목책을_친다()
+        {
+            var (field, fort, _, men) = Defended();
+            using var f = field;
+            float full = field.HealthOf(fort);
+            field.IssueAttackMove(men, float2.zero);
+            Run(field, 15f);
+            Assert.That(field.IsBuilding(fort) ? field.HealthOf(fort) : 0f, Is.LessThan(full * 0.98f), "안의 궁병만 노리면 전혀 줄지 않는다");
+        }
+
+        [Test]
+        public void 직접_찍은_성_안의_적은_성으로_바꾸지_않는다()
+        {
+            var (field, _, guards, men) = Defended();
+            using var f = field;
+            field.IssueAttack(men, guards[0]);
+            Run(field, 1f);
+            foreach (var u in men.Where(field.IsAlive)) Assert.That(field.TargetOf(u), Is.EqualTo(guards[0]));
+        }
+
         [Test]
         public void AI_는_방어_병력_없는_적_평야_성채에_들어가_점령한다()
         {
