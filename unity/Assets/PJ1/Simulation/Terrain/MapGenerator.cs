@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Unity.Mathematics;
 
 namespace PJ1.Simulation
@@ -26,6 +27,12 @@ namespace PJ1.Simulation
 
         /// <summary>습도 노이즈에서 이 값 이상인 들판은 숲 (0~1).</summary>
         public float ForestLevel = 0.62f;
+
+        /// <summary>시작 평지(<see cref="FlatZones"/>) 가까이 숲을 보장한다 (<see cref="MapGenerator.EnsureStartForests"/>). 끄는 것은 시험용.</summary>
+        public bool EnsureStartForest = true;
+
+        /// <summary>시작 평지 가까이 돌(높이 1 산)을 보장한다 (<see cref="MapGenerator.EnsureStartStones"/>). 끄는 것은 시험용.</summary>
+        public bool EnsureStartStone = true;
 
         /// <summary>협곡·강 개수 범위 (맵당 보통 1개, 많아도 3개).</summary>
         public int MinWaterways = 1;
@@ -67,7 +74,190 @@ namespace PJ1.Simulation
                     map[x, y] = TerrainType.Forest;
                     changed++;
                 }
+            if (keepClear != null) changed += EnsureStartStones(map, keepClear) + EnsureStartForests(map, keepClear);
             return changed;
+        }
+
+        /// <summary>시작 평지 중심에서 이 거리 안에 숲이 있어야 한다 (사령부는 중심에서 최대 8m 뒤라 사령부 60m 안에 든다).</summary>
+        public const float StartForestReach = 45f;
+        /// <summary>그 안에 숲 칸이 이보다 적으면 숲 무리를 심는다.</summary>
+        public const int StartForestMinCells = 6;
+        /// <summary>심는 숲 무리 칸 수 (숲 칸 하나 나무 150 → 1,350, 병영·밭 몇 채).</summary>
+        public const int StartForestPlantCells = 9;
+
+        /// <summary>
+        /// 시작 자리 숲 보장 (사용자 결정 2026-12-24): 시작 평지마다 중심 <see cref="StartForestReach"/> m 안 숲 칸이 <see cref="StartForestMinCells"/> 보다 적으면,
+        /// 평지 바로 바깥 들판 가운데 들판이 가장 많이 모인 자리에 숲 <see cref="StartForestPlantCells"/> 칸 무리를 심는다.
+        /// 무작위를 쓰지 않아 같은 맵이면 늘 같은 자리. 숲이 이미 가까운 자리는 바꾸지 않는다. 심은 칸 수를 돌려준다.
+        /// </summary>
+        public static int EnsureStartForests(TerrainMap map, (float2 Center, float Radius)[] zones)
+        {
+            int planted = 0;
+            LastStartForestShortZones = 0;
+            foreach (var (center, radius) in zones)
+            {
+                float reach = MathF.Max(radius + 10f, StartForestReach);
+                if (ForestCellsWithin(map, center, reach) >= StartForestMinCells) continue;
+                // 심을 띠: 평지 바로 바깥 → (산·길로 막혔으면) 평지 가장자리 안쪽 → 조금 더 바깥 (사령부 60m 안을 넘지 않게)
+                var bands = new[] { (radius + 2f, reach), (MathF.Max(radius - 8f, radius * 0.6f), radius + 2f), (radius + 2f, reach + 7f) };
+                foreach (var (inner, outer) in bands)
+                {
+                    planted += PlantCluster(map, center, inner, outer);
+                    if (ForestCellsWithin(map, center, MathF.Max(reach, outer)) >= StartForestMinCells) break;
+                }
+                if (ForestCellsWithin(map, center, reach + 7f) < StartForestMinCells) LastStartForestShortZones++;
+            }
+            return planted;
+        }
+
+        /// <summary>시작 평지 중심에서 <see cref="StartForestReach"/> m 안에 돌(산) 칸이 이만큼 있어야 한다. 산의 돌은 줄지 않으므로 적어도 된다.</summary>
+        public const int StartStoneMinCells = 4;
+
+        /// <summary>돌이 모자란 시작 자리에 심는 높이 1 산 무리의 칸 수.</summary>
+        public const int StartStonePlantCells = 6;
+
+        /// <summary>
+        /// 시작 자리 돌 보장 (사용자 결정 2026-12-24, 기획·밸런스 요청): 시작 평지마다 중심 <see cref="StartForestReach"/> m 안 산 칸이
+        /// <see cref="StartStoneMinCells"/> 보다 적으면, 평지 바로 바깥(모자라면 조금 더 바깥) 들판(들판이 없으면 숲)에 높이 1 산 <see cref="StartStonePlantCells"/> 칸 무리를 심는다.
+        /// 높이 1 산은 걸어 지나갈 수 있어(느림) 길을 끊지 않는다. 가운데 3×3 이 모두 막히지 않은 들판이고 둘레 한 칸 고리에 산·절벽이 없는 칸을 씨앗으로 골라
+        /// (다른 산과 붙어 높이 단계가 튀지 않게) 그 3×3 안에만 심는다.
+        /// 시작 평지 안에는 심지 않는다. 무작위를 쓰지 않아 같은 맵이면 늘 같은 자리. 심은 칸 수를 돌려준다.
+        /// </summary>
+        public static int EnsureStartStones(TerrainMap map, (float2 Center, float Radius)[] zones)
+        {
+            int planted = 0;
+            LastStartStoneShortZones = 0;
+            foreach (var (center, radius) in zones)
+            {
+                float reach = MathF.Max(radius + 10f, StartForestReach);
+                if (CellsWithin(map, center, reach, TerrainType.Mountain) >= StartStoneMinCells) continue;
+                bool done = false;
+                // 들판에 먼저, 둘레가 온통 숲이면 숲 칸에도 (숲은 뒤의 숲 보장이 다시 채운다)
+                foreach (var (outer, onForest) in new[] { (reach, false), (reach + 7f, false), (reach, true), (reach + 7f, true) })
+                {
+                    planted += PlantStoneCluster(map, center, radius + 2f, outer, onForest);
+                    if (CellsWithin(map, center, outer, TerrainType.Mountain) >= StartStoneMinCells) { done = true; break; }
+                }
+                if (!done) LastStartStoneShortZones++;
+            }
+            return planted;
+        }
+
+        /// <summary>마지막 <see cref="EnsureStartStones"/> 에서 심을 곳이 없어 돌을 보장하지 못한 시작 자리 수 (0 이어야 정상, 확인용).</summary>
+        public static int LastStartStoneShortZones { get; private set; }
+
+        static int CellsWithin(TerrainMap map, float2 center, float reach, TerrainType type)
+        {
+            var lo = map.CellOf(center - reach - map.CellSize);
+            var hi = map.CellOf(center + reach + map.CellSize);
+            int n = 0;
+            for (int y = Math.Max(0, lo.y); y <= Math.Min(map.Height - 1, hi.y); y++)
+                for (int x = Math.Max(0, lo.x); x <= Math.Min(map.Width - 1, hi.x); x++)
+                    if (map[x, y] == type && math.distance(map.CenterOf(x, y), center) <= reach) n++;
+            return n;
+        }
+
+        /// <summary>
+        /// center 에서 inner~outer 띠 안의 씨앗 칸(가운데 3×3 은 막히지 않은 들판(onForest 면 숲도), 둘레 고리는 산·절벽이 아님, 5×5 모두 시작 평지 밖)을 center 에 가장 가까운 것으로 골라
+        /// 씨앗 가운데 3×3 에서 씨앗에 가까운 순으로 높이 1 산 <see cref="StartStonePlantCells"/> 칸을 심는다. 심은 칸 수를 돌려준다.
+        /// </summary>
+        static int PlantStoneCluster(TerrainMap map, float2 center, float inner, float outer, bool onForest)
+        {
+            var lo = map.CellOf(center - outer - map.CellSize);
+            var hi = map.CellOf(center + outer + map.CellSize);
+            int x0 = Math.Max(2, lo.x), y0 = Math.Max(2, lo.y), x1 = Math.Min(map.Width - 3, hi.x), y1 = Math.Min(map.Height - 3, hi.y);
+            float keepOut = inner - 2f;   // 시작 평지 반경
+
+            bool Plantable(int x, int y) => (map[x, y] == TerrainType.Field || (onForest && map[x, y] == TerrainType.Forest)) && !map.IsBlocked(x, y) && math.distance(map.CenterOf(x, y), center) > keepOut;
+            bool RingOk(int x, int y) => map[x, y] != TerrainType.Mountain && map[x, y] != TerrainType.Cliff && math.distance(map.CenterOf(x, y), center) > keepOut;
+
+            int bestX = -1, bestY = -1;
+            float bestDist = float.MaxValue;
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    float d = math.distance(map.CenterOf(x, y), center);
+                    if (d < inner || d > outer || d >= bestDist) continue;
+                    bool ok = true;
+                    for (int dy = -2; dy <= 2 && ok; dy++)
+                        for (int dx = -2; dx <= 2 && ok; dx++)
+                            ok = math.abs(dx) <= 1 && math.abs(dy) <= 1 ? Plantable(x + dx, y + dy) : RingOk(x + dx, y + dy);
+                    if (ok) { bestX = x; bestY = y; bestDist = d; }
+                }
+            if (bestX < 0) return 0;
+
+            var cells = new List<(int X, int Y, int D2)>();
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                    cells.Add((bestX + dx, bestY + dy, dx * dx + dy * dy));
+            int planted = 0;
+            foreach (var c in cells.OrderBy(c => c.D2).ThenBy(c => c.Y).ThenBy(c => c.X).Take(StartStonePlantCells))
+            {
+                map[c.X, c.Y] = TerrainType.Mountain;
+                map.SetMountainLevel(c.X, c.Y, 1);
+                planted++;
+            }
+            return planted;
+        }
+
+        /// <summary>마지막 <see cref="EnsureStartForests"/> 에서 심을 곳이 없어 숲을 보장하지 못한 시작 자리 수 (0 이어야 정상, 확인용).</summary>
+        public static int LastStartForestShortZones { get; private set; }
+
+        static int ForestCellsWithin(TerrainMap map, float2 center, float reach)
+        {
+            var lo = map.CellOf(center - reach - map.CellSize);
+            var hi = map.CellOf(center + reach + map.CellSize);
+            int n = 0;
+            for (int y = Math.Max(0, lo.y); y <= Math.Min(map.Height - 1, hi.y); y++)
+                for (int x = Math.Max(0, lo.x); x <= Math.Min(map.Width - 1, hi.x); x++)
+                    if (map[x, y] == TerrainType.Forest && math.distance(map.CenterOf(x, y), center) <= reach) n++;
+            return n;
+        }
+
+        /// <summary>
+        /// center 에서 inner~outer 띠의 들판 가운데 들판이 가장 많이 모인 자리에 숲 <see cref="StartForestPlantCells"/> 칸 무리를 심는다.
+        /// 씨앗 칸: 둘레 5×5 안 심을 수 있는 칸이 가장 많은 곳, 같으면 center 에 가까운 곳, 그래도 같으면 앞 칸. 심은 칸 수를 돌려준다.
+        /// </summary>
+        static int PlantCluster(TerrainMap map, float2 center, float inner, float outer)
+        {
+            var lo = map.CellOf(center - outer - map.CellSize);
+            var hi = map.CellOf(center + outer + map.CellSize);
+            int x0 = Math.Max(0, lo.x), y0 = Math.Max(0, lo.y), x1 = Math.Min(map.Width - 1, hi.x), y1 = Math.Min(map.Height - 1, hi.y);
+
+            bool Plantable(int x, int y)
+            {
+                if (x < x0 || y < y0 || x > x1 || y > y1 || map[x, y] != TerrainType.Field || map.IsBlocked(x, y)) return false;
+                float d = math.distance(map.CenterOf(x, y), center);
+                return d >= inner && d <= outer;
+            }
+
+            int bestX = -1, bestY = -1, bestCount = 0;
+            float bestDist = float.MaxValue;
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    if (!Plantable(x, y)) continue;
+                    int count = 0;
+                    for (int dy = -2; dy <= 2; dy++)
+                        for (int dx = -2; dx <= 2; dx++)
+                            if (Plantable(x + dx, y + dy)) count++;
+                    float d = math.distance(map.CenterOf(x, y), center);
+                    if (count > bestCount || (count == bestCount && d < bestDist)) { bestX = x; bestY = y; bestCount = count; bestDist = d; }
+                }
+            if (bestX < 0) return 0;
+
+            // 씨앗에서 가까운 심을 수 있는 칸부터 (거리, 줄, 칸 순)
+            var cells = new List<(int X, int Y, int D2)>();
+            for (int dy = -3; dy <= 3; dy++)
+                for (int dx = -3; dx <= 3; dx++)
+                    if (Plantable(bestX + dx, bestY + dy)) cells.Add((bestX + dx, bestY + dy, dx * dx + dy * dy));
+            int planted = 0;
+            foreach (var c in cells.OrderBy(c => c.D2).ThenBy(c => c.Y).ThenBy(c => c.X).Take(StartForestPlantCells))
+            {
+                map[c.X, c.Y] = TerrainType.Forest;
+                planted++;
+            }
+            return planted;
         }
 
         public static TerrainMap Generate(MapGenOptions o)
@@ -144,6 +334,8 @@ namespace PJ1.Simulation
             // ⑦ 연결 보장
             ConnectRegions(map);
             Waterways.Mark(map);   // 물줄기·여울 (설계 13-12)
+            if (o.EnsureStartStone) EnsureStartStones(map, o.FlatZones);     // 시작 자리 돌 보장 (사용자 결정 2026-12-24) — 숲보다 먼저 (숲 보장을 꺼도 돌 자리가 같게)
+            if (o.EnsureStartForest) EnsureStartForests(map, o.FlatZones);   // 시작 자리 숲 보장 (사용자 결정 2026-12-24)
             return map;
         }
 

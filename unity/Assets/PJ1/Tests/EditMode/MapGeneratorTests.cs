@@ -77,19 +77,30 @@ namespace PJ1.Tests
             }
         }
 
-        /// <summary>게임과 같은 512칸 큰 맵 (팀 4개 시작 평지). 기대값은 2026-12-16 흙길 1~2개로 바꾼 뒤의 해시다.</summary>
+        /// <summary>
+        /// 게임과 같은 512칸 큰 맵 (팀 4개 시작 평지). 기대값은 2026-12-16 흙길 1~2개로 바꾼 뒤의 해시다.
+        /// 시작 자리 숲 보장(2026-12-24)은 끄고 잰다: 이 해시가 그대로면 숲 보장 말고는 맵 생성이 바뀌지 않은 것이다.
+        /// </summary>
         [TestCase(12345, "7C39AA727401A268")]
         [TestCase(19435242, "B7D85862FA5CD29A")]
         [TestCase(7, "7B3D6076328F374F")]
         public void 큰_맵은_같은_시드면_늘_같다(int seed, string expected)
         {
-            var o = new MapGenOptions
-            {
-                Width = 512, Height = 512, Seed = seed, MountainStepCells = 3,
-                FlatZones = new[] { (new float2(-300, 0), 60f), (new float2(300, 0), 60f), (new float2(0, -300), 60f), (new float2(0, 300), 60f) },
-            };
-            Assert.That(Hash(MapGenerator.Generate(o)), Is.EqualTo(expected));
+            Assert.That(Hash(MapGenerator.Generate(BigMap(seed, ensureStartForest: false))), Is.EqualTo(expected));
         }
+
+        /// <summary>숲·돌 보장을 켠 큰 맵도 같은 시드면 늘 같다 (기대값: 숲만 R23 8CE982FA7527C5E6 → 돌 보장을 더해 2026-12-24 다시 잰 해시).</summary>
+        [TestCase(12345, "961E94BBC2BCEFA7")]
+        public void 숲_보장을_켠_큰_맵도_같은_시드면_늘_같다(int seed, string expected)
+        {
+            Assert.That(Hash(MapGenerator.Generate(BigMap(seed, ensureStartForest: true))), Is.EqualTo(expected));
+        }
+
+        static MapGenOptions BigMap(int seed, bool ensureStartForest) => new MapGenOptions
+        {
+            Width = 512, Height = 512, Seed = seed, MountainStepCells = 3, EnsureStartForest = ensureStartForest, EnsureStartStone = ensureStartForest,
+            FlatZones = new[] { (new float2(-300, 0), 60f), (new float2(300, 0), 60f), (new float2(0, -300), 60f), (new float2(0, 300), 60f) },
+        };
 
         [TestCase(1, "B638FAA8AF12CC05")]
         [TestCase(2, "14CF4C306E9DA78B")]
