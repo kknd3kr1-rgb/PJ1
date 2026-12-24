@@ -99,6 +99,7 @@ namespace PJ1.Simulation
             Terrain = terrain;
             World = new World("전장");
             _grid = TerrainGrid.From(terrain, Allocator.Persistent);
+            _gridMapVersion = terrain.ContentVersion;
             _cells = terrain.Width * terrain.Height;
             _flowHeaders = new NativeArray<FlowFieldHeader>(0, Allocator.Persistent);
             _flowCosts = new NativeArray<float>(0, Allocator.Persistent);
@@ -645,7 +646,10 @@ namespace PJ1.Simulation
         /// <summary>지형이 바뀌었으면(산 단계 등) 잡용 지형 사본을 다시 만든다. 만들던 흐름장은 먼저 끝낸다.</summary>
         public void RefreshTerrain()
         {
+            if (_grid.IsCreated && Terrain.ContentVersion == _gridMapVersion) return;   // 지형이 그대로면 사본도 그대로
             foreach (var p in _pending) p.Handle.Complete();
+            _gridMapVersion = Terrain.ContentVersion;
+            TerrainRebuilds++;
             var fresh = TerrainGrid.From(Terrain, Allocator.Persistent);
             if (!SameGrid(_grid, fresh)) _gridSerial++;
             _grid.Dispose();

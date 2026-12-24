@@ -10,6 +10,48 @@ namespace PJ1.Tests
     /// <summary>지형 효과·산 단계·기병 통행·길찾기 (core MountainTests·PathfinderTests 의 지형 부분).</summary>
     public class TerrainTests
     {
+        /// <summary>
+        /// 지형 사본은 지형 내용이 바뀔 때만 다시 만든다 (저장 멈춤 줄이기): 칸 종류(길 깔기·숲 베기)·산 단계·막힘·성문·물줄기·다리 모두
+        /// <see cref="TerrainMap.ContentVersion"/> 을 올리고, 그때마다 RefreshTerrain 이 사본을 다시 만들어 새 값이 사본에 들어간다.
+        /// </summary>
+        [Test]
+        public void 지형이_바뀔_때만_사본을_다시_만든다()
+        {
+            var map = new TerrainMap(40, 20, 2f);
+            for (int x = 0; x < 40; x++) map[x, 10] = TerrainType.Valley;
+            map[5, 5] = TerrainType.Forest;
+            var field = new Battlefield(map);
+            try
+            {
+                int rebuilds = field.TerrainRebuilds;
+                Assert.That(rebuilds, Is.EqualTo(0), "처음 사본은 생성자에서 만들고 세지 않는다");
+                field.RefreshTerrain();
+                field.RefreshTerrain();
+                Assert.That(field.TerrainRebuilds, Is.EqualTo(rebuilds), "그대로면 다시 만들지 않는다");
+
+                var changes = new (string Name, System.Action Change)[]
+                {
+                    ("길 깔기", () => map[3, 3] = TerrainType.DirtRoad),
+                    ("숲 베기", () => map[5, 5] = TerrainType.Field),
+                    ("산 단계", () => { map[7, 7] = TerrainType.Mountain; map.SetMountainLevel(7, 7, 3); }),
+                    ("막기", () => map.Block(9, 9, true)),
+                    ("성문", () => map.SetGate(11, 11, 2)),
+                    ("물줄기", () => map.SetWater(13, 10, WaterKind.Stream)),
+                    ("다리", () => map.SetBridge(13, 10, true)),
+                };
+                foreach (var (name, change) in changes)
+                {
+                    int before = map.ContentVersion;
+                    change();
+                    Assert.That(map.ContentVersion, Is.GreaterThan(before), name + ": 내용 번호가 오른다");
+                    field.RefreshTerrain();
+                    Assert.That(field.TerrainRebuilds, Is.EqualTo(++rebuilds), name + ": 사본을 다시 만든다");
+                }
+                Assert.That(field.Terrain.ContentVersion, Is.EqualTo(map.ContentVersion));
+            }
+            finally { field.Dispose(); }
+        }
+
         /// <summary>지형 사본(TerrainGrid.From)은 칸별 읽기 함수와 같은 값이다 (배열로 한 번에 채우게 바꾼 것 확인).</summary>
         [Test]
         public void 지형_사본은_칸별_읽기와_같다()

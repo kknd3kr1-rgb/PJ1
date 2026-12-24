@@ -68,7 +68,16 @@ namespace PJ1.Simulation
             if (!InBounds(x, y)) return;
             _gates ??= new byte[_cells.Length];
             _gates[y * Width + x] = ownerPlusOne;
+            _gateChanges++;
         }
+
+        private int _gateChanges;
+
+        /// <summary>
+        /// 길찾기·이동에 쓰는 내용(칸 종류·산 단계·막힘·성문·물)이 바뀔 때마다 늘어나는 번호.
+        /// <see cref="Version"/> 은 성문 여닫기에 오르지 않으므로(미니맵용) 지형 사본은 이 번호로 다시 만들지 판단한다.
+        /// </summary>
+        public int ContentVersion => _version + _gateChanges;
 
         /// <summary>건물(산성 목책)이 막은 칸인지.</summary>
         public bool IsBlocked(int x, int y) => _blocked != null && InBounds(x, y) && _blocked[y * Width + x] > 0;

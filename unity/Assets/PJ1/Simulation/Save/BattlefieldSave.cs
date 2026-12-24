@@ -30,6 +30,7 @@ namespace PJ1.Simulation
             var flowWatch = System.Diagnostics.Stopwatch.StartNew();
             EntityManager.CompleteAllTrackedJobs();
             SaveGame.LastJobWaitMs = flowWatch.Elapsed.TotalMilliseconds;
+            SaveGame.LastGridCompareMs = 0;   // 지형이 그대로면 사본을 만들지 않아 비교도 없음
             RefreshTerrain();
             SaveGame.LastTerrainMs = flowWatch.Elapsed.TotalMilliseconds - SaveGame.LastJobWaitMs;
             ClearUnusedFlows();
@@ -249,6 +250,12 @@ namespace PJ1.Simulation
         /// (성문 여닫기처럼 TerrainMap 버전을 올리지 않는 변화도 내용으로 비교해 잡는다).
         /// </summary>
         int _gridSerial;
+
+        /// <summary>지금 지형 사본을 만든 때의 <see cref="TerrainMap.ContentVersion"/> (생성자에서 처음 사본과 함께 정함).</summary>
+        int _gridMapVersion = -1;
+
+        /// <summary><see cref="RefreshTerrain"/> 가 지형 사본을 실제로 다시 만든 횟수 (확인용).</summary>
+        public int TerrainRebuilds { get; private set; }
 
         /// <summary>흐름장 번호 → 그 흐름장을 계산한 지형 사본 번호. 지금 지형으로 계산한 흐름장은 저장할 때 다시 계산하지 않는다.</summary>
         readonly Dictionary<int, int> _flowGrid = new Dictionary<int, int>();
