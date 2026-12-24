@@ -174,6 +174,8 @@ namespace PJ1.Simulation
                 stoneKept = BuildingCatalog.Of(waiting).StoneCost;
             }
 
+            ManageCarts(buildings, economy, woodKept, stoneKept);   // 보급 밖 부대에 수레 (TeamAiCarts.cs)
+
             // ②-2 길: 짓는 길이 없고 병영이 있고 식량이 넉넉하면 하나
             bool roadInProgress = _world.RoadSites.Any(r => r.Team == Team && !r.Complete);
             if (!roadInProgress && workers.Count > 0 && RoadsPlaced < MaxAiRoads
@@ -248,6 +250,9 @@ namespace PJ1.Simulation
 
             // ③-3 병영 연구 (13-6 B, TroopResearch.cs)
             TryResearch(buildings, economy, woodKept, stoneKept);
+
+            // ③-4 공성 병기 (13-11, TeamAiSiege.cs)
+            TrySiege(buildings, economy, woodKept, stoneKept);
 
             // ④ 병영마다 대기열이 비면 하나씩 (식량을 조금 남긴다)
             foreach (var b in buildings)

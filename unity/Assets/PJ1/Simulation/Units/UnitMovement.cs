@@ -53,6 +53,8 @@ namespace PJ1.Simulation
             // 닫힌 산성 성문: 다른 팀은 못 들어간다 (이미 성문 칸에 있으면 빠져나올 수 있게 막지 않는다)
             if (!terrain.GateLets(next, team) && terrain.GateLets(position, team)) return;
 
+            if (SiegeRules.TooSteep(stats, terrain, position, next)) return;   // 충차는 가파른 산에 못 오른다
+
             position = next;
             motion.IsMoving = true;
             motion.DistanceTravelled += step;

@@ -69,6 +69,9 @@ namespace PJ1.Simulation
 
         /// <summary>_systems 안 피해 시스템 순번 (그 직전에 피해 대상을 모은다).</summary>
         const int DamageSystemIndex = 4;
+
+        /// <summary>_systems 안 투사체 시스템 순번 (숲 은신 갱신이 유닛 찾기를 빌린다).</summary>
+        const int ProjectileSystemIndex = 3;
         readonly Dictionary<byte, VisionMap> _visions = new Dictionary<byte, VisionMap>();
         readonly EntityQuery _visionUnits;
 
@@ -707,7 +710,7 @@ namespace PJ1.Simulation
             _rearHitThisTick.Clear();
             _hitsThisTick.Clear();
             _destroyedThisTick.Clear();
-            Profile?.Add(Profile.Length - 2, ref t0);
+            Profile?.Add(Profile.Length - 4, ref t0);
             for (int i = 0; i < _systems.Length; i++)
             {
                 if (i == DamageSystemIndex) CollectHits();
@@ -730,8 +733,11 @@ namespace PJ1.Simulation
             if (TickNumber % HoldIntervalTicks == 2 && (Strategic != null || _garrisonApplied || HasGarrisonBuilding())) ApplyHolds();
             if (TickNumber % VisionIntervalTicks == 1)
             {
+                Profile?.Add(Profile.Length - 1, ref t0);
                 UpdateConcealment(SimTime.TickSeconds * VisionIntervalTicks);
+                Profile?.Add(Profile.Length - 3, ref t0);
                 UpdateVisions();
+                Profile?.Add(Profile.Length - 2, ref t0);
             }
             UpdateEconomy();   // 건설·식량 생산·훈련·보급 (자원·건물 1차)
             UpdateVictory();   // 잃은 병력, 사령부 유예·패배·승리 (13-1 B)
@@ -745,9 +751,9 @@ namespace PJ1.Simulation
         /// </summary>
         public event Action Ticked;
 
-        /// <summary>단계 이름 (<see cref="Profile"/> 순서). 마지막 둘은 시스템 앞(흐름장 적용·추격 흐름장)과 뒤(주둔·은신·시야).</summary>
+        /// <summary>단계 이름 (<see cref="Profile"/> 순서). 마지막 넷은 시스템 앞(흐름장 적용·추격 흐름장)과 뒤(숲 은신, 팀 시야, 주둔·경제 등 나머지).</summary>
         public static readonly string[] ProfileNames =
-            { "틱 시작", "격자", "유닛 판단·이동", "투사체", "피해", "밀어내기", "정리", "흐름장 적용·추격 흐름장", "주둔·은신·시야" };
+            { "틱 시작", "격자", "유닛 판단·이동", "투사체", "피해", "밀어내기", "정리", "흐름장 적용·추격 흐름장", "숲 은신", "팀 시야", "주둔·경제" };
 
         /// <summary>
         /// 단계별 누적 시간(ms). null 이 아니면 <see cref="Tick"/> 이 단계마다 시간을 더한다 (성능 시험용, 재는 동안 조금 느려짐).

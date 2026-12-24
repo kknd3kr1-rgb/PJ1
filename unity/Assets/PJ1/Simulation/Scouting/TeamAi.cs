@@ -81,7 +81,8 @@ namespace PJ1.Simulation
         public int ScoutsSent { get; private set; }
 
         /// <summary>일꾼은 AI 가 싸우러 보내지 않는다 (짓는 중인 건물로 보내는 것은 <see cref="ManageEconomy"/>).</summary>
-        public static bool IsWorker(in UnitView u) => u.Core.TypeId == UnitCatalog.Worker.Id || u.Core.TypeId == SupplyCartRules.TypeId;   // 보급 수레도 싸우지 않는다
+        public static bool IsWorker(in UnitView u) => u.Core.TypeId == UnitCatalog.Worker.Id || u.Core.TypeId == SupplyCartRules.TypeId   // 보급 수레도 싸우지 않는다
+               || SiegeRules.IsSiege(u.Core.TypeId);   // 공성 병기는 따로 보낸다 (TeamAiSiege.cs)
 
         /// <summary>대기 유닛: 공격 대상도, 이동·공격 이동·순찰 명령도 없음. 자동 탐색 중인 정찰대와 일꾼은 제외.</summary>
         public static bool IsIdle(in UnitView u)
@@ -90,7 +91,7 @@ namespace PJ1.Simulation
         /// <summary>대기 유닛인지 (지금 상태로).</summary>
         public static bool IsIdle(Battlefield world, Entity unit)
         {
-            if (!world.IsAlive(unit) || world.TypeOf(unit)?.Id == UnitCatalog.Worker.Id || world.IsSupplyCart(unit)) return false;
+            if (!world.IsAlive(unit) || world.TypeOf(unit)?.Id == UnitCatalog.Worker.Id || world.IsSupplyCart(unit) || world.IsSiege(unit)) return false;
             var order = world.OrderOf(unit);
             return !world.StrategyOf(unit).AutoExplore && world.TargetOf(unit) == Entity.Null
                    && order.Kind == OrderKind.None && !order.Patrolling;
@@ -308,6 +309,7 @@ namespace PJ1.Simulation
             bool defending = Outnumbered(army, units);   // 어려움: 병력이 모자라면 본진 근처 적만 막는다 (TeamAiDifficulty.cs)
             if (defending) KeepOnlyNearHome(enemyCells);
             if (enemyCells.Count == 0 || HoldsArmy(army)) return;   // 경제가 있으면 본대가 모일 때까지 집에서 기다린다
+            if (!defending) SendSiege();
 
             var ordersByTarget = new Dictionary<int, List<Entity>>();
             var squadsByTarget = new Dictionary<int, int>();   // 어려움: 같은 적을 치는 부대 순서 (TeamAiFlank.cs)

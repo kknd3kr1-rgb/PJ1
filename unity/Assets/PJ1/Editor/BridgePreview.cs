@@ -11,7 +11,7 @@ namespace PJ1.EditorTools
     /// <summary>
     /// 다리 모양 미리보기 (그래픽 세션 2026-12-23, 설계 docs/game-design.md 13-12): 내 시작점에서 가장 가까운 계곡(강) 칸을 찾아,
     /// 강을 따라 떨어진 세 곳에 짓는 중·완성·부서짐 다리를 강을 가로질러 한 줄씩 놓고 찍는다 (BridgeMeshes, 칸마다 한 조각).
-    /// 다리 바닥은 양쪽 강가 땅 높이에 맞춘다. 그래픽 장치 필요 → -nographics 빼고 실행.
+    /// 다리 바닥은 양쪽 강가 땅 높이에 맞춘다. 끝으로 가장 가까운 여울 칸 둘레도 다리 없이 찍는다 (ford_26·ford_12).그래픽 장치 필요 → -nographics 빼고 실행.
     /// 실행: Unity.exe -batchmode -projectPath unity -executeMethod PJ1.EditorTools.BridgePreview.Run -logFile 로그 -- -out 폴더
     /// </summary>
     public static class BridgePreview
@@ -135,10 +135,10 @@ namespace PJ1.EditorTools
             var mid = (lo + hi) * 0.5f;
             var bounds = new Bounds(new Vector3(mid.x, 0, mid.y), new Vector3(hi.x - lo.x + 40f, 400f, hi.y - lo.y + 40f));
 
-            void Shot(string file)
+            void Shot(string file, bool drawBridges = true)
             {
                 root.GetComponentInChildren<ForestRenderer>().SendMessage("LateUpdate");
-                for (int s = 0; s < 3; s++) { batches[s].Upload(data[s], counts[s]); if (counts[s] > 0) batches[s].Draw(bounds); }
+                if (drawBridges) for (int s = 0; s < 3; s++) { batches[s].Upload(data[s], counts[s]); if (counts[s] > 0) batches[s].Draw(bounds); }
                 cam.Render();
                 var prev = RenderTexture.active;
                 RenderTexture.active = target;
@@ -163,6 +163,26 @@ namespace PJ1.EditorTools
                 rts.CenterOn(new float2(p.x, p.z));
                 cam.orthographicSize = 9f;
                 Shot(Path.Combine(dir, $"bridge_{shapes[s]}_9.png"));
+            }
+
+            // 여울 (설계 13-12, 그래픽 세션 2026-12-24): 시작점에서 가장 가까운 여울 칸 둘레를 다리 없이 찍는다 (Terrain.shader 여울 모습 확인)
+            int2 ford = new(-1, -1); float fordD = float.MaxValue;
+            for (int y = 0; y < map.Height; y++)
+                for (int x = 0; x < map.Width; x++)
+                {
+                    if (map.WaterAt(x, y) != WaterKind.Ford) continue;
+                    float d = math.distancesq(map.CenterOf(x, y), start);
+                    if (d < fordD) { fordD = d; ford = new int2(x, y); }
+                }
+            if (ford.x < 0) Debug.LogWarning("[BridgePreview] 여울 칸이 없는 맵 — 여울 촬영 건너뜀");
+            else
+            {
+                Debug.Log($"[BridgePreview] 여울 칸 {ford} 둘레 촬영");
+                rts.CenterOn(map.CenterOf(ford.x, ford.y));
+                cam.orthographicSize = 26f;
+                Shot(Path.Combine(dir, "ford_26.png"), false);
+                cam.orthographicSize = 12f;
+                Shot(Path.Combine(dir, "ford_12.png"), false);
             }
 
             for (int s = 0; s < 3; s++) { batches[s].Dispose(); data[s].Dispose(); }

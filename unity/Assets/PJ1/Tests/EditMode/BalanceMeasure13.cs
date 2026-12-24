@@ -47,7 +47,7 @@ namespace PJ1.Tests
         /// 검병 100 대 100. 지키는 쪽(팀 0)은 원점에서 북쪽을 보고 defKind 진형, 공격 쪽(팀 1)은 from 방향 45m 에서 atkKind 진형으로 원점에 공격 이동.
         /// 끝 = 한쪽 전멸 또는 240초. 반환: (지킨 쪽 남은 수, 공격 쪽 남은 수, 걸린 초).
         /// </summary>
-        static (int Def, int Atk, float Seconds) Fight(FormationKind defKind, FormationKind atkKind, float2 from, bool sprint, int seed)
+        static (int Def, int Atk, float Seconds) Fight(FormationKind defKind, FormationKind atkKind, float2 from, bool sprint, int seed, UnitType atkType = null)
         {
             using var field = new Battlefield(new TerrainMap(150, 150, 2f));
             var rng = new System.Random(seed);
@@ -59,7 +59,7 @@ namespace PJ1.Tests
             {
                 def.Add(field.Spawn(UnitCatalog.Swordsman, 0, new float2((i % 10 - 4.5f) * 1.3f + J(), (i / 10 - 4.5f) * 1.3f - 8f + J()), North));
                 var side = new float2(-atkFacing.y, atkFacing.x);
-                atk.Add(field.Spawn(UnitCatalog.Swordsman, 1, from * 1.6f + side * ((i % 10 - 4.5f) * 1.3f + J()) - atkFacing * ((i / 10) * 1.3f + J()), atkFacing));
+                atk.Add(field.Spawn(atkType ?? UnitCatalog.Swordsman, 1, from * 1.6f + side * ((i % 10 - 4.5f) * 1.3f + J()) - atkFacing * ((i / 10) * 1.3f + J()), atkFacing));
             }
             foreach (var u in def) field.SquadsOf(0).EnlistNew(u, s => s.Index == 0);
             foreach (var u in atk) field.SquadsOf(1).EnlistNew(u, s => s.Index == 0);
@@ -95,6 +95,10 @@ namespace PJ1.Tests
                 ("옆 공격(횡진, 걸어서) → 지킴 원진", FormationKind.Circle, FormationKind.Line, east, false),
                 ("정면 돌격 추행진 뛰기 → 지킴 방진", FormationKind.Box, FormationKind.Wedge, northF, true),
                 ("정면 돌격 횡진 뛰기 → 지킴 방진", FormationKind.Box, FormationKind.Line, northF, true),
+                // 기준 판 (기획·밸런스 요청 2026-12-24): 먼저 공격하는 쪽의 이점과 추행진 모양의 손해를 가른다
+                ("기준: 정면 횡진 걷기 → 지킴 횡진", FormationKind.Line, FormationKind.Line, northF, false),
+                ("기준: 정면 횡진 걷기 → 지킴 방진", FormationKind.Box, FormationKind.Line, northF, false),
+                ("기준: 정면 추행진 걷기 → 지킴 방진", FormationKind.Box, FormationKind.Wedge, northF, false),
             };
             foreach (var c in cases)
             {
@@ -103,6 +107,25 @@ namespace PJ1.Tests
                 sb.Append(line + "\n");
                 UnityEngine.Debug.Log($"[sim13] {line}  판별 " + string.Join(" / ", r.Select(x => $"{x.Def}:{x.Atk} {x.Seconds:0}s")));
             }
+            Report.Append(sb);
+            Write();
+        }
+
+        /// <summary>기병 정면 돌격 (기획·밸런스 요청 2026-12-24): AI 는 기병이 절반 이상일 때만 추행진을 쓴다. PJ1_SIM13_ONLY=cavalry</summary>
+        [Test, Order(1)]
+        public void 진형_기병_100_대_검병_방진_100()
+        {
+            if (!Run("cavalry")) return;
+            const int games = 5;
+            var sb = new StringBuilder("\n## 1-2) 기병 100 정면 공격 → 검병 방진 100 (5판)\n\n| 공격 | 지킨 쪽 남음 | 공격 쪽 남음 | 걸린 시간 | 판별(지킨:공격) |\n|---|---|---|---|---|\n");
+            foreach (var type in new[] { UnitCatalog.SwordCavalry, UnitCatalog.Lancer })
+                foreach (var kind in new[] { FormationKind.Line, FormationKind.Wedge })
+                {
+                    var r = Enumerable.Range(0, games).Select(g => Fight(FormationKind.Box, kind, new float2(0, 28f), false, 100 + g, type)).ToList();
+                    string line = $"| {type.Name} {(kind == FormationKind.Line ? "횡진" : "추행진")} | {r.Average(x => x.Def):0.#} | {r.Average(x => x.Atk):0.#} | {r.Average(x => x.Seconds):0.#}초 | " + string.Join(", ", r.Select(x => $"{x.Def}:{x.Atk}")) + " |";
+                    sb.Append(line + "\n");
+                    UnityEngine.Debug.Log($"[sim13] {line}");
+                }
             Report.Append(sb);
             Write();
         }

@@ -95,7 +95,7 @@ namespace PJ1.Simulation
             return false;
         }
 
-        bool IsSoldier(Entity unit) => _field.TypeOf(unit)?.Id != UnitCatalog.Worker.Id && !_field.IsScoutUnit(unit) && !_field.IsSupplyCart(unit);
+        bool IsSoldier(Entity unit) => _field.TypeOf(unit)?.Id != UnitCatalog.Worker.Id && !_field.IsScoutUnit(unit) && !_field.IsSupplyCart(unit) && !_field.IsSiege(unit);
 
         int SoldierCount()
         {

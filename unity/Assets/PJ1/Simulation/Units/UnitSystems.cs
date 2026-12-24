@@ -142,6 +142,10 @@ namespace PJ1.Simulation
             {
                 Positions = SystemAPI.GetComponentLookup<Position>(true),
                 Incoming = SystemAPI.GetComponentLookup<IncomingDamage>(),
+                Cores = SystemAPI.GetComponentLookup<UnitCore>(true),
+                Buildings = SystemAPI.GetComponentLookup<Building>(true),
+                Grid = context.Grid,
+                GridInfo = context.GridInfo,
                 Damage = context.Damage,
                 Commands = commands,
                 Dt = SimTime.TickSeconds,
@@ -157,12 +161,57 @@ namespace PJ1.Simulation
         {
             [ReadOnly] public ComponentLookup<Position> Positions;
             public ComponentLookup<IncomingDamage> Incoming;
+            [ReadOnly] public ComponentLookup<UnitCore> Cores;
+            [ReadOnly] public ComponentLookup<Building> Buildings;
+            [ReadOnly] public NativeParallelMultiHashMap<int, TargetGridEntry> Grid;
+            public UnitGridInfo GridInfo;
             public NativeList<DamageEvent> Damage;
             public EntityCommandBuffer Commands;
             public float Dt;
 
+            /// <summary>투석기 돌: 정한 자리로 날아가 떨어진다. 대상 건물과 반경 안의 적 유닛이 다친다 (아군은 다치지 않는다).</summary>
+            void FlyStone(Entity entity, ref Projectile p)
+            {
+                var toTarget = p.TargetPosition - p.Position;
+                float distance = math.length(toTarget), step = p.Speed * Dt;
+                if (distance > step)
+                {
+                    p.Position += toTarget / distance * step;
+                    return;
+                }
+                p.Position = p.TargetPosition;
+                var hit = new DamageEvent { Attacker = p.Owner, AttackerTeam = p.OwnerTeam, AttackerTeamIndex = p.OwnerTeamIndex };
+                if (Buildings.HasComponent(p.Target))
+                {
+                    hit.Target = p.Target;
+                    hit.Amount = p.Damage;
+                    Damage.Add(hit);
+                }
+                float reach = p.Splash + 1f;   // 유닛 반경 몫
+                int2 c0 = GridInfo.CellOf(p.Position - reach), c1 = GridInfo.CellOf(p.Position + reach);
+                for (int y = c0.y; y <= c1.y; y++)
+                    for (int x = c0.x; x <= c1.x; x++)
+                    {
+                        if (!Grid.TryGetFirstValue(GridInfo.Key(new int2(x, y)), out var e, out var it)) continue;
+                        do
+                        {
+                            if (e.IsBuilding || e.Team == p.OwnerTeam || math.distance(e.Position, p.Position) - e.Radius > p.Splash) continue;
+                            if (!Cores.TryGetComponent(e.Entity, out var core)) continue;
+                            hit.Target = e.Entity;
+                            hit.Amount = SiegeRules.SplashDamage * core.Stats.RangedDefense;
+                            Damage.Add(hit);
+                        } while (Grid.TryGetNextValue(out e, ref it));
+                    }
+                Commands.DestroyEntity(entity);
+            }
+
             void Execute(Entity entity, ref Projectile p)
             {
+                if (p.Splash > 0f)
+                {
+                    FlyStone(entity, ref p);
+                    return;
+                }
                 if (!Positions.TryGetComponent(p.Target, out var target))
                 {
                     Commands.DestroyEntity(entity);
@@ -346,7 +395,7 @@ namespace PJ1.Simulation
                                 var ally = e.Entity;
                                 if (e.IsBuilding) continue;
                                 if (ally == victim || e.Team != victimTeam || !Alive(ally)) continue;
-                                if (Orders[ally].Kind == OrderKind.Move) continue;
+                                if (Orders[ally].Kind == OrderKind.Move || Cores[ally].Stats.Siege != SiegeKind.None) continue;
                                 var allyCombat = Combats[ally];
                                 if (allyCombat.Target != Entity.Null) continue;
                                 if (allyCombat.Ignored.Contains(attacker)) continue;
@@ -413,7 +462,7 @@ namespace PJ1.Simulation
             /// </summary>
             void React(Entity unit, Entity attacker)
             {
-                if (Orders[unit].Kind == OrderKind.Move) return;
+                if (Orders[unit].Kind == OrderKind.Move || Cores[unit].Stats.Siege != SiegeKind.None) return;   // 공성 병기는 맞아도 하던 일을 한다
                 var c = Combats[unit];
                 if (c.Ignored.Contains(attacker)) return;   // 닿을 수 없어 포기한 적에게 다시 끌려가지 않는다
 
@@ -576,7 +625,7 @@ namespace PJ1.Simulation
                 if (math.all(total == float2.zero)) return;
 
                 var moved = self + total;
-                if (Terrain.IsPassable(moved, core.Stats.Mounted) && (Terrain.GateLets(moved, team.Value) || !Terrain.GateLets(self, team.Value)))
+                if (Terrain.IsPassable(moved, core.Stats.Mounted) && !SiegeRules.TooSteep(core.Stats, Terrain, self, moved) && (Terrain.GateLets(moved, team.Value) || !Terrain.GateLets(self, team.Value)))
                     position.Value = moved;   // 닫힌 산성 성문으로 밀려 들어가지 않는다
             }
         }

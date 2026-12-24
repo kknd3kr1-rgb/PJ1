@@ -155,7 +155,7 @@ namespace PJ1.Tests
                 ai.Think();
                 if (fort == Entity.Null) fort = field.BuildingsOf(0).FirstOrDefault(b => field.BuildingOf(b).Kind == BuildingKind.PlainFort);
                 else if (field.BuildingOf(fort).Complete && s % 10 == 0
-                         && field.UnitsOf(0).Count(u => field.TypeOf(u).Id == UnitCatalog.Spearman.Id
+                         && field.UnitsOf(0).Count(u => field.TypeOf(u)?.Id == UnitCatalog.Spearman.Id
                                                         && math.distance(field.PositionOf(u), field.PositionOf(fort)) < field.BuildingOf(fort).Radius) >= TeamAi.FortressGarrison - 2)
                     break;
             }
@@ -165,7 +165,7 @@ namespace PJ1.Tests
             Assert.That(field.BuildingOf(fort).Complete, Is.True);
             Assert.That(farms.Count(f => field.FarmInPlainFort(f)), Is.EqualTo(3), "밭 3개를 모두 목책 안에 둘러쌈");
             float r = field.BuildingOf(fort).Radius;
-            int inside = field.UnitsOf(0).Count(u => field.TypeOf(u).Id == UnitCatalog.Spearman.Id && math.distance(field.PositionOf(u), field.PositionOf(fort)) < r);
+            int inside = field.UnitsOf(0).Count(u => field.TypeOf(u)?.Id == UnitCatalog.Spearman.Id && math.distance(field.PositionOf(u), field.PositionOf(fort)) < r);
             Assert.That(inside, Is.GreaterThanOrEqualTo(TeamAi.FortressGarrison - 2), "목책 안에 지키는 병력");
             Assert.That(field.GateOpen(fort), Is.False, "지키는 병력이 있어 성문이 닫힘");
         }

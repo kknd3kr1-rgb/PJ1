@@ -10,6 +10,17 @@ namespace PJ1.Simulation
         public const float RetargetInterval = 0.5f;
         public const float SearchInterval = 0.5f;
 
+        /// <summary>
+        /// 적을 못 찾은 뒤 다시 찾을 때까지 (초). 함께 생긴 유닛이 한 틱에 모두 찾지 않게 팀 안 순번마다 정해진 틱에 찾는다
+        /// (8,000기에서 30틱마다 약 3.5ms 튀던 원인, 2026-12-24). <see cref="SearchInterval"/> 보다 길어지지 않고, 두 번째부터는 늘 그 간격이다.
+        /// </summary>
+        public static float NextSearchDelay(int tick, int teamIndex)
+        {
+            const int Interval = (int)(SearchInterval * 60f + 0.5f);
+            int wait = ((teamIndex - tick) % Interval + Interval) % Interval;
+            return ((wait == 0 ? Interval : wait) - 0.5f) * SimTime.TickSeconds;   // 반 틱 빼기: 소수 오차로 한 틱 밀리지 않게
+        }
+
         /// <summary>추격 중 이 시간 동안 대상에 더 가까워지지 못하면 그 적을 포기하고 다른 적을 고른다.</summary>
         public const float ChaseGiveUpTime = 5f;
 

@@ -401,7 +401,7 @@ namespace PJ1.Presentation
         }
 
         /// <summary>
-        /// 칸 종류 가림막: R = 둘레 3×3 칸 중 계곡 비율, G = 협곡 비율 (셰이더가 계곡 한가운데 물줄기·물가 모래, 협곡 그늘을 그린다).
+        /// 칸 종류 가림막: R = 둘레 3×3 칸 중 계곡 비율, G = 협곡 비율, B = 절벽 비율, A = 여울 비율 (셰이더가 계곡 한가운데 물줄기·물가 모래, 협곡 그늘을 그린다).
         /// 둘레 평균이라 넓은 계곡 한가운데만 1 에 가깝다.
         /// </summary>
         private Texture2D BuildTypeTexture()
@@ -409,6 +409,7 @@ namespace PJ1.Presentation
             int w = Map.Width, h = Map.Height;
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false, true)
             { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "PJ1 Terrain Types" };
+            BuildFordLook();
             var px = tex.GetPixelData<Color32>(0);
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++) px[y * w + x] = TypePixel(x, y);
@@ -431,22 +432,50 @@ namespace PJ1.Presentation
             bool Drop(int nx, int ny) => map.InBounds(nx, ny) && math.abs(HeightOf(map, nx, ny) - h) >= MountainStepHeight * 2f;
         }
 
+        /// <summary>여울로 그리는 칸 (<see cref="BuildFordLook"/>).</summary>
+        private bool[] _fordLook;
+
+        /// <summary>여울을 강가까지 넓히는 거리 (칸).</summary>
+        private const int FordBankReach = 3;
+
+        /// <summary>
+        /// 여울로 그리는 칸: 여울 칸, 그리고 여울 칸에서 <see cref="FordBankReach"/>칸 안의 물줄기 아닌 계곡 칸(강가 얕은 띠).
+        /// 규칙의 여울은 물줄기(계곡 가장자리에서 5m 안쪽) 칸에만 있어 그대로 그리면 강 가운데 섬처럼 떠 보였다 (R14 다리 재촬영, 2026-12-24).
+        /// 강가 띠는 규칙에서도 빨리 지나가는 칸이라 뜻이 맞는다. 물줄기 칸으로는 넓히지 않는다 (여울 폭이 강을 따라 늘지 않게).
+        /// </summary>
+        private void BuildFordLook()
+        {
+            int w = Map.Width, h = Map.Height;
+            if (_fordLook == null || _fordLook.Length != w * h) _fordLook = new bool[w * h];
+            else System.Array.Clear(_fordLook, 0, _fordLook.Length);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    if (Map.WaterAt(x, y) != WaterKind.Ford) continue;
+                    _fordLook[y * w + x] = true;
+                    for (int yy = math.max(0, y - FordBankReach); yy <= math.min(h - 1, y + FordBankReach); yy++)
+                        for (int xx = math.max(0, x - FordBankReach); xx <= math.min(w - 1, x + FordBankReach); xx++)
+                            if (Map[xx, yy] == TerrainType.Valley && Map.WaterAt(xx, yy) == WaterKind.None) _fordLook[yy * w + xx] = true;
+                }
+        }
+
         private Color32 TypePixel(int x, int y)
         {
-            int valley = 0, canyon = 0, cliff = 0, n = 0;
+            int valley = 0, canyon = 0, cliff = 0, ford = 0, n = 0;
             for (int yy = y - 1; yy <= y + 1; yy++)
                 for (int xx = x - 1; xx <= x + 1; xx++)
                 {
                     if (!Map.InBounds(xx, yy)) continue;
                     var t = Map[xx, yy];
-                    if (t == TerrainType.Valley) valley++;
+                    if (t == TerrainType.Valley) { valley++; if (_fordLook[yy * Map.Width + xx]) ford++; }
                     else if (t == TerrainType.Canyon) canyon++;
                     else if (IsCrag(Map, xx, yy)) cliff++;
                     n++;
                 }
             n = math.max(n, 1);
             // B = 절벽 비율 (R9a 지적 ⑦: 절벽 꼭대기에 둘레 풀 칸 색이 번져 풀빛 구멍이 보였다 → 셰이더가 높은 곳의 절벽 둘레를 바위로 칠한다. 예전 B 는 칸 해상도 햇빛, R6 부터 안 씀)
-            return new Color32((byte)(valley * 255 / n), (byte)(canyon * 255 / n), (byte)(cliff * 255 / n), 255);
+            // A = 여울 비율 (설계 13-12, 2026-12-24): 셰이더가 여울 자리의 물을 얕게, 바닥 자갈·돌과 돌 둘레 흰 물살로 그린다
+            return new Color32((byte)(valley * 255 / n), (byte)(canyon * 255 / n), (byte)(cliff * 255 / n), (byte)(ford * 255 / n));
         }
 
         // ---------- R7 물 거리장 ----------
@@ -757,6 +786,7 @@ namespace PJ1.Presentation
             for (int y = ring.yMin; y < ring.yMax; y++)
                 for (int x = ring.xMin; x < ring.xMax; x++) px[y * w + x] = CellPixel(x, y);
             _cellTex.Apply(false, false);
+            if (ValleyChanged(changed)) BuildFordLook();   // 길이 여울을 덮는 등
             var tp = _typeTex.GetPixelData<Color32>(0);
             for (int y = ring.yMin; y < ring.yMax; y++)
                 for (int x = ring.xMin; x < ring.xMax; x++) tp[y * w + x] = TypePixel(x, y);

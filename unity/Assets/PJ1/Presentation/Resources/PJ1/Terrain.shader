@@ -15,7 +15,7 @@ Shader "PJ1/Terrain"
         _RockDark ("어두운 바위", Color) = (0.431, 0.392, 0.345, 1)
         _DirtRoadCol ("흙길", Color) = (0.702, 0.604, 0.408, 1)
         _PavedCol ("포장길", Color) = (0.710, 0.690, 0.651, 1)
-        _TypeTex ("칸 종류 (R 계곡, G 협곡 둘레 비율)", 2D) = "black" {}
+        _TypeTex ("칸 종류 (R 계곡, G 협곡, B 절벽, A 여울 둘레 비율)", 2D) = "black" {}
         _ShadowTex ("구운 햇빛 그림자 R·AO G (R6, TerrainShadows)", 2D) = "white" {}
         _WaterTex ("물 거리장 m (R7, 계곡 안 +, 밖 -)", 2D) = "black" {}
         _WaterRange ("물 거리장 범위 m", Float) = 16
@@ -184,7 +184,9 @@ Shader "PJ1/Terrain"
                 float3 wetC = sandC * lerp(1.0, 0.78, smoothstep(shore - 0.8, shore - 0.1, d));   // 젖은 띠: 물 바로 앞 0.7m 만 (R7a: 1.2m·×0.72 는 띠 전체가 젖은 흙으로 보였다)
                 c = lerp(c, wetC, sand);
                 float water = smoothstep(shore - 0.15, shore + 0.15, d) * notRoad;
-                float depth = smoothstep(shore + 0.5, shore + 7.0, d);                         // 얕은 곳(밝은 청록) → 깊은 곳(진한 청록), 약 6m 에 걸쳐
+                // 여울 (설계 13-12): 칸 종류 A = 둘레 3×3 여울 비율. 여울 자리는 깊은 색 없이 얕고, 바닥 자갈·돌이 비친다
+                float ford = smoothstep(0.1, 0.55, SAMPLE_TEXTURE2D(_TypeTex, sampler_TypeTex, uv + warp * 0.6).a);
+                float depth = smoothstep(shore + 0.5, shore + 7.0, d) * (1.0 - ford);          // 얕은 곳(밝은 청록) → 깊은 곳(진한 청록), 약 6m 에 걸쳐
                 float ripple = vnoise(q * 1.3 + _Time.y * float2(0.35, 0.22)) * 0.6 + vnoise(q * 3.1 - _Time.y * float2(0.2, 0.4)) * 0.4;
                 float3 shallowC = lerp(_WaterShallow.rgb * 1.18, sandC * 0.26, 0.25 * (1.0 - smoothstep(shore, shore + 1.5, d)));   // 물가는 바닥 모래가 비쳐 보임 (R9a: 모래 ×1.3→×2.7 이라 0.55→0.26 으로 예전 밝기 유지)
                 float3 wc = lerp(shallowC, _WaterDeep.rgb * 0.88, depth) * 4.95;   // R7a: 강 0.43 → 목표 0.36~0.42 안으로 (5.2→4.95)   // 4.3→5.2: 8-bright 측정 강 0.30, 목표 0.36~0.42   // 빛·후처리 뒤 남색으로 가라앉지 않게 (색표 명도 0.36~0.42: 후처리 줄인 뒤 ×2.4 는 0.22, ×3.4·노출 0.35 는 0.30)
@@ -193,6 +195,13 @@ Shader "PJ1/Terrain"
                 float foamW = 0.35 + 0.25 * vnoise(q * 0.8 + _Time.y * 0.15);
                 float foam = (smoothstep(shore, shore + 0.12, d) - smoothstep(shore + foamW * 0.6, shore + foamW, d)) * smoothstep(0.3, 0.6, ripple + 0.2);
                 wc = lerp(wc, float3(1.55, 1.65, 1.6), foam * 0.5);   // 흰빛 (물 색과 같은 ×5.2 배율 안의 값)
+                // 여울 바닥: 모래 위에 바위 높이로 자른 둥근 돌(약 1m), 얕은 물빛을 반쯤 덮는다. 돌 둘레엔 흰 물살이 일렁인다 (건널 곳이 멀리서도 보이게)
+                float stones = HBlend(0.55, rk.a);
+                float3 bed = lerp(sandC * 0.62, _RockCol.rgb * rockT * 1.9, stones * 0.75);           // 땅 배율 (땅은 뒤에서 ×0.75)
+                float3 fordC = lerp(bed, _WaterShallow.rgb * 1.18 * 4.95, 0.42 - 0.18 * stones);       // 돌 꼭대기는 물이 더 얇다
+                float riffle = (smoothstep(0.42, 0.52, rk.a) - smoothstep(0.55, 0.68, rk.a)) * smoothstep(0.35, 0.7, ripple);
+                fordC = lerp(fordC, float3(1.55, 1.65, 1.6), saturate(riffle * 0.55 + smoothstep(0.7, 0.9, ripple) * 0.12));
+                wc = lerp(wc, fordC, ford);
                 c = lerp(c, wc, water);
 
                 // 채도 상한 0.45 (색표 확인 규칙, sRGB HSV 기준 — 감마 2 로 어림잡아 잰다): 풀 무늬 텍스처가 색을 진하게 해도 넘지 않게

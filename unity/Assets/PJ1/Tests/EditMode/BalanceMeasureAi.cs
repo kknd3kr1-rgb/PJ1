@@ -1,0 +1,102 @@
+using System;
+using System.Collections;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using NUnit.Framework;
+using PJ1.Simulation;
+using UnityEngine.TestTools;
+
+namespace PJ1.Tests
+{
+    /// <summary>
+    /// 밸런스 측정: AI 난이도 맞대결 (평소에는 건너뜀). 실제 게임 모드 AI 2팀, 최대 <see cref="Minutes"/> 분.
+    /// 난이도 쌍마다 시드 N 개를 자리를 바꿔 두 번씩 돌려 승패와 보급·후퇴·연구 횟수를 센다.
+    /// 켜기: PJ1_SIMAI=1, 시드 수 PJ1_SIMAI_SEEDS (기본 3). 결과: unity/Logs/balance-ai.md (한 판 끝날 때마다 다시 씀)
+    /// </summary>
+    public class BalanceMeasureAi
+    {
+        const int Minutes = 30;
+        const int TicksPerFrame = 600;
+
+        static readonly (AiDifficulty A, AiDifficulty B)[] Pairs =
+        {
+            (AiDifficulty.Easy, AiDifficulty.Normal), (AiDifficulty.Normal, AiDifficulty.Hard), (AiDifficulty.Easy, AiDifficulty.Hard),
+        };
+
+        static string Name(AiDifficulty d) => d switch { AiDifficulty.Easy => "쉬움", AiDifficulty.Hard => "어려움", _ => "보통" };
+
+        [UnityTest, Timeout(8 * 60 * 60 * 1000)]
+        public IEnumerator 난이도_맞대결()
+        {
+            if (Environment.GetEnvironmentVariable("PJ1_SIMAI") != "1") yield break;
+            int seeds = int.TryParse(Environment.GetEnvironmentVariable("PJ1_SIMAI_SEEDS"), out int v) && v > 0 ? v : 3;
+            int ticksPerMinute = (int)Math.Round(60f / SimTime.TickSeconds);
+            var games = new StringBuilder("| 시드 | 자리 | 팀 | 난이도 | 결과 | 끝난 때 | 만든 병력 | 잃은 병력 | 남은 병력 | 보급 밖 % (평균) | 전선 저장소 | 후퇴 | 연구 단계 | 우회 |\n"
+                                          + "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
+            var summary = new StringBuilder("| 쌍 | 앞쪽 승 | 뒤쪽 승 | 안 끝남 | 평균 시간(분) |\n|---|---|---|---|---|\n");
+            foreach (var (a, b) in Pairs)
+            {
+                int winA = 0, winB = 0, open = 0;
+                double minutes = 0;
+                for (int g = 0; g < seeds * 2; g++)
+                {
+                    bool swap = g % 2 == 1;   // 같은 시드에서 자리만 바꾼다
+                    int seed = 4000 + g / 2;
+                    var kinds = swap ? new[] { b, a } : new[] { a, b };
+                    using var session = new PlaySession(new PlaySession.Options { Seed = seed, Teams = 2, PlayerAi = true, Difficulties = kinds });
+                    var field = session.Battlefield;
+                    var outShare = new double[2];
+                    var samples = new int[2];
+                    int tick = 0;
+                    for (; tick < Minutes * ticksPerMinute && !field.GameOver; tick++)
+                    {
+                        session.Tick();
+                        if (tick % ticksPerMinute == 0)   // 1분마다 전투 병력의 보급 밖 비율
+                        {
+                            var army = new int[2];
+                            var outside = new int[2];
+                            foreach (var u in field.Units())
+                            {
+                                if (u.Stats.IsScout || TeamAi.IsWorker(u)) continue;
+                                army[u.Team]++;
+                                if (u.Strategy.OutOfSupply) outside[u.Team]++;
+                            }
+                            for (int t = 0; t < 2; t++)
+                                if (army[t] > 0) { outShare[t] += 100.0 * outside[t] / army[t]; samples[t]++; }
+                        }
+                        if (tick % TicksPerFrame == 0) yield return null;
+                    }
+                    double end = tick / (double)ticksPerMinute;
+                    minutes += end;
+                    if (!field.GameOver || field.Winner < 0) open++;
+                    else if (kinds[field.Winner] == a) winA++;
+                    else winB++;
+                    for (byte t = 0; t < 2; t++)
+                    {
+                        var e = field.EconomyOf(t);
+                        var ai = session.Ais.First(x => x.Team == t);
+                        string result = !field.GameOver ? "안 끝남" : field.Winner == t ? "승" : field.Winner < 0 ? "무" : "패";
+                        string research = string.Join("/", TroopResearch.Groups.Select(r => e.ResearchOf(r)));
+                        games.Append(string.Format(CultureInfo.InvariantCulture,
+                            "| {0} | {1} | {2} | {3} | {4} | {5:0.0} | {6} | {7} | {8} | {9:0} | {10} | {11} | {12} | {13} |\n",
+                            seed, swap ? "바꿈" : "그대로", t, Name(kinds[t]), result, end, e.UnitsTrained, e.UnitsLost, field.CountAlive(t),
+                            samples[t] > 0 ? outShare[t] / samples[t] : 0, ai.FrontStorehousesPlaced, ai.RetreatsIssued, research, ai.FlanksIssued));
+                    }
+                    UnityEngine.Debug.Log($"[simai] {Name(a)} 대 {Name(b)} 시드 {seed}{(swap ? " 바꿈" : "")} 끝 {end:0.0}분 승자 {field.Winner}");
+                    Write(seeds, summary, games);
+                }
+                summary.Append(string.Format(CultureInfo.InvariantCulture, "| {0} 대 {1} | {2} | {3} | {4} | {5:0.0} |\n", Name(a), Name(b), winA, winB, open, minutes / (seeds * 2)));
+                Write(seeds, summary, games);
+            }
+        }
+
+        static void Write(int seeds, StringBuilder summary, StringBuilder games)
+        {
+            string path = Path.Combine(UnityEngine.Application.dataPath, "..", "Logs", "balance-ai.md");
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(path, $"# AI 난이도 맞대결 (AI 2팀, 최대 {Minutes}분, 시드 {seeds}개 × 자리 바꿈)\n\n{summary}\n## 판별\n\n연구 단계 = 보병/기병/궁병.\n\n{games}");
+        }
+    }
+}

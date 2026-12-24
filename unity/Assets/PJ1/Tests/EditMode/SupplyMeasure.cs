@@ -97,7 +97,8 @@ namespace PJ1.Tests
 
         static double Median(List<double> v) { var s = v.OrderBy(x => x).ToList(); return s.Count == 0 ? 0 : s[s.Count / 2]; }
 
-        static readonly string[] Columns = { "식량", "전투 병력", "일꾼", "저장소", "이어진 저장소", "성", "이어진 성", "보급원", "보급 밖 유닛", "굶주림" };
+        static readonly string[] Columns = { "식량", "전투 병력", "일꾼", "저장소", "이어진 저장소", "성", "이어진 성", "보급원", "보급 밖 유닛", "굶주림",
+            "보급 밖 전투 병력", "보급 밖 부대→보급 반경 끝 m", "전선 저장소 누적", "저장소 상한 도달(0~1)", "공격 이동 중 병력", "표적 있는 병력", "보급 수레" };
 
         [UnityTest, Order(2), Timeout(4 * 60 * 60 * 1000)]
         public IEnumerator AI_경기_보급망()
@@ -125,7 +126,7 @@ namespace PJ1.Tests
                         int m = tick / ticksPerMinute - 1;
                         for (byte team = 0; team < 2; team++)
                         {
-                            var row = Snapshot(field, team);
+                            var row = Snapshot(field, team, session.Ais.FirstOrDefault(a => a.Team == team));
                             last[team] = row;
                             rows[m].Add(row);
                             int disc = (int)(row[3] - row[4]);
@@ -151,37 +152,64 @@ namespace PJ1.Tests
             {
                 if (m > Minutes || rows[m - 1].Count == 0) continue;
                 Report.Append($"| {m} | ");
-                for (int c = 0; c < Columns.Length; c++) Report.Append($"{rows[m - 1].Average(r => r[c]):0.#} | ");
+                for (int c = 0; c < Columns.Length; c++) {
+                    var known = rows[m - 1].Select(r => r[c]).Where(v => !float.IsNaN(v)).ToList();   // NaN = 그 팀에 해당 없음
+                    Report.Append(known.Count == 0 ? "- | " : $"{known.Average():0.##} | ");
+                }
                 Report.Append("\n");
             }
             Report.Append($"\n끊긴 저장소: 한 팀 최대 {maxDisconnected}개, 처음 나온 때 {(firstDisconnected < 0 ? "없음" : $"{(int)(firstDisconnected / 60)}:{(int)(firstDisconnected % 60):00}")}.\n");
+            Report.Append($"\n10·15·20분 팀별 (시드·팀 순서):\n\n| 분 | 판·팀 | " + string.Join(" | ", Columns) + " |\n|" + string.Concat(Enumerable.Repeat("---|", Columns.Length + 2)) + "\n");
+            foreach (int m in new[] { 10, 15, 20 })
+                for (int i = 0; m <= Minutes && i < rows[m - 1].Count; i++)
+                    Report.Append($"| {m} | {i / 2}·{i % 2} | " + string.Join(" | ", rows[m - 1][i].Select(v => float.IsNaN(v) ? "-" : $"{v:0.#}")) + " |\n");
             UnityEngine.Debug.Log($"[supply] 끊긴 저장소 최대 {maxDisconnected}, 처음 {firstDisconnected}초");
             Write();
         }
 
-        static float[] Snapshot(Battlefield field, byte team)
+        static float[] Snapshot(Battlefield field, byte team, TeamAi ai)
         {
             var e = field.EconomyOf(team);
-            int workers = 0, army = 0, starving = 0;
+            int workers = 0, army = 0, starving = 0, armyOut = 0, attackMove = 0, targeting = 0;
             foreach (var u in field.Units())
             {
                 if (u.Team != team) continue;
                 if (u.Core.TypeId == UnitCatalog.Worker.Id) workers++;
-                else if (!u.Stats.IsScout) army++;
+                else if (!u.Stats.IsScout && !field.IsSupplyCart(u.Entity))
+                {
+                    army++;
+                    if (u.Strategy.OutOfSupply) armyOut++;
+                    if (u.Order.Kind == OrderKind.AttackMove) attackMove++;
+                    if (u.Combat.Target != Unity.Entities.Entity.Null) targeting++;
+                }
                 if (u.Strategy.Starving) starving++;
             }
             var sources = field.SupplySourcesOf(team);
             bool Linked(float2 p) => sources.Any(s => math.distance(s.Position, p) < 0.1f);
-            int store = 0, storeLinked = 0, forts = 0, fortsLinked = 0;
+            int storeAll = 0, store = 0, storeLinked = 0, forts = 0, fortsLinked = 0;
             foreach (var b in field.BuildingsOf(team))
             {
                 var info = field.BuildingOf(b);
+                if (info.Kind == BuildingKind.Storehouse) storeAll++;
                 if (!info.Complete) continue;
                 var p = field.PositionOf(b);
                 if (info.Kind == BuildingKind.Storehouse) { store++; if (Linked(p)) storeLinked++; }
                 else if (EconomyRules.IsFort(info.Kind)) { forts++; if (Linked(p)) fortsLinked++; }
             }
-            return new float[] { e?.Food ?? 0, army, workers, store, storeLinked, forts, fortsLinked, sources.Count, e?.OutOfSupplyUnits ?? 0, starving };
+            // 보급 밖 부대(가운데 기준, 요충지 주둔 제외 — TeamAi.ArmyOutOfSupply 와 같은 기준)에서 가장 가까운 보급 반경 끝까지, 병력 수 가중 평균
+            float gapSum = 0;
+            int gapCount = 0;
+            foreach (var squad in field.SquadsOf(team).Squads)
+            {
+                if (sources.Count == 0 || !(field.SquadCenter(squad) is float2 center)) continue;
+                float gap = sources.Min(s => math.distance(s.Position, center) - s.Radius);
+                if (gap <= 0 || squad.Units.Any(u => field.IsAlive(u) && field.StrategyOf(u).HeldPoint >= 0)) continue;
+                gapSum += gap * squad.Count;
+                gapCount += squad.Count;
+            }
+            return new float[] { e?.Food ?? 0, army, workers, store, storeLinked, forts, fortsLinked, sources.Count, e?.OutOfSupplyUnits ?? 0, starving,
+                armyOut, gapCount == 0 ? float.NaN : gapSum / gapCount, ai?.FrontStorehousesPlaced ?? 0,
+                storeAll >= TeamAi.MaxAllStorehouses ? 1 : 0, attackMove, targeting, field.SupplyCartsOf(team).Count };
         }
     }
 }

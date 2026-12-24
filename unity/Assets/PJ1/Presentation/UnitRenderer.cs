@@ -101,7 +101,7 @@ namespace PJ1.Presentation
                 {
                     Position = d.Position,
                     Yaw = math.atan2(d.Facing.x, d.Facing.y),
-                    Type = d.TypeId == SupplyCartRules.TypeId ? _typeCount - CartMeshes : math.clamp(d.TypeId, 0, math.max(0, _typeCount - CartMeshes - 1)),
+                    Type = MeshTypeOf(d.TypeId, _typeCount, false, false),   // 공성 병기 잔해는 접힌 모양 그대로 (쓰러짐 동작은 사람 뼈만 움직인다)
                     Team = d.Team,
                     Time = now,
                 };
@@ -168,6 +168,32 @@ namespace PJ1.Presentation
         private int _workerType;
         /// <summary>병종 메시 뒤에 붙는 보급 수레 메시 수 (빈 것, 실은 것).</summary>
         private const int CartMeshes = 2;
+        /// <summary>수레 뒤에 붙는 공성 병기 메시 수 (충차, 접힌 투석기, 세운 투석기, 설계 13-11).</summary>
+        private const int SiegeMeshes = 3;
+        private const int ExtraMeshes = CartMeshes + SiegeMeshes;
+
+        /// <summary>
+        /// 병종 번호 → 메시 번호 (팀 안에서). 병종 뒤에 수레 2개(빈 것, 실은 것), 그 뒤에 공성 3개.
+        /// 능력치로만 만든 유닛(-1) 등 목록 밖 번호는 첫 병종 모양.
+        /// </summary>
+        public static int MeshTypeOf(int typeId, int typeCount, bool carrying, bool deployed)
+        {
+            if (typeId == SupplyCartRules.TypeId) return typeCount - ExtraMeshes + (carrying ? 1 : 0);
+            if (typeId == SiegeRules.RamTypeId) return typeCount - SiegeMeshes;
+            if (typeId == SiegeRules.CatapultTypeId) return typeCount - SiegeMeshes + (deployed ? 2 : 1);
+            return math.clamp(typeId, 0, math.max(0, typeCount - ExtraMeshes - 1));
+        }
+
+        /// <summary>
+        /// 공성 병기의 공격 진행 (셰이더 anim.y). 움직이면 1(굴러가기). 멈춘 접힌 투석기는 세우기 동작을 Setup/세우는 시간만큼,
+        /// 그 밖에 멈춘 공성 병기는 공격 동작이 아니면 마지막 장면(0.999)에 둔다: 1 이면 셰이더가 서기·움찔 동작(사람 뼈만 움직임)으로 바꿔 공성 뼈가 쉬는 자세로 튄다.
+        /// </summary>
+        public static float SiegeAttackProgress(float attack, bool moving, bool catapult, bool deployed, float setup)
+        {
+            if (moving) return 1f;
+            if (catapult && !deployed) return math.min(setup / SiegeRules.SetupSeconds, 0.999f);
+            return math.min(attack, 0.999f);
+        }
         public const byte WorkGathering = 1, WorkCarrying = 2, WorkStone = 4;
         /// <summary>이번 프레임에 그린 일꾼 짐 수.</summary>
         public int LoadsDrawn => _loadCount.IsCreated ? _loadCount[0] : 0;
@@ -599,15 +625,19 @@ namespace PJ1.Presentation
                     float yaw = math.atan2(f.x, f.y);
                     var motion = Motions[i];
                     var combat = Combats[i];
-                    bool cart = Cores[i].TypeId == SupplyCartRules.TypeId;
-                    int type = cart ? TypeCount - CartMeshes + ((Work[e.Index] & WorkCarrying) != 0 ? 1 : 0) : math.clamp(Cores[i].TypeId, 0, TypeCount - CartMeshes - 1);   // 능력치로만 만든 유닛(-1)은 첫 병종 모양
+                    int typeId = Cores[i].TypeId;
+                    bool cart = typeId == SupplyCartRules.TypeId;
+                    bool siege = SiegeRules.IsSiege(typeId), catapult = typeId == SiegeRules.CatapultTypeId;
+                    bool deployed = catapult && combat.Setup >= SiegeRules.SetupSeconds;
+                    int type = MeshTypeOf(typeId, TypeCount, (Work[e.Index] & WorkCarrying) != 0, deployed);
                     int key = math.min(team, TeamColors.Length - 1) * TypeCount + type;
                     // 무기가 맞는 장면이 피해 순간(= 칼 궤적 효과)과 같도록 젖히기는 공격 전에, 마무리는 공격 뒤에
                     var clip = AttackClips[key];
                     float attack = AttackProgress(combat.Target != Entity.Null, motion.IsMoving, combat.TimeSinceAttack, combat.Cooldown,
                         Cores[i].Stats.AttackCooldown, clip.x, clip.y);
-                    if (Cores[i].Stats.ProjectileSpeed <= 0f) p += f * (LungeMeters * Lunge(attack, clip.y));   // 근접: 맞는 순간 한 발 내딛기
-                    float stride = Cores[i].Stats.Mounted || cart ? RideStrideLength : StrideLength;
+                    if (siege) attack = SiegeAttackProgress(attack, motion.IsMoving, catapult, deployed, combat.Setup);
+                    if (Cores[i].Stats.ProjectileSpeed <= 0f) p += f * (LungeMeters * Lunge(attack, clip.y));   // 근접: 맞는 순간 한 발 내딛기 (충차는 통나무를 칠 때 수레째 조금)
+                    float stride = siege ? UnitMeshes.SiegeRollMeters : Cores[i].Stats.Mounted || cart ? RideStrideLength : StrideLength;
                     float phase = motion.DistanceTravelled / stride * 6.2831853f;
 
                     float h = TerrainRenderer.HeightAt(Corner, MapW, MapH, CellSize, p);
@@ -706,8 +736,13 @@ namespace PJ1.Presentation
         private Mesh[] BuildMeshes(int lod)
         {
             var types = UnitCatalog.All;
-            _typeCount = types.Count + CartMeshes;   // 병종 뒤에 보급 수레 (빈 것, 실은 것)
-            var carts = new[] { UnitMeshes.BuildCart(false, lod), UnitMeshes.BuildCart(true, lod) };
+            _typeCount = types.Count + ExtraMeshes;   // 병종 뒤에 보급 수레 (빈 것, 실은 것), 공성 병기 (충차, 접힌·세운 투석기)
+            var carts = new[]
+            {
+                UnitMeshes.BuildCart(false, lod), UnitMeshes.BuildCart(true, lod),
+                UnitMeshes.BuildSiege(SiegeKind.Ram, false, lod), UnitMeshes.BuildSiege(SiegeKind.Catapult, false, lod), UnitMeshes.BuildSiege(SiegeKind.Catapult, true, lod),
+            };
+            var siegeClips = new[] { "ram_hit", "catapult_deploy", "catapult_fire" };
             int teams = TeamColors.Length;
             var skins = Skins ?? SkinSettings.ForTeams(teams, ViewerTeam >= 0 ? ViewerTeam : 0, 1u);
             var cache = new System.Collections.Generic.Dictionary<(int, UnitSkin), Mesh>();   // LOD 마다 따로
@@ -719,8 +754,14 @@ namespace PJ1.Presentation
                 {
                     if (i >= types.Count)
                     {
-                        meshes[t * _typeCount + i] = carts[i - types.Count];
-                        _attackClips[t * _typeCount + i] = new float2(1f, 0.5f);   // 수레는 공격하지 않는다
+                        int extra = i - types.Count;
+                        meshes[t * _typeCount + i] = carts[extra];
+                        if (extra < CartMeshes) _attackClips[t * _typeCount + i] = new float2(1f, 0.5f);   // 수레는 공격하지 않는다
+                        else
+                        {
+                            var sc = UnitModelData.Shared.Clips[siegeClips[extra - CartMeshes]];
+                            _attackClips[t * _typeCount + i] = new float2(sc.Seconds, sc.Impact);
+                        }
                         continue;
                     }
                     var skin = t < skins.Length && skins[t] != null && i < skins[t].Length ? skins[t][i] : UnitSkinCatalog.ByType[i].Default;

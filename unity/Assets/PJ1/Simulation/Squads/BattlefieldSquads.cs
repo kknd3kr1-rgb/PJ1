@@ -60,7 +60,7 @@ namespace PJ1.Simulation
         /// <summary>새로 나온 병력을 부대에 넣고 그 부대로 뛰어가게 한다 (일꾼은 넣지 않는다). 넣은 부대, 없으면 null.</summary>
         Squad EnlistNewUnit(Entity unit, Entity fromBuilding)
         {
-            if (TypeOf(unit)?.Id == UnitCatalog.Worker.Id || IsSupplyCart(unit)) return null;
+            if (TypeOf(unit)?.Id == UnitCatalog.Worker.Id || IsSupplyCart(unit) || IsSiege(unit)) return null;
             byte team = EntityManager.GetComponentData<Team>(unit).Value;
             if (IsScoutUnit(unit))
             {

@@ -56,6 +56,40 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 겹친_시야도_원을_하나씩_칠한_것과_같다()
+        {
+            var map = new TerrainMap(60, 50, 2f);
+            using var field = new Battlefield(map);
+            var random = new Unity.Mathematics.Random(7);
+            var units = new List<(Entity Unit, UnitType Type)>();
+            for (int i = 0; i < 40; i++)   // 가장자리에 걸친 원도 섞이게
+            {
+                var type = i % 3 == 0 ? UnitCatalog.Scout : UnitCatalog.Swordsman;
+                units.Add((field.Spawn(type, 0, random.NextFloat2(new float2(-59, -49), new float2(59, 49)) * (i % 2 == 0 ? 1f : 0.4f)), type));
+            }
+            var vision = field.VisionOf(0);
+            var seen = new HashSet<int>();
+            for (int round = 0; round < 18; round++)
+            {
+                var expected = new HashSet<int>();
+                foreach (var (unit, type) in units)
+                {
+                    var p = field.PositionOf(unit);
+                    var c = map.CellOf(p);
+                    int r = math.max(1, (int)math.ceil(CombatRules.UnitSight(type.Stats, map.InfoAt(p), 0f) / map.CellSize));
+                    for (int y = 0; y < map.Height; y++)
+                        for (int x = 0; x < map.Width; x++)
+                            if (math.abs(y - c.y) <= r && math.abs(x - c.x) <= (int)math.sqrt((float)(r * r - (y - c.y) * (y - c.y)))) expected.Add(y * map.Width + x);
+                }
+                seen.UnionWith(expected);   // 이동 중에 본 칸도 들어가게 시야 갱신마다 비교한다
+                for (int i = 0; i < map.Width * map.Height; i++)
+                    Assert.That((Visibility)vision.States[i], Is.EqualTo(expected.Contains(i) ? Visibility.Visible : seen.Contains(i) ? Visibility.Explored : Visibility.Unexplored), $"{round}번째 {i}번 칸");
+                if (round % 6 == 0) field.IssueMove(units.Select(u => u.Unit), new float2(round / 6 * 20f - 10f, 0));
+                do field.Tick(); while (field.TickNumber % Battlefield.VisionIntervalTicks != 1);
+            }
+        }
+
+        [Test]
         public void 전체_공개면_모두_보인다()
         {
             using var field = new Battlefield(new TerrainMap(100, 100, 2f));

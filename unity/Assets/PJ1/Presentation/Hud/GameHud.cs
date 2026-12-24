@@ -65,6 +65,7 @@ namespace PJ1.Presentation
         private float _noticeTimer;
         private string _cursorHint;
         private bool _minimapDrag;
+        private int _panelCount;   // 지금 명령 패널의 단추 수 (칸 너비를 정한다)
 
         private static readonly UnitType[] BarracksUnits =
         {
@@ -131,8 +132,9 @@ namespace PJ1.Presentation
         public Rect PanelCell(int i)
         {
             var r = PanelRect;
-            float pad = 8f * Scale, bw = 72f * Scale, bh = (r.height - 2f * pad) / 4f;
-            return new Rect(r.x + pad + i % 3 * bw, r.y + pad + i / 3 * bh, bw - 4f * Scale, bh - 4f * Scale);
+            int columns = _panelCount > 12 ? 4 : 3;   // 병영은 단추가 14개라 좁게 네 칸씩
+            float pad = 8f * Scale, bw = 216f * Scale / columns, bh = (r.height - 2f * pad) / 4f;
+            return new Rect(r.x + pad + i % columns * bw, r.y + pad + i / columns * bh, bw - 4f * Scale, bh - 4f * Scale);
         }
         /// <summary>진형 줄 i번째 단추 (3칸씩).</summary>
         public Rect FormationCell(int i)
@@ -268,6 +270,8 @@ namespace PJ1.Presentation
                     var digits = new[] { kb.digit1Key, kb.digit2Key, kb.digit3Key, kb.digit4Key, kb.digit5Key, kb.digit6Key, kb.digit7Key, kb.digit8Key };
                     for (int i = 0; i < BarracksUnits.Length; i++)
                         if (digits[i].wasPressedThisFrame) Train(BarracksUnits[i]);
+                    if (kb.digit9Key.wasPressedThisFrame) TrainSiege(SiegeKind.Ram);
+                    if (kb.digit0Key.wasPressedThisFrame) TrainSiege(SiegeKind.Catapult);
                     var research = new[] { kb.qKey, kb.wKey, kb.eKey };
                     for (int i = 0; i < research.Length; i++)
                         if (research[i].wasPressedThisFrame) ResearchTroops(TroopResearch.Groups[i]);
@@ -397,6 +401,26 @@ namespace PJ1.Presentation
             var result = Field.TrainSupplyCart(_building);
             if (result == TrainResult.QueueFull && Field.QueueLength(_building) < EconomyRules.MaxQueue) Notice($"보급 수레는 {SupplyCartRules.MaxPerTeam}대까지");
             else if (result != TrainResult.Ok) Notice(TrainText(result));
+        }
+
+        private void TrainSiege(SiegeKind kind)
+        {
+            if (_building == Entity.Null) return;
+            var result = Field.TrainSiege(_building, kind);
+            if (result == TrainResult.QueueFull && Field.QueueLength(_building) < EconomyRules.MaxQueue) Notice($"공성 병기는 {SiegeRules.MaxPerTeam}대까지");
+            else if (result != TrainResult.Ok) Notice(TrainText(result));
+        }
+
+        private HudTip SiegeTip(SiegeKind kind, string key)
+        {
+            var s = SiegeRules.StatsOf(kind);
+            var tip = new HudTip(SiegeRules.NameOf(kind), key).WithCost(SiegeRules.PriceOf(kind))
+                .Line($"만드는 시간 {SiegeRules.SecondsOf(kind):0}초 · 체력 {s.MaxHp} · 이동 {s.MoveSpeed:0.#}m/초 · 팀당 {SiegeRules.MaxPerTeam}대")
+                .Line($"건물 피해 {s.Damage * SiegeRules.BuildingMultiplier:0} ({s.AttackCooldown:0.#}초마다)");
+            return kind == SiegeKind.Ram
+                ? tip.Line("건물만 공격함. 화살에 강하고 근접에 약함").Line($"산 {SiegeRules.RamMaxClimb + 1}단계 이상은 오르지 못함")
+                : tip.Line($"사거리 {s.AttackRange:0}m (최소 {SiegeRules.MinRange:0}m) · 멈춰서 {SiegeRules.SetupSeconds:0}초 세운 뒤 쏨")
+                    .Line($"떨어진 자리 {SiegeRules.SplashRadius:0}m 안의 적도 다침");
         }
 
         private bool HasWorkers => HasUnits && Selection.Selected.Any(IsWorker);
@@ -699,7 +723,7 @@ namespace PJ1.Presentation
             if (!HasUnits) return;
             _guiLead = Selection.Selected.Where(Field.IsAlive).Select(Field.TypeOf).Where(t => t != null)
                 .GroupBy(t => t.Id).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.First()).FirstOrDefault();
-            var groups = Selection.Selected.Where(Field.IsAlive).GroupBy(e => Field.TypeOf(e)?.Name ?? (Field.IsSupplyCart(e) ? $"{SupplyCartRules.Name} (식량 {Field.CartLoad(e):0}/{SupplyCartRules.Capacity:0})" : "?"))
+            var groups = Selection.Selected.Where(Field.IsAlive).GroupBy(e => Field.TypeOf(e)?.Name ?? (Field.IsSupplyCart(e) ? $"{SupplyCartRules.Name} (식량 {Field.CartLoad(e):0}/{SupplyCartRules.Capacity:0})" : Field.IsSiege(e) ? SiegeRules.NameOf(Field.SiegeOf(e)) : "?"))
                 .OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}");
             var roster = Roster;
             var squadNames = Selection.Selected.Select(u => roster.SquadOf(u)).Where(s => s.HasValue).Select(s => s.Value).Distinct().OrderBy(s => s)
@@ -949,7 +973,7 @@ namespace PJ1.Presentation
             foreach (var u in Selection.Selected)
             {
                 if (!Field.IsAlive(u)) continue;
-                if (IsWorker(u)) result.Add(u);
+                if (IsWorker(u) || Field.IsSiege(u)) result.Add(u);   // 일꾼·공성 병기는 한 기씩
                 else if (Field.IsSupplyCart(u)) carts.Add(u);
                 else if (roster.SquadOf(u) is int s && squads.Add(s)) result.AddRange(roster.Squads[s].Units.Where(Field.IsAlive));
                 else if (scoutRoster.TeamOf(u) is ScoutTeam t && scoutTeams.Add(t.Index)) result.AddRange(t.Units.Where(Field.IsAlive));   // 정찰대는 팀째로
@@ -1174,7 +1198,8 @@ namespace PJ1.Presentation
             var r = PanelRect;
             Panel(r);
             var buttons = PanelButtons();
-            for (int i = 0; i < buttons.Count && i < 12; i++)
+            _panelCount = buttons.Count;
+            for (int i = 0; i < buttons.Count && i < 16; i++)
             {
                 var cell = PanelCell(i);
                 var (label, active, action, tip) = buttons[i];
@@ -1310,6 +1335,8 @@ namespace PJ1.Presentation
                         var t = BarracksUnits[i];
                         list.Add(($"{t.Name}\n({i + 1})", false, () => Train(t), HudTip.ForUnit(t, (i + 1).ToString())));
                     }
+                    list.Add(($"{SiegeRules.NameOf(SiegeKind.Ram)}\n(9)", false, () => TrainSiege(SiegeKind.Ram), SiegeTip(SiegeKind.Ram, "9")));
+                    list.Add(($"{SiegeRules.NameOf(SiegeKind.Catapult)}\n(0)", false, () => TrainSiege(SiegeKind.Catapult), SiegeTip(SiegeKind.Catapult, "0")));
                     for (int i = 0; i < TroopResearch.Groups.Length; i++)
                     {
                         var group = TroopResearch.Groups[i];

@@ -194,6 +194,7 @@ namespace PJ1.Simulation
         /// <summary>대기열 항목의 걸리는 시간 (병력 훈련 또는 연구).</summary>
         float QueuedSeconds(byte team, int queued)
             => queued == SupplyCartRules.QueueId ? SupplyCartRules.TrainSeconds
+             : SiegeRules.IsQueued(queued) ? SiegeRules.SecondsOf(SiegeRules.KindOfQueue(queued))
              : IsTroopResearch(queued) ? TroopResearch.SecondsOf(ResearchLevel(team, (FormationRole)(queued - TroopResearchId)) + 1)
              : IsResearch(queued) ? ScoutRules.TrainingSeconds(ScoutsOf(team).TrainingLevel + 1) : EconomyRules.UnitCost(UnitCatalog.All[queued]).Seconds;
 
@@ -207,6 +208,7 @@ namespace PJ1.Simulation
         /// <summary>대기열 항목의 이름 (병종 이름 또는 "정찰 훈련 n단계").</summary>
         public string QueuedName(byte team, int queued)
             => queued == SupplyCartRules.QueueId ? SupplyCartRules.Name
+             : SiegeRules.IsQueued(queued) ? SiegeRules.NameOf(SiegeRules.KindOfQueue(queued))
              : IsTroopResearch(queued) ? $"{TroopResearch.Name((FormationRole)(queued - TroopResearchId))} 연구 {ResearchLevel(team, (FormationRole)(queued - TroopResearchId)) + 1}단계"
              : IsResearch(queued) ? $"정찰 훈련 {ScoutsOf(team).TrainingLevel + 1}단계" : UnitCatalog.All[queued].Name;
 

@@ -9,15 +9,17 @@ using UnityEngine;
 namespace PJ1.Presentation
 {
     /// <summary>
-    /// 화살·석궁 볼트 그리기. 시뮬레이션의 <see cref="Projectile"/> 엔티티를 읽기만 한다.
-    /// 매 프레임 Burst Job 으로 화면 안 투사체만 골라 화살·볼트 두 메시로 나눠 한 번씩 그린다 (그리기 호출 최대 2번).
+    /// 화살·석궁 볼트·투석기 돌 그리기. 시뮬레이션의 <see cref="Projectile"/> 엔티티를 읽기만 한다.
+    /// 매 프레임 Burst Job 으로 화면 안 투사체만 골라 화살·볼트·돌 세 메시로 나눠 한 번씩 그린다 (그리기 호출 최대 3번).
     /// 높이는 출발점→목표점 진행도로 포물선을 그리고(볼트는 낮게), 날아가는 방향으로 기울인다.
     /// 보는 팀이 지금 보지 못하는 칸의 투사체는 그리지 않는다.
     /// </summary>
     public sealed class ProjectileRenderer : MonoBehaviour
     {
         /// <summary>화살이 가장 높이 뜨는 높이 = 날아갈 거리 × 이 값 (볼트는 <see cref="BoltArc"/>).</summary>
-        public const float ArrowArc = 0.16f, BoltArc = 0.05f;
+        public const float ArrowArc = 0.16f, BoltArc = 0.05f, StoneArc = 0.3f;
+        /// <summary>투석기 돌이 떠나는 높이 (m, 던지는 팔 끝, 설계 13-11).</summary>
+        public const float StoneLaunchHeight = 1.4f;
         /// <summary>쏘는 높이·맞는 높이 (m, 사람 가슴께).</summary>
         public const float LaunchHeight = 0.6f, HitHeight = 0.45f;
 
@@ -41,8 +43,8 @@ namespace PJ1.Presentation
             _terrain = terrain;
             _camera = camera;
             var material = new Material(Resources.Load<Shader>("PJ1/Projectile")) { name = "PJ1 Projectiles" };
-            _batch = new MultiMeshBatch(new[] { ArrowMesh(), BoltMesh() }, material);
-            _starts = new NativeArray<int>(3, Allocator.Persistent);
+            _batch = new MultiMeshBatch(new[] { ArrowMesh(), BoltMesh(), StoneMesh() }, material);
+            _starts = new NativeArray<int>(4, Allocator.Persistent);
             _noVision = new NativeArray<byte>(0, Allocator.Persistent);
             _boltSpeed = UnitCatalog.Crossbowman.Stats.ProjectileSpeed - 0.5f;   // 석궁 볼트는 화살보다 빠르다 (화살 22·25, 볼트 35 m/s)
         }
@@ -70,6 +72,15 @@ namespace PJ1.Presentation
             k.Quad(new Vector3(0, 0, -0.3f), new Vector3(0, 0, -0.14f), new Vector3(0, 0.1f, -0.18f), new Vector3(0, 0.1f, -0.32f), fl);
             k.Quad(new Vector3(0, 0, -0.3f), new Vector3(0, 0, -0.14f), new Vector3(0, -0.1f, -0.18f), new Vector3(0, -0.1f, -0.32f), fl);
             return k.ToMesh("PJ1 Bolt");
+        }
+
+        /// <summary>투석기 돌: 울퉁불퉁한 돌덩이 (지름 약 0.7m, 범위 투사체 <see cref="Projectile.Splash"/>).</summary>
+        public static Mesh StoneMesh()
+        {
+            var k = new MeshKit();
+            k.Blob(Vector3.zero, 0.34f, new Color(0.52f, 0.5f, 0.47f), 6, 3);
+            k.Blob(new Vector3(0.12f, 0.1f, -0.06f), 0.2f, new Color(0.6f, 0.58f, 0.54f), 5, 2);
+            return k.ToMesh("PJ1 Stone");
         }
 
         private void LateUpdate()
@@ -162,18 +173,19 @@ namespace PJ1.Presentation
                         if (cx < 0 || cy < 0 || cx >= MapW || cy >= MapH || Vision[cy * MapW + cx] != 2) continue;
                     }
 
-                    bool bolt = s.Speed >= BoltSpeed;
+                    bool stone = s.Splash > 0f;
+                    bool bolt = !stone && s.Speed >= BoltSpeed;
                     float total = math.distance(s.Start, s.TargetPosition);
                     float done = math.distance(s.Start, p);
                     float t = total > 1e-3f ? math.saturate(done / total) : 1f;
-                    float arc = (bolt ? BoltArc : ArrowArc) * total;
-                    float h0 = TerrainRenderer.HeightAt(Corner, MapW, MapH, CellSize, s.Start) + LaunchHeight;
+                    float arc = (stone ? StoneArc : bolt ? BoltArc : ArrowArc) * total;
+                    float h0 = TerrainRenderer.HeightAt(Corner, MapW, MapH, CellSize, s.Start) + (stone ? StoneLaunchHeight : LaunchHeight);
                     float h1 = TerrainRenderer.HeightAt(Corner, MapW, MapH, CellSize, s.TargetPosition) + HitHeight;
                     float y = math.lerp(h0, h1, t) + 4f * arc * t * (1f - t);
                     // 기울기: 높이 변화 / 수평 거리
                     float slope = total > 1e-3f ? ((h1 - h0) + 4f * arc * (1f - 2f * t)) / total : 0f;
 
-                    Keys[n] = bolt ? 1 : 0;
+                    Keys[n] = stone ? 2 : bolt ? 1 : 0;
                     Out[n++] = new InstanceData
                     {
                         PosYaw = new float4(p.x, y, p.y, math.atan2(dir.x, dir.y)),
@@ -182,12 +194,13 @@ namespace PJ1.Presentation
                     };
                 }
                 Count[0] = n;
-                // 메시 번호(0 화살, 1 볼트) 순으로 나누기
-                MeshStarts[0] = 0; MeshStarts[1] = 0; MeshStarts[2] = 0;
+                // 메시 번호(0 화살, 1 볼트, 2 돌) 순으로 나누기
+                for (int m = 0; m < 4; m++) MeshStarts[m] = 0;
                 for (int k = 0; k < n; k++) MeshStarts[Keys[k] + 1]++;
                 MeshStarts[2] += MeshStarts[1];
-                int a = 0, b = MeshStarts[1];
-                for (int k = 0; k < n; k++) Sorted[Keys[k] == 0 ? a++ : b++] = Out[k];
+                MeshStarts[3] += MeshStarts[2];
+                int a = 0, b = MeshStarts[1], c = MeshStarts[2];
+                for (int k = 0; k < n; k++) Sorted[Keys[k] == 0 ? a++ : Keys[k] == 1 ? b++ : c++] = Out[k];
             }
         }
     }

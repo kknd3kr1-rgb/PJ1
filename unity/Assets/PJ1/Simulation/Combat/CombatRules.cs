@@ -120,7 +120,9 @@ namespace PJ1.Simulation
         public static float ComputeDamage(in UnitStats attacker, in UnitStats defender,
             in TerrainInfo attackerTerrain, in TerrainInfo defenderTerrain, bool charging)
         {
-            float damage = attacker.Damage * ArmorMultiplier(attacker.DamageType, defender.Armor);
+            float damage = attacker.Damage;
+            if (attacker.Siege == SiegeKind.None) damage *= ArmorMultiplier(attacker.DamageType, defender.Armor);   // 공성 병기는 방어구 상성 없음 (13-11)
+            if (defender.Siege == SiegeKind.Ram && !attacker.IsRanged) damage *= SiegeRules.RamMeleeTaken;
             damage *= attacker.ClassBonusAgainst(defender.Class);
             damage *= attacker.ArmorBonusAgainst(defender.Armor);
 

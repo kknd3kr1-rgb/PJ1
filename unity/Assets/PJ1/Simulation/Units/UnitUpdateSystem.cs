@@ -72,8 +72,9 @@ namespace PJ1.Simulation
                 em.AddComponentData(entity, new Projectile
                 {
                     Owner = s.Owner, OwnerTeam = s.OwnerTeam, OwnerTeamIndex = s.OwnerTeamIndex, Target = s.Target,
-                    Start = s.Start, Position = s.Start, TargetPosition = s.TargetPosition, Speed = s.Speed, Damage = s.Damage, Rear = s.Rear,
+                    Start = s.Start, Position = s.Start, TargetPosition = s.TargetPosition, Speed = s.Speed, Damage = s.Damage, Rear = s.Rear, Splash = s.Splash,
                 });
+                if (s.Splash > 0f) continue;   // 돌은 자리에 떨어지므로 대상이 맞는다고 볼 수 없다
                 var incoming = em.GetComponentData<IncomingDamage>(s.Target);
                 incoming.Value += s.Damage;
                 em.SetComponentData(s.Target, incoming);
@@ -183,6 +184,7 @@ namespace PJ1.Simulation
                 }
 
                 if (!motion.IsMoving) motion.RunDistance = 0f;
+                else combat.Setup = 0f;   // 투석기는 움직이면 다시 세워야 한다
             }
 
             bool IsValidTarget(Entity target, byte myTeam)
@@ -211,6 +213,7 @@ namespace PJ1.Simulation
             Entity CurrentTarget(Entity self, ref UnitCombat combat, in UnitOrder order, in UnitCore core, byte myTeam, float2 start)
             {
                 if (core.TypeId == SupplyCartRules.TypeId) { combat.Target = Entity.Null; return Entity.Null; }   // 보급 수레는 싸우지 않는다
+                if (core.Stats.Siege != SiegeKind.None) return SiegeTarget(self, ref combat, core, myTeam, start);
                 var target = combat.Target;
                 if (!IsValidTarget(target, myTeam))
                 {
@@ -231,7 +234,7 @@ namespace PJ1.Simulation
                     if (target != Entity.Null) UnitCombatRules.SetAutoTarget(ref combat, target);
                     else
                     {
-                        combat.SearchTimer = UnitCombatRules.SearchInterval;
+                        combat.SearchTimer = UnitCombatRules.NextSearchDelay(Tick, core.TeamIndex);
                         // 온 맵 탐색은 비싸다: 다시 찾는 틱을 팀 안 순번으로 흩어 한 틱에 몰리지 않게 한다
                         if (range == float.MaxValue) combat.SearchTimer += UnitMovement.SpreadDelay(core.TeamIndex);
                     }
@@ -256,6 +259,48 @@ namespace PJ1.Simulation
                     }
                 }
                 return target;
+            }
+
+            /// <summary>
+            /// 공성 병기의 대상: 충차는 건물만, 투석기는 건물 먼저·없으면 유닛. 멀리 있는 적을 온 맵에서 찾지 않는다 (혼자 떠나지 않게).
+            /// 투석기는 최소 사거리 안의 대상을 놓고 다른 대상을 고르고, 유닛을 쏘던 중에 건물이 닿으면 건물로 바꾼다.
+            /// </summary>
+            Entity SiegeTarget(Entity self, ref UnitCombat combat, in UnitCore core, byte myTeam, float2 start)
+            {
+                var stats = core.Stats;
+                var target = combat.Target;
+                bool building = Buildings.HasComponent(target);
+                bool valid = IsValidTarget(target, myTeam) && SiegeRules.CanTarget(stats.Siege, building)
+                             && !SiegeRules.TooClose(stats, start, Starts[target].Value, TargetStats(target).Radius);
+                if (!valid)
+                {
+                    combat.Target = Entity.Null;
+                    combat.TargetIsManual = false;
+                    combat.SearchTimer -= Dt;
+                    if (combat.SearchTimer > 0f) return Entity.Null;
+                }
+                else
+                {
+                    if (combat.TargetIsManual || building) return target;
+                    combat.RetargetTimer -= Dt;
+                    if (combat.RetargetTimer > 0f) return target;
+                    combat.RetargetTimer = UnitCombatRules.RetargetInterval;
+                }
+
+                float sight = Sight(self, stats, start);
+                float min = stats.Siege == SiegeKind.Catapult ? SiegeRules.MinRange + stats.Radius : 0f;
+                var found = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, SiegeRules.TargetRange(stats, sight), TargetFilter.EnemyBuilding,
+                    myTeam, combat.Ignored, stats, min);
+                if (valid)
+                {
+                    if (found != Entity.Null) UnitCombatRules.SetAutoTarget(ref combat, found);
+                    return combat.Target;
+                }
+                if (found == Entity.Null && SiegeRules.CanTarget(stats.Siege, false))
+                    found = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, sight, TargetFilter.Enemy, myTeam, combat.Ignored, stats, min);
+                if (found != Entity.Null) UnitCombatRules.SetAutoTarget(ref combat, found);
+                else combat.SearchTimer = UnitCombatRules.NextSearchDelay(Tick, core.TeamIndex);
+                return found;
             }
 
             Entity FindNearestEnemy(in UnitCombat combat, in UnitStats stats, byte myTeam, float2 start, float range)
@@ -295,6 +340,11 @@ namespace PJ1.Simulation
                 {
                     var dir = targetStart - position;
                     if (math.lengthsq(dir) > 1e-6f) facing = math.normalize(dir);
+                    if (stats.Siege == SiegeKind.Catapult)
+                    {
+                        combat.Setup = math.min(SiegeRules.SetupSeconds, combat.Setup + Dt);
+                        if (combat.Setup < SiegeRules.SetupSeconds) return;
+                    }
                     if (combat.Cooldown <= 0f) PerformAttack(self, position, ref motion, ref combat, core, myTeam, start, target);
                     return;
                 }
@@ -394,6 +444,10 @@ namespace PJ1.Simulation
                     CombatRules.FormationMoveSpeed(Strategies[self].HasFront, Strategies[self].Formation));   // 원진은 쫓을 때도 느림
             }
 
+            /// <summary>공성 병기가 건물을 칠 때의 배율.</summary>
+            float SiegeMultiplier(in UnitStats stats, Entity target)
+                => stats.Siege != SiegeKind.None && Buildings.HasComponent(target) ? SiegeRules.BuildingMultiplier : 1f;
+
             void PerformAttack(Entity self, float2 position, ref UnitMotion motion, ref UnitCombat combat, in UnitCore core,
                                byte myTeam, float2 start, Entity target)
             {
@@ -406,7 +460,7 @@ namespace PJ1.Simulation
                 if (stats.IsRanged)
                 {
                     // 날아가는 화살만으로 이미 죽을 대상이면 사거리 안의 다른 적을 쏜다 (낭비되는 화살 줄이기)
-                    if (Incoming[target].Value >= Healths[target].Value)
+                    if (stats.Siege == SiegeKind.None && Incoming[target].Value >= Healths[target].Value)
                     {
                         float searchRange = stats.AttackRange + stats.HighGroundRangeBonus * CombatRules.MaxRangeBonusLevels + 1f;
                         var other = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, searchRange, TargetFilter.Unreserved, myTeam, default, stats);
@@ -419,11 +473,13 @@ namespace PJ1.Simulation
                     var targetStart = Starts[target].Value;
                     float damage = CombatRules.ComputeDamage(stats, TargetStats(target), myTerrain, Terrain.InfoAt(targetStart), false)
                                    * CombatRules.VeterancyAttack(Strategies[self].Veterancy) * TroopResearch.Attack(Strategies[self].Research)   // 부대 숙련, 병영 연구
-                                   * TakenMultiplier(target, start, out bool rear);   // 협로·협곡 주둔 보너스, 후방 공격 (쏜 자리 기준)
+                                   * TakenMultiplier(target, start, out bool rear)   // 협로·협곡 주둔 보너스, 후방 공격 (쏜 자리 기준)
+                                   * SiegeMultiplier(stats, target);
                     Shots.Enqueue(new ShotRequest
                     {
                         Owner = self, OwnerTeam = myTeam, OwnerTeamIndex = core.TeamIndex, Target = target,
                         Start = position, TargetPosition = targetStart, Speed = stats.ProjectileSpeed, Damage = damage, Rear = rear,
+                        Splash = stats.Siege == SiegeKind.Catapult ? SiegeRules.SplashRadius : 0f,
                     });
                 }
                 else
@@ -434,7 +490,8 @@ namespace PJ1.Simulation
                     float damage = CombatRules.ComputeDamage(stats, targetStats, myTerrain, Terrain.InfoAt(Starts[target].Value), charging)
                                    * CombatRules.FormationChargeMultiplier(me.HasFront, me.Formation, charging, stats, targetStats, myTerrain)   // 추행진 돌격
                                    * CombatRules.VeterancyAttack(me.Veterancy) * TroopResearch.Attack(me.Research)   // 부대 숙련, 병영 연구
-                                   * TakenMultiplier(target, start, out bool rear);
+                                   * TakenMultiplier(target, start, out bool rear)
+                                   * SiegeMultiplier(stats, target);
                     Damage.Enqueue(new DamageEvent
                     {
                         Target = target, Amount = damage, Attacker = self, AttackerTeam = myTeam, AttackerTeamIndex = core.TeamIndex, Rear = rear,

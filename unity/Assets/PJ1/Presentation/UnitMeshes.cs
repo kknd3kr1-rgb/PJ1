@@ -66,6 +66,22 @@ namespace PJ1.Presentation
         }
 
         /// <summary>
+        /// 공성 병기 (tools/unit-bake/siege.py, 설계 13-11). 이동은 둘 다 siege_roll.
+        /// 충차: 공격 = ram_hit. 투석기: 접힌 것은 "공격" 자리에 catapult_deploy 를 넣어 세우는 진행(Setup/3초)으로 튼다(UnitRenderer),
+        /// 세운 것은 catapult_fire. 서기(clip.zw)는 쓰지 않는다 (UnitRenderer 가 멈춘 공성 병기의 공격 진행을 늘 1 아래로 둔다).
+        /// </summary>
+        public static Mesh BuildSiege(SiegeKind kind, bool deployed, int lod = 0)
+        {
+            var b = new Builder(UnitModelData.Shared, false, Mathf.Clamp(lod, 0, LodCount - 1));
+            b.MakeSiege(kind);
+            string attack = kind == SiegeKind.Ram ? "ram_hit" : deployed ? "catapult_fire" : "catapult_deploy";
+            return b.ToMesh($"Unit_siege_{kind}{(deployed ? "_deployed" : "")}_L{lod}", attack, "siege_roll", "siege_roll");
+        }
+
+        /// <summary>siege_roll 한 바퀴에 굴러가는 거리 (m, 바퀴 반지름 0.45 × 2π, siege.py).</summary>
+        public const float SiegeRollMeters = 2.83f;
+
+        /// <summary>
         /// 병종 몸집 배율 (R10 ③): 중장갑은 크고 가벼운 병종·일꾼은 작게 → 기본 줌(유닛 약 11px)에서도 무리의 무게가 읽힌다.
         /// 보이는 크기만 바꾸고 규칙(충돌 반경·사거리)은 그대로다.
         /// </summary>
@@ -136,6 +152,8 @@ namespace PJ1.Presentation
                 Add("Cart");
                 if (loaded) Add("Cart_Load");
             }
+
+            public void MakeSiege(SiegeKind kind) => Add(kind == SiegeKind.Ram ? "Ram" : "Catapult");
 
             // ── 부위 고르기 ───────────────────────────
 

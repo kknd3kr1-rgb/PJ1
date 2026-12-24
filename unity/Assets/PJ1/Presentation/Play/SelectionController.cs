@@ -196,6 +196,13 @@ namespace PJ1.Presentation
                 return true;
             }
             if (GroundAt(screen) is not { } ground) return false;
+            // 공성 병기를 골랐고 보이는 적 건물을 가리키면 모두 그 건물을 친다
+            if (_selected.Any(Field.IsSiege) && EnemyBuildingAt(ground) is var target && target != Entity.Null)
+            {
+                Field.IssueAttack(_selected, target);
+                CommandMarkers.Notify(ground, CommandMarkKind.AttackMove, _selected);
+                return true;
+            }
             // 일꾼은 숲(나무)·산(돌)을 가리키면 캐러 간다. 나머지는 그 자리로 이동
             var workers = _selected.Where(e => Field.TypeOf(e)?.Id == UnitCatalog.Worker.Id).ToList();
             if (workers.Count > 0 && Field.Gather(workers, ground))
@@ -208,6 +215,23 @@ namespace PJ1.Presentation
             Field.IssueMoveKeepingFormation(_game.PlayerTeam, _selected, ground);   // 부대 단위로 골랐으면 부대·전군 진형을 지킨다
             CommandMarkers.Notify(ground, CommandMarkKind.Move, _selected);
             return true;
+        }
+
+        /// <summary>이 지면 위의 지금 보이는 적 건물 (가장 가까운 것). 없으면 Entity.Null.</summary>
+        Entity EnemyBuildingAt(Unity.Mathematics.float2 ground)
+        {
+            var vision = Field.VisionOf(_game.PlayerTeam);
+            var best = Entity.Null;
+            float bestDist = float.MaxValue;
+            foreach (var b in Field.AllBuildingEntities())
+            {
+                if (Field.TeamOf(b) == _game.PlayerTeam) continue;
+                float d = Unity.Mathematics.math.distance(Field.PositionOf(b), ground);
+                if (d > Field.BuildingOf(b).Radius || d >= bestDist || !vision.IsVisible(Field.PositionOf(b))) continue;
+                bestDist = d;
+                best = b;
+            }
+            return best;
         }
 
         /// <summary>공격 이동 (가는 길에 만난 적과 싸우며 간다). 명령을 내렸으면 true.</summary>

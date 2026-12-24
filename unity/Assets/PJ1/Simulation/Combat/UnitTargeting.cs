@@ -50,11 +50,11 @@ namespace PJ1.Simulation
         /// <summary>
         /// 조건을 만족하는 가장 가까운 유닛 (없으면 Entity.Null). 거리 = 중심 거리 − 상대 반경, maxRange 미만만.
         /// 동점이면 (팀 안 순번, 팀) 이 작은 쪽 — 탐색 순서와 무관한 결과.
-        /// 가까운 칸부터 고리 모양으로 넓혀 가며 찾고, 더 볼 필요가 없으면 멈춘다.
+        /// minRange 를 주면 그보다 가까운 것은 뺀다. 가까운 칸부터 고리 모양으로 넓혀 가며 찾고, 더 볼 필요가 없으면 멈춘다.
         /// </summary>
         public static Entity FindNearest(in NativeParallelMultiHashMap<int, TargetGridEntry> grid, in UnitGridInfo info,
             in TerrainGrid terrain, float2 center, float maxRange, TargetFilter filter, byte myTeam, in IgnoredTargets ignored,
-            in UnitStats myStats)
+            in UnitStats myStats, float minRange = 0f)
         {
             var c = info.CellOf(center);
             Entity best = Entity.Null;
@@ -93,6 +93,7 @@ namespace PJ1.Simulation
                                 if (gap > CombatRules.EffectiveRange(myStats, myTerrain, terrain.InfoAt(e.Position))) continue;
                             }
                             float d = math.distance(center, e.Position) - e.Radius;
+                            if (d < minRange) continue;   // 투석기 최소 사거리
                             if (d < bestDist || (best != Entity.Null && d == bestDist && Prefer(e.TeamIndex, e.Team, bestTeamIndex, bestTeam)))
                             {
                                 bestDist = d;

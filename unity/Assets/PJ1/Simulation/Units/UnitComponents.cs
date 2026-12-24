@@ -196,6 +196,9 @@ namespace PJ1.Simulation
         /// <summary>체력을 0 이하로 만든 마지막 타격의 공격자 (화살은 쏜 유닛). 부대 숙련 처치 집계용 (<see cref="DeadUnit.Killer"/>).</summary>
         public Entity LastAttacker;
 
+        /// <summary>투석기를 세운 시간 (초, 0~<see cref="SiegeRules.SetupSeconds"/>). 움직이면 0. 다 세워야 쏜다.</summary>
+        public float Setup;
+
         public float RetargetTimer;
 
         /// <summary>대상이 없을 때 다음 탐색까지 남은 시간 (수천 유닛이 매 틱 탐색하지 않도록).</summary>
@@ -336,6 +339,9 @@ namespace PJ1.Simulation
         public float Speed;
         public float Damage;
         public bool Rear;
+
+        /// <summary><see cref="Projectile.Splash"/>.</summary>
+        public float Splash;
     }
 
     /// <summary>이 유닛을 향해 날아가는 중인 투사체 피해 합 (이미 죽을 대상에 또 쏘지 않게).</summary>
@@ -359,6 +365,12 @@ namespace PJ1.Simulation
         public float Speed;
         public float Damage;
         public bool Rear;
+
+        /// <summary>
+        /// 투석기 돌이 다치게 하는 반경 (m). 0 이면 화살·볼트. 돌은 대상을 따라가지 않고 쏠 때 정한 자리에 떨어져
+        /// 대상이 건물이면 <see cref="Damage"/> 를, 둘레의 적 유닛에게는 <see cref="SiegeRules.SplashDamage"/> 를 준다.
+        /// </summary>
+        public float Splash;
 
         /// <summary>비행 진행도 0~1 (포물선 표현용).</summary>
         public float Progress

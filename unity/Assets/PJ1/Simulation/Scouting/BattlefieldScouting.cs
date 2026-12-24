@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using Unity.Burst;
+using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -173,56 +175,88 @@ namespace PJ1.Simulation
         }
 
         /// <summary>
-        /// 숲 은신 갱신 (시야 갱신과 같은 주기). 정찰대만 보고, 은신 중인 유닛 주변 <see cref="ForestStealth.RevealRange"/> 안의
-        /// 적 팀을 "보는 팀"으로 표시한다. 주변 유닛은 대상 찾기 격자(8m)로 찾고 지금 위치로 거리를 잰다.
+        /// 숲 은신 갱신 (시야 갱신과 같은 주기). 계산은 <see cref="ConcealmentJob"/>: 유닛 자료를 복사하지 않고 청크에서 바로 읽는다
+        /// (전에는 8,000기를 통째로 복사해 관리 코드로 훑느라 이 틱만 약 5ms 튀었다, 2026-12-24).
         /// </summary>
         void UpdateConcealment(float elapsed)
         {
+            if (_stealthUnits.IsEmpty) return;
             var em = EntityManager;
-            using var entities = _stealthUnits.ToEntityArray(Allocator.Temp);
-            using var positions = _stealthUnits.ToComponentDataArray<Position>(Allocator.Temp);
-            using var teams = _stealthUnits.ToComponentDataArray<Team>(Allocator.Temp);
-            using var cores = _stealthUnits.ToComponentDataArray<UnitCore>(Allocator.Temp);
-            using var combats = _stealthUnits.ToComponentDataArray<UnitCombat>(Allocator.Temp);
-            var stealths = _stealthUnits.ToComponentDataArray<UnitStealth>(Allocator.Temp);
-            bool any = false;
-            for (int i = 0; i < entities.Length; i++)
+            // 다른 유닛 찾기(Lookup)는 시스템을 거쳐야 얻는다. 투사체 단계는 이미 위치·능력치를 읽는 시스템이다
+            ref var state = ref World.Unmanaged.ResolveSystemStateRef(_systems[ProjectileSystemIndex]);
+            new ConcealmentJob
+            {
+                Positions = em.GetComponentTypeHandle<Position>(true),
+                Teams = em.GetComponentTypeHandle<Team>(true),
+                Cores = em.GetComponentTypeHandle<UnitCore>(true),
+                Combats = em.GetComponentTypeHandle<UnitCombat>(true),
+                Stealths = em.GetComponentTypeHandle<UnitStealth>(false),
+                PositionOf = state.GetComponentLookup<Position>(true),
+                CoreOf = state.GetComponentLookup<UnitCore>(true),
+                Terrain = _grid, Grid = _targetGrid, GridInfo = _gridInfo, Elapsed = elapsed,
+            }.ScheduleParallel(_stealthUnits, default).Complete();
+            Changed();
+        }
+    }
+
+    /// <summary>
+    /// 정찰대만 보고, 은신 중인 유닛 주변 <see cref="ForestStealth.RevealRange"/> 안의 적 팀을 "보는 팀"으로 표시한다.
+    /// 주변 유닛은 대상 찾기 격자(8m)로 찾고 지금 위치로 거리를 잰다. 유닛마다 자기 상태만 쓰므로 순서와 상관없이 결과가 같다.
+    /// </summary>
+    [BurstCompile]
+    struct ConcealmentJob : IJobChunk
+    {
+        [ReadOnly] public ComponentTypeHandle<Position> Positions;
+        [ReadOnly] public ComponentTypeHandle<Team> Teams;
+        [ReadOnly] public ComponentTypeHandle<UnitCore> Cores;
+        [ReadOnly] public ComponentTypeHandle<UnitCombat> Combats;
+        public ComponentTypeHandle<UnitStealth> Stealths;
+        [ReadOnly] public ComponentLookup<Position> PositionOf;
+        [ReadOnly] public ComponentLookup<UnitCore> CoreOf;
+        [ReadOnly] public TerrainGrid Terrain;
+        [ReadOnly] public NativeParallelMultiHashMap<int, TargetGridEntry> Grid;
+        public UnitGridInfo GridInfo;
+        public float Elapsed;
+
+        public void Execute(in ArchetypeChunk chunk, int unfilteredChunkIndex, bool useEnabledMask, in v128 chunkEnabledMask)
+        {
+            var positions = chunk.GetNativeArray(ref Positions);
+            var teams = chunk.GetNativeArray(ref Teams);
+            var cores = chunk.GetNativeArray(ref Cores);
+            var combats = chunk.GetNativeArray(ref Combats);
+            var stealths = chunk.GetNativeArray(ref Stealths);
+            for (int i = 0; i < chunk.Count; i++)
             {
                 if (!ForestStealth.CanConceal(cores[i].Stats)) continue;
-                any = true;
                 var s = stealths[i];
                 var pos = positions[i].Value;
                 bool still = math.distancesq(pos, s.CheckPosition) < 0.05f
                              && combats[i].Target == Entity.Null && combats[i].TimeSinceAttack >= ForestStealth.ConcealDelay;
                 s.CheckPosition = pos;
-                s.StillInForest = still && Terrain.TypeAt(pos) == TerrainType.Forest ? s.StillInForest + elapsed : 0f;
+                s.StillInForest = still && Terrain.InfoAt(pos).Type == TerrainType.Forest ? s.StillInForest + Elapsed : 0f;
                 s.Concealed = s.StillInForest >= ForestStealth.ConcealDelay;
-                s.RevealedTo = 0;
-                if (s.Concealed)
-                {
-                    float reach = ForestStealth.RevealRange + 1f;
-                    var c0 = _gridInfo.CellOf(pos - reach);
-                    var c1 = _gridInfo.CellOf(pos + reach);
-                    for (int y = c0.y; y <= c1.y; y++)
-                        for (int x = c0.x; x <= c1.x; x++)
-                        {
-                            if (!_targetGrid.TryGetFirstValue(_gridInfo.Key(new int2(x, y)), out var e, out var it)) continue;
-                            do
-                            {
-                                if (e.Team == teams[i].Value || !IsAlive(e.Entity)) continue;
-                                if (math.distance(em.GetComponentData<Position>(e.Entity).Value, pos) <= ForestStealth.RevealRange)
-                                    s.RevealedTo |= 1 << (e.Team & 31);
-                            } while (_targetGrid.TryGetNextValue(out e, ref it));
-                        }
-                }
+                s.RevealedTo = s.Concealed ? TeamsNear(pos, teams[i].Value) : 0;
                 stealths[i] = s;
             }
-            if (any)
-            {
-                _stealthUnits.CopyFromComponentDataArray(stealths);
-                Changed();
-            }
-            stealths.Dispose();
+        }
+
+        int TeamsNear(float2 pos, byte own)
+        {
+            int mask = 0;
+            float reach = ForestStealth.RevealRange + 1f;
+            var c0 = GridInfo.CellOf(pos - reach);
+            var c1 = GridInfo.CellOf(pos + reach);
+            for (int y = c0.y; y <= c1.y; y++)
+                for (int x = c0.x; x <= c1.x; x++)
+                {
+                    if (!Grid.TryGetFirstValue(GridInfo.Key(new int2(x, y)), out var e, out var it)) continue;
+                    do
+                    {
+                        if (e.Team == own || !CoreOf.HasComponent(e.Entity)) continue;   // 건물·이번 틱에 죽은 유닛 제외
+                        if (math.distance(PositionOf[e.Entity].Value, pos) <= ForestStealth.RevealRange) mask |= 1 << (e.Team & 31);
+                    } while (Grid.TryGetNextValue(out e, ref it));
+                }
+            return mask;
         }
     }
 }

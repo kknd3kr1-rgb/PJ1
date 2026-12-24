@@ -557,10 +557,10 @@ namespace PJ1.Tests
             Assert.That(kinds.Count(b => b.Kind == BuildingKind.Farm && b.Complete), Is.GreaterThanOrEqualTo(2));
             Assert.That(kinds.Count(b => b.Kind == BuildingKind.Barracks && b.Complete), Is.GreaterThanOrEqualTo(1));
             var units = field.UnitsOf(0);
-            Assert.That(units.Count(u => field.TypeOf(u).Id == UnitCatalog.Worker.Id), Is.EqualTo(TeamAi.TargetWorkers));
+            Assert.That(units.Count(u => field.TypeOf(u)?.Id == UnitCatalog.Worker.Id), Is.EqualTo(TeamAi.TargetWorkers));
             Assert.That(ai.UnitsTrained, Is.GreaterThan(0));
             // 훈련을 맡긴 묶음 − 아직 병영에서 훈련 중인 것 (병영마다 하나), 묶음마다 1~4기
-            Assert.That(units.Count(u => field.TypeOf(u).Id != UnitCatalog.Worker.Id), Is.InRange(ai.UnitsTrained - TeamAi.MaxBarracks, ai.UnitsTrained * EconomyRules.BatchSize));
+            Assert.That(units.Count(u => field.TypeOf(u) is UnitType t && t.Id != UnitCatalog.Worker.Id), Is.InRange(ai.UnitsTrained - TeamAi.MaxBarracks, ai.UnitsTrained * EconomyRules.BatchSize));
         }
 
         [Test]
@@ -1010,7 +1010,7 @@ namespace PJ1.Tests
             Assert.That(field.BuildingOf(fort).Complete, Is.True);
             Assert.That(math.distance(field.PositionOf(fort), new float2(41, 1)), Is.LessThan(4f));
             float r = field.BuildingOf(fort).Radius;
-            int inside = field.UnitsOf(0).Count(u => field.TypeOf(u).Id == UnitCatalog.Spearman.Id && math.distance(field.PositionOf(u), field.PositionOf(fort)) < r);
+            int inside = field.UnitsOf(0).Count(u => field.TypeOf(u)?.Id == UnitCatalog.Spearman.Id && math.distance(field.PositionOf(u), field.PositionOf(fort)) < r);
             Assert.That(inside, Is.GreaterThanOrEqualTo(TeamAi.FortressGarrison - 2), "목책 안에 지키는 병력");
             Assert.That(field.GateOpen(fort), Is.False, "지키는 병력이 있어 성문이 닫힘");
         }

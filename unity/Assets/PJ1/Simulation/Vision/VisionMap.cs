@@ -33,6 +33,8 @@ namespace PJ1.Simulation
         NativeList<int> _visibleCells;
         NativeArray<int> _cellRadius;   // 이번 갱신에서 칸별 가장 큰 시야 반경 (칸 수), 0 = 없음
         NativeList<int> _sources;
+        NativeArray<int> _edges;        // 줄마다 원이 시작(+1)·끝(-1)나는 칸, 폭 + 1 칸씩. 갱신이 끝나면 늘 0
+        NativeArray<int2> _rowSpans;    // 줄마다 _edges 를 쓴 범위 (처음, 끝)
 
         public VisionMap(TerrainMap map, byte team)
         {
@@ -45,6 +47,8 @@ namespace PJ1.Simulation
             _cellRadius = new NativeArray<int>(map.Width * map.Height, Allocator.Persistent);
             _visibleCells = new NativeList<int>(256, Allocator.Persistent);
             _sources = new NativeList<int>(64, Allocator.Persistent);
+            _edges = new NativeArray<int>((map.Width + 1) * map.Height, Allocator.Persistent);
+            _rowSpans = new NativeArray<int2>(map.Height, Allocator.Persistent);
         }
 
         public byte Team { get; }
@@ -78,7 +82,7 @@ namespace PJ1.Simulation
             return new VisionUpdateJob
             {
                 Terrain = terrain, Positions = positions, Teams = teams, Cores = cores, Strategies = strategies, Extra = extra, Team = Team,
-                State = _state, VisibleCells = _visibleCells, CellRadius = _cellRadius, Sources = _sources,
+                State = _state, VisibleCells = _visibleCells, CellRadius = _cellRadius, Sources = _sources, Edges = _edges, RowSpans = _rowSpans,
             };
         }
 
@@ -88,6 +92,8 @@ namespace PJ1.Simulation
             _cellRadius.Dispose();
             _visibleCells.Dispose();
             _sources.Dispose();
+            _edges.Dispose();
+            _rowSpans.Dispose();
         }
     }
 
@@ -99,7 +105,10 @@ namespace PJ1.Simulation
         public byte Team;
     }
 
-    /// <summary>한 팀의 시야를 다시 계산한다: 지난번 보이던 칸은 "탐색됨", 칸마다 가장 넓은 시야 원을 "보임" 으로 칠한다.</summary>
+    /// <summary>
+    /// 한 팀의 시야를 다시 계산한다: 지난번 보이던 칸은 "탐색됨", 칸마다 가장 넓은 시야 원을 "보임" 으로 칠한다.
+    /// 원이 많이 겹치므로 칸마다 칠하지 않고, 줄마다 원의 시작·끝만 적은 뒤 한 번 훑어 칠한다 (2026-12-24).
+    /// </summary>
     [BurstCompile]
     public struct VisionUpdateJob : IJob
     {
@@ -114,6 +123,8 @@ namespace PJ1.Simulation
         public NativeList<int> VisibleCells;
         public NativeArray<int> CellRadius;
         public NativeList<int> Sources;
+        public NativeArray<int> Edges;
+        public NativeArray<int2> RowSpans;
 
         public void Execute()
         {
@@ -141,11 +152,13 @@ namespace PJ1.Simulation
                 if (Terrain.InBounds(c)) AddSource(c, Extra[i].Sight, w, cs);
             }
 
+            for (int y = 0; y < Terrain.Height; y++) RowSpans[y] = new int2(int.MaxValue, -1);
             for (int i = 0; i < Sources.Length; i++)
             {
                 int index = Sources[i];
                 Stamp(index % w, index / w, CellRadius[index]);
             }
+            FillRows();
         }
 
         void AddSource(int2 c, float sight, int w, float cs)
@@ -166,13 +179,29 @@ namespace PJ1.Simulation
                 if ((uint)y >= (uint)h) continue;
                 int span = (int)math.sqrt(r2 - dy * dy);
                 int x0 = math.max(0, cx - span), x1 = math.min(w - 1, cx + span);
-                int row = y * w;
-                for (int x = x0; x <= x1; x++)
+                int row = y * (w + 1);
+                Edges[row + x0]++;
+                Edges[row + x1 + 1]--;
+                var span01 = RowSpans[y];
+                RowSpans[y] = new int2(math.min(span01.x, x0), math.max(span01.y, x1 + 1));
+            }
+        }
+
+        /// <summary>줄마다 시작·끝을 더해 가며 원이 하나라도 덮은 칸을 칠하고, Edges 를 0 으로 되돌린다.</summary>
+        void FillRows()
+        {
+            int w = Terrain.Width;
+            for (int y = 0; y < Terrain.Height; y++)
+            {
+                var range = RowSpans[y];
+                int row = y * (w + 1), cells = y * w, covered = 0;
+                for (int x = range.x; x <= range.y; x++)
                 {
-                    int c = row + x;
-                    if (State[c] == (byte)Visibility.Visible) continue;
-                    State[c] = (byte)Visibility.Visible;
-                    VisibleCells.Add(c);
+                    covered += Edges[row + x];
+                    Edges[row + x] = 0;
+                    if (covered <= 0) continue;
+                    State[cells + x] = (byte)Visibility.Visible;
+                    VisibleCells.Add(cells + x);
                 }
             }
         }

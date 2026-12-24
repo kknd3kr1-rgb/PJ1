@@ -146,11 +146,15 @@ namespace PJ1.Simulation
         int CartsAndQueued(byte team)
         {
             int n = SupplyCartsOf(team).Count;
-            foreach (var e in BuildingsOf(team))
-            {
-                if (BuildingOf(e).Training == SupplyCartRules.QueueId) n++;
-                if (_trainQueues.TryGetValue(e, out var q)) n += q.Count(id => id == SupplyCartRules.QueueId);
-            }
+            foreach (var e in BuildingsOf(team)) n += QueuedCarts(e);
+            return n;
+        }
+
+        /// <summary>건물이 만들고 있거나 대기열에 둔 수레 수.</summary>
+        public int QueuedCarts(Entity building)
+        {
+            int n = BuildingOf(building).Training == SupplyCartRules.QueueId ? 1 : 0;
+            if (_trainQueues.TryGetValue(building, out var q)) n += q.Count(id => id == SupplyCartRules.QueueId);
             return n;
         }
 

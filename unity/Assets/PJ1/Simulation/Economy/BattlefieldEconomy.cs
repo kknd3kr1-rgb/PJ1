@@ -711,6 +711,13 @@ namespace PJ1.Simulation
                 b.TrainElapsed = 0f;
                 return;
             }
+            if (SiegeRules.IsQueued(b.Training))
+            {
+                SpawnSiege(SiegeRules.KindOfQueue(b.Training), info.Team, info.Position + new float2(0f, -(b.Radius + 2f)), new float2(0f, -1f));
+                b.Training = -1;
+                b.TrainElapsed = 0f;
+                return;
+            }
             var type = UnitCatalog.All[b.Training];
             int count = EconomyRules.BatchCount(type);   // 묶음 생산: 문 앞에 옆으로 나란히
             for (int k = 0; k < count; k++)

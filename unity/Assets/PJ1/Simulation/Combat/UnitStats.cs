@@ -2,6 +2,9 @@ using Unity.Mathematics;
 
 namespace PJ1.Simulation
 {
+    /// <summary>공성 병기 종류 (설계 13-11).</summary>
+    public enum SiegeKind : byte { None, Ram, Catapult }
+
     /// <summary>병종 대분류.</summary>
     public enum UnitClass : byte { Infantry, Archer, Cavalry }
 
@@ -20,6 +23,9 @@ namespace PJ1.Simulation
     /// </summary>
     public struct UnitStats
     {
+        /// <summary>공성 병기 종류 (<see cref="SiegeRules"/>). 보통 유닛은 None.</summary>
+        public SiegeKind Siege;
+
         public UnitClass Class;
         public WeaponKind Weapon;
         public ArmorType Armor;
