@@ -69,6 +69,28 @@ Shader "PJ1/Terrain"
             // 높이 섞기: w = 섞을 비율(0~1), h = 위에 올라갈 재질의 높이(0~1). w 가 0·1 이면 그대로, 사이는 높이가 경계를 또렷하게 자른다
             float HBlend(float w, float h) { return smoothstep(0.44, 0.56, w + (h - 0.5) * 0.7); }
 
+            float2 CobbleHash(float2 p)
+            {
+                p = float2(dot(p, float2(127.1, 311.7)), dot(p, float2(269.5, 183.3)));
+                return frac(sin(p) * 43758.5453);
+            }
+
+            // 여울 자갈 (보로노이): x = 가장 가까운 돌 가운데까지 거리, y = 돌마다 다른 값(0~1). p 는 자갈 한 칸 = 1
+            float2 Cobble(float2 p)
+            {
+                float2 ip = floor(p), fp = frac(p);
+                float d1 = 8.0, d2 = 8.0, id = 0.0;
+                for (int y = -1; y <= 1; y++)
+                    for (int x = -1; x <= 1; x++)
+                    {
+                        float2 o = float2(x, y), h = CobbleHash(ip + o);
+                        float2 r = o + 0.15 + 0.7 * h - fp;
+                        float d = dot(r, r);
+                        if (d < d1) { d2 = d1; d1 = d; id = h.x; } else if (d < d2) d2 = d;
+                    }
+                return float2(sqrt(d1), id);   // BridgePreview4: 칸 경계 거리(d2−d1)는 돌이 맞붙은 포장 돌처럼 보였다 → 가장 가까운 돌 가운데까지 거리로 작은 둥근 돌을 그린다
+            }
+
             half4 frag(Varyings i) : SV_Target
             {
                 float3 fn = normalize(cross(ddy(i.worldPos), ddx(i.worldPos)));
@@ -195,12 +217,25 @@ Shader "PJ1/Terrain"
                 float foamW = 0.35 + 0.25 * vnoise(q * 0.8 + _Time.y * 0.15);
                 float foam = (smoothstep(shore, shore + 0.12, d) - smoothstep(shore + foamW * 0.6, shore + foamW, d)) * smoothstep(0.3, 0.6, ripple + 0.2);
                 wc = lerp(wc, float3(1.55, 1.65, 1.6), foam * 0.5);   // 흰빛 (물 색과 같은 ×5.2 배율 안의 값)
-                // 여울 바닥: 모래 위에 바위 높이로 자른 둥근 돌(약 1m), 얕은 물빛을 반쯤 덮는다. 돌 둘레엔 흰 물살이 일렁인다 (건널 곳이 멀리서도 보이게)
-                float stones = HBlend(0.55, rk.a);
-                float3 bed = lerp(sandC * 0.62, _RockCol.rgb * rockT * 1.9, stones * 0.6);            // 땅 배율 (땅은 뒤에서 ×0.75)
-                float3 fordC = lerp(bed, _WaterShallow.rgb * 1.18 * 4.95, 0.62 - 0.2 * stones);        // 돌 꼭대기는 물이 더 얇다. R16 ford_26·ford_12: 0.42−0.18 은 물빛이 거의 없어 마른 회색 자갈밭으로 보였다 → 0.62−0.2
-                float riffle = (smoothstep(0.42, 0.52, rk.a) - smoothstep(0.55, 0.68, rk.a)) * smoothstep(0.35, 0.7, ripple);
-                fordC = lerp(fordC, float3(1.55, 1.65, 1.6), saturate(riffle * 0.45 + smoothstep(0.7, 0.9, ripple) * 0.12));   // 흰 물살 0.55→0.45 (얼룩이 너무 많았다)
+                // 여울 바닥: 얕은 청록 물 아래 둥근 자갈(약 0.7m, 크기·밝기 제각각, 군데군데 모래), 자갈 테두리엔 흰 물살이 일렁인다 (건널 곳이 멀리서도 보이게)
+                // (BridgePreview3: 바위 텍스처 높이로 자른 돌은 가까이서 큰 삼각형 얼룩이 되풀이돼 보였다 → 셰이더 보로노이 자갈. 여울 자리에서만 계산)
+                float3 fordC = wc;
+                [branch] if (ford * water > 0.002)
+                {
+                    float2 cb = Cobble(q / 0.7 + float2(vnoise(q * 0.9), vnoise(q * 0.9 + 17.3)) * 0.35);   // 살짝 일그러뜨려 너무 고른 칸이 안 되게
+                    float present = step(0.4, cb.y);                                            // 40% 칸은 돌 없이 물·모래
+                    float rad = lerp(0.18, 0.36, frac(cb.y * 13.7));                            // 돌 크기 들쭉날쭉 (칸 = 0.7m 이라 지름 약 0.25~0.5m, 사이에 물이 보임)
+                    float stones = (1.0 - smoothstep(rad - 0.07, rad, cb.x)) * present;       // 둥근 돌, 가장자리는 부드럽게
+                    float3 bed = lerp(sandC * 0.62, _RockCol.rgb * rockT * 1.9, stones * 0.6);  // 땅 배율 (땅은 뒤에서 ×0.75)
+                    // 얕은 청록 물빛을 바탕에 깔고 돌 자리만 어둡게 + 바닥색은 조금만 비친다.
+                    // (R16: 바닥과 물을 0.42−0.18 로 섞으니 마른 자갈밭, BridgePreview2: 0.62−0.2 도 모래 주황과 청록이 서로 지워 "푸른 회색" → 강가 얕은 물과 색이 이어지게)
+                    float3 shallowW = _WaterShallow.rgb * 1.18 * 4.95;
+                    float shade = lerp(0.62, 0.84, frac(cb.y * 7.13));                          // 돌마다 밝기 다르게
+                    shade = lerp(shade, shade + 0.1, 1.0 - smoothstep(0.0, rad * 0.7, cb.x));    // 돌 가운데(꼭대기)는 조금 밝게
+                    fordC = lerp(shallowW * lerp(1.06, shade, stones), bed, 0.2 + 0.12 * stones);
+                    float riffle = (smoothstep(rad - 0.02, rad + 0.02, cb.x) - smoothstep(rad + 0.05, rad + 0.12, cb.x)) * present * smoothstep(0.6, 0.85, ripple);   // 돌 테두리 바깥, 잔물결 높은 곳만 군데군데 (BridgePreview4: 모든 돌을 두른 흰 선이 그물처럼 보였다)
+                    fordC = lerp(fordC, float3(1.55, 1.65, 1.6), saturate(riffle * 0.5 + smoothstep(0.7, 0.9, ripple) * 0.12));
+                }
                 wc = lerp(wc, fordC, ford);
                 c = lerp(c, wc, water);
 

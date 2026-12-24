@@ -174,7 +174,10 @@ namespace PJ1.Simulation
                 stoneKept = BuildingCatalog.Of(waiting).StoneCost;
             }
 
-            ManageCarts(buildings, economy, woodKept, stoneKept);   // 보급 밖 부대에 수레 (TeamAiCarts.cs)
+            // 보급 밖 부대에 수레 (TeamAiCarts.cs). 값이 모자라 못 만들면 수레 몫도 연구·공성·훈련에 쓰지 않는다
+            var (cartWood, cartStone) = ManageCarts(buildings, economy, woodKept, stoneKept);
+            woodKept += cartWood;
+            stoneKept += cartStone;
 
             // ②-2 길: 짓는 길이 없고 병영이 있고 식량이 넉넉하면 하나
             bool roadInProgress = _world.RoadSites.Any(r => r.Team == Team && !r.Complete);

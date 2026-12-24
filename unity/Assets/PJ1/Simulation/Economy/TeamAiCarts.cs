@@ -38,14 +38,16 @@ namespace PJ1.Simulation
 
         void CountCart(CartStop stop) => _cartStops[(int)stop]++;
 
-        /// <summary>수레를 맡기고 모자라면 하나 만든다. woodKept·stoneKept 는 다음 건물에 쓰려고 모으는 양.</summary>
-        void ManageCarts(List<(Entity Entity, Building Info)> buildings, TeamEconomy economy, float woodKept, float stoneKept)
+        /// <summary>수레를 맡기고 모자라면 하나 만든다. woodKept·stoneKept 는 다음 건물에 쓰려고 모으는 양.
+        /// 돌려주는 값: 수레가 필요한데 값이 모자라 못 만들었을 때 수레 몫으로 더 남겨 둘 나무·돌
+        /// (연구·공성·훈련이 쓰지 않게, supply-ai4 측정에서 수레 판단의 약 98% 가 나무 모자람 — 2026-12-24).</summary>
+        (float Wood, float Stone) ManageCarts(List<(Entity Entity, Building Info)> buildings, TeamEconomy economy, float woodKept, float stoneKept)
         {
-            if (!UsesCarts) return;
+            if (!UsesCarts) return (0f, 0f);
             LastCartWoodKept = woodKept;
             LastCartStoneKept = stoneKept;
             var needy = SquadsBeyondSupply();
-            if (needy.Count == 0) { CountCart(_world.SupplySourcesOf(Team).Count == 0 ? CartStop.NoSource : CartStop.NoNeed); return; }
+            if (needy.Count == 0) { CountCart(_world.SupplySourcesOf(Team).Count == 0 ? CartStop.NoSource : CartStop.NoNeed); return (0f, 0f); }
 
             var carts = _world.SupplyCartsOf(Team);
             var free = new Queue<Entity>();
@@ -57,8 +59,8 @@ namespace PJ1.Simulation
 
             // 만드는 중인 것까지 세어 하나씩
             int making = buildings.Sum(b => _world.QueuedCarts(b.Entity));
-            if (making > 0) { CountCart(CartStop.Making); return; }
-            if (carts.Count >= math.min(needy.Count, MaxAiCarts)) { CountCart(CartStop.Enough); return; }
+            if (making > 0) { CountCart(CartStop.Making); return (0f, 0f); }
+            if (carts.Count >= math.min(needy.Count, MaxAiCarts)) { CountCart(CartStop.Enough); return (0f, 0f); }
             var price = SupplyCartRules.Price;
             bool lackFood = economy.Food < price.Food + CartFoodReserve;
             bool lackWood = economy.Wood < price.Wood + woodKept;
@@ -66,13 +68,19 @@ namespace PJ1.Simulation
             if (lackFood) CountCart(CartStop.Food);
             if (lackWood) CountCart(CartStop.Wood);
             if (lackStone) CountCart(CartStop.Stone);
-            if (lackFood || lackWood || lackStone) return;
+            if (lackFood || lackWood || lackStone)
+            {
+                // 수레를 만들 수 있는 다 지은 건물이 있을 때만 모은다 (없으면 영영 못 쓰는 나무가 된다)
+                bool canTrain = buildings.Any(b => b.Info.Complete && Battlefield.TrainsCarts(b.Info.Kind));
+                return canTrain ? (price.Wood, price.Stone) : (0f, 0f);
+            }
             // 가장 멀리 나간 것이 아니라 병력이 가장 많은 부대에 가까운, 비어 있는 사령부·저장소에서
             var target = needy[0].Center;
             var from = buildings.Where(b => b.Info.Complete && Battlefield.TrainsCarts(b.Info.Kind) && _world.QueueLength(b.Entity) == 0 && b.Info.Training < 0)
                 .OrderBy(b => math.distancesq(_world.PositionOf(b.Entity), target)).ThenBy(b => b.Info.Id).Select(b => b.Entity).FirstOrDefault();
             if (from == Entity.Null) CountCart(CartStop.NoBuilding);
             else CountCart(_world.TrainSupplyCart(from) == TrainResult.Ok ? CartStop.Ordered : CartStop.Refused);
+            return (0f, 0f);
         }
 
         /// <summary>보급망 밖에 있는 부대 (병력 많은 순, 요충지에 주둔한 부대는 보급 안).</summary>
