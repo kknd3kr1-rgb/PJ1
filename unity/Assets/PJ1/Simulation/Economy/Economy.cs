@@ -10,7 +10,7 @@ namespace PJ1.Simulation
         /// <summary>사령부: 본진 중심. 일꾼을 만들고, 식량 기본 보유량·보급 출발점.</summary>
         CommandCenter,
 
-        /// <summary>병영: 전투 병종을 만든다.</summary>
+        /// <summary>병영: 보병·궁병과 공성 병기를 만든다 (기병·정찰 병종은 <see cref="Stable"/>).</summary>
         Barracks,
 
         /// <summary>밭: 지어 두면 일꾼 없이 저절로 식량이 쌓인다.</summary>
@@ -33,6 +33,9 @@ namespace PJ1.Simulation
 
         /// <summary>다리 한 칸 (설계 13-12): 강 계곡 칸에 놓는다 (<see cref="Battlefield.PlaceBridge"/>).</summary>
         Bridge,
+
+        /// <summary>기마병영 (사용자 결정 2026-12-24): 기병 모두와 정찰병·기병 정찰대를 만든다. 저장 파일의 번호가 바뀌지 않게 맨 뒤에 둔다.</summary>
+        Stable,
     }
 
     /// <summary>건물 종류 하나의 수치 (임시값, 밸런스 때 조정).</summary>
@@ -88,7 +91,7 @@ namespace PJ1.Simulation
         public float UpgradeTimeScale = 1f;
 
         /// <summary>
-        /// 자리를 정한 때부터 건물 바닥(<see cref="EconomyRules.FootprintCells"/>)이 길을 막는다. 사령부·병영·저장소.
+        /// 자리를 정한 때부터 건물 바닥(<see cref="EconomyRules.FootprintCells"/>)이 길을 막는다. 사령부·병영·기마병영·저장소.
         /// 밭은 걸어 지나갈 수 있는 땅, 산성은 목책만 막는다.
         /// </summary>
         public bool Solid;
@@ -96,7 +99,12 @@ namespace PJ1.Simulation
         /// <summary>이 건물에서 만들 수 있는 병종인지.</summary>
         public bool CanTrain(UnitType type)
             => Kind == BuildingKind.CommandCenter ? type.Id == UnitCatalog.Worker.Id
-             : Kind == BuildingKind.Barracks && type.Id != UnitCatalog.Worker.Id;
+             : Kind == BuildingKind.Stable ? StableUnit(type)
+             : Kind == BuildingKind.Barracks && type.Id != UnitCatalog.Worker.Id && !StableUnit(type);
+
+        /// <summary>기마병영에서만 만드는 병종: 말 탄 병종 모두와 정찰병 (사용자 결정 2026-12-24).</summary>
+        static bool StableUnit(UnitType type)
+            => type.Stats.Mounted || type.Stats.IsScout;
     }
 
     /// <summary>건물 목록과 수치 (임시값 2026-12-16, 밸런스 때 조정).</summary>
@@ -152,8 +160,14 @@ namespace PJ1.Simulation
             Kind = BuildingKind.Bridge, Name = "다리", WoodCost = 12, StoneCost = 4, BuildSeconds = 6, MaxHp = 300, Radius = 1, Sight = 6,
         };
 
+        /// <summary>기마병영: 값·시간·체력은 병영과 같다 (임시값).</summary>
+        public static readonly BuildingType Stable = new BuildingType
+        {
+            Kind = BuildingKind.Stable, Name = "기마병영", FoodCost = 150, WoodCost = 80, BuildSeconds = 40, MaxHp = 1000, Radius = 5, Sight = 14, Solid = true,
+        };
+
         /// <summary>종류 순서 = <see cref="BuildingKind"/> 값.</summary>
-        public static readonly IReadOnlyList<BuildingType> All = new[] { CommandCenter, Barracks, Farm, Storehouse, Fortress, PlainFort, Bridge };
+        public static readonly IReadOnlyList<BuildingType> All = new[] { CommandCenter, Barracks, Farm, Storehouse, Fortress, PlainFort, Bridge, Stable };
 
         public static BuildingType Of(BuildingKind kind) => All[(int)kind];
     }
@@ -701,7 +715,7 @@ namespace PJ1.Simulation
         NotABuilding,
         NotComplete,
 
-        /// <summary>이 건물에서 만들 수 없는 병종 (사령부 = 일꾼, 병영 = 전투 병종).</summary>
+        /// <summary>이 건물에서 만들 수 없는 병종 (사령부 = 일꾼, 병영·기마병영 = 전투 병종).</summary>
         WrongBuilding,
         QueueFull,
         NotEnoughFood,

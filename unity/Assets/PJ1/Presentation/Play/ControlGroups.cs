@@ -11,7 +11,7 @@ namespace PJ1.Presentation
     /// <summary>
     /// 부대 지정 (Godot 때와 같은 방식): Ctrl+숫자(1~9, 0) = 지금 선택을 그 번호로 지정, 숫자 = 그 번호 선택 (Shift: 더하기),
     /// 같은 숫자를 곧바로 두 번 누르면 그 무리로 화면을 옮긴다.
-    /// 병영을 고른 동안의 숫자는 병영 훈련 단축키라 선택하지 않는다 (Ctrl+숫자 지정은 된다).
+    /// 병영·기마병영을 고른 동안의 숫자는 훈련 단축키라 선택하지 않는다 (Ctrl+숫자 지정은 된다).
     /// 고른 병력은 HUD 가 부대(F1~F9) 전체로 넓힌다 (부대 단위 운용). 판단은 공개 메서드라 자동 테스트가 키 없이 부른다.
     /// </summary>
     public sealed class ControlGroups : MonoBehaviour

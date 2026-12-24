@@ -11,9 +11,9 @@ namespace PJ1.Simulation
     /// </summary>
     public static class SquadPresetPlan
     {
-        /// <summary>프리셋에 넣을 수 있는 병종: 병영에서 만들고 부대에 드는 것 (정찰 병종·일꾼 제외).</summary>
+        /// <summary>프리셋에 넣을 수 있는 병종: 병영·기마병영에서 만들고 부대에 드는 것 (정찰 병종·일꾼 제외).</summary>
         public static readonly IReadOnlyList<UnitType> Types =
-            UnitCatalog.All.Where(t => BuildingCatalog.Of(BuildingKind.Barracks).CanTrain(t) && !t.Stats.IsScout).ToArray();
+            UnitCatalog.All.Where(t => t.Id != UnitCatalog.Worker.Id && !t.Stats.IsScout && BuildingCatalog.All.Any(b => b.CanTrain(t))).ToArray();
 
         public static SquadPreset[] Empty() => new SquadPreset[SquadRoster.DefaultSquadCount];
 

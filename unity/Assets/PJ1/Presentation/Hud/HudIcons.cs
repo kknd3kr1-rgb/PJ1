@@ -266,6 +266,13 @@ namespace PJ1.Presentation
                     c.Shape(p => Sdf.Box(p, new float2(32, 19), new float2(4, 6)), door);
                     TileRoof(c, 2, 62, 30, 16, roof);
                     break;
+                case BuildingKind.Stable:   // 앞이 트인 마구간 + 편자
+                    c.Shape(p => Sdf.Box(p, new float2(32, 7), new float2(28, 3)), granite);
+                    c.Shape(p => Sdf.Box(p, new float2(32, 21), new float2(25, 11)), door);
+                    foreach (float x in new[] { 8f, 56f }) c.Shape(p => Sdf.Segment(p, new float2(x, 10), new float2(x, 32)) - 1.8f, wood);
+                    c.Shape(p => math.max(math.abs(Sdf.Circle(p, new float2(32, 21), 8f)) - 2.2f, 14.5f - p.y), new Color(0.86f, 0.87f, 0.9f));
+                    TileRoof(c, 3, 61, 33, 13, roof);
+                    break;
                 case BuildingKind.Farm:
                     c.Shape(p => Sdf.Box(p, new float2(32, 18), new float2(27, 13)), new Color(0.5f, 0.36f, 0.22f));
                     for (int i = 0; i < 5; i++) { float x = 10 + i * 11; c.Shape(p => Sdf.Segment(p, new float2(x, 8), new float2(x + 4, 28)) - 2f, new Color(0.9f, 0.76f, 0.34f)); }

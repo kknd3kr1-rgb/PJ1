@@ -44,7 +44,8 @@ namespace PJ1.Tests
             Run(field, 1.5f);
             Assert.That(field.UnitsOf(0).Count(u => field.TypeOf(u).Id == UnitCatalog.Spearman.Id), Is.EqualTo(4), "훈련 시간은 한 기와 같고 4기가 나온다");
 
-            Assert.That(field.Train(barracks, UnitCatalog.Scout), Is.EqualTo(TrainResult.Ok));
+            var stable = field.SpawnBuilding(BuildingKind.Stable, 0, new float2(0, 24));   // 정찰병은 기마병영 (2026-12-24)
+            Assert.That(field.Train(stable, UnitCatalog.Scout), Is.EqualTo(TrainResult.Ok));
             Run(field, EconomyRules.UnitCost(UnitCatalog.Scout).Seconds + 0.5f);
             Assert.That(field.UnitsOf(0).Count(field.IsScoutUnit), Is.EqualTo(1), "정찰병은 한 기씩");
         }

@@ -14,9 +14,9 @@ namespace PJ1.Presentation
     /// · 왼쪽 아래 미니맵: 지형·안개·건물·유닛 점·카메라 영역. 왼쪽 클릭(끌기) = 카메라 이동, 오른쪽 클릭 = 선택 유닛 이동
     /// · 가운데 아래: 선택 정보 (유닛 수·병종 / 건물 체력·대기열)
     /// · 오른쪽 아래 명령 패널: 버튼과 단축키
-    ///   유닛 선택: A 공격 이동, S 정지, Ctrl+A 전군 선택 / 일꾼이 있으면 F 밭, B 병영, V 저장소, C 사령부, G 산성, R 흙길, T 돌길
+    ///   유닛 선택: A 공격 이동, S 정지, Ctrl+A 전군 선택 / 일꾼이 있으면 F 밭, B 병영, M 기마병영, V 저장소, C 사령부, G 산성, R 흙길, T 돌길
     ///   명령 패널 위 스킬 줄: 병종 스킬 Q·W·E·R (<see cref="UnitSkills"/>, 예: 정찰병 Q 순찰). 버튼 오른쪽 클릭 = 자동 사용 켜기/끄기
-    ///   건물 선택(내 건물 클릭): 사령부 W 일꾼 / 병영 1~8 병종
+    ///   건물 선택(내 건물 클릭): 사령부 W 일꾼 / 병영 1~7 병종 / 기마병영 1~6 병종
     /// 자리를 고르는 명령(공격 이동·스킬·건설·길)은 땅이나 미니맵을 왼쪽 클릭해 정하고, 오른쪽 클릭·Esc 로 취소한다.
     /// 판단·명령은 모두 Simulation(Battlefield) 공개 API 를 부른다.
     /// </summary>
@@ -41,7 +41,7 @@ namespace PJ1.Presentation
 
         private enum Pending { None, AttackMove, Skill, Build, Road, Bridge }
 
-        /// <summary>숫자 키를 HUD 가 쓰는 중인지 (병영을 고르면 1~8 이 훈련). 이때 <see cref="ControlGroups"/> 는 숫자로 고르지 않는다.</summary>
+        /// <summary>숫자 키를 HUD 가 쓰는 중인지 (병영·기마병영을 고르면 숫자가 훈련). 이때 <see cref="ControlGroups"/> 는 숫자로 고르지 않는다.</summary>
         public static bool UsesDigitKeys => Instance != null && Instance.DigitKeysTaken;
 
         /// <summary>이 HUD 가 숫자 키를 쓰는 중인지 (병영 훈련, 정찰 칸을 고른 뒤 1~9 정찰대).</summary>
@@ -70,8 +70,18 @@ namespace PJ1.Presentation
         private static readonly UnitType[] BarracksUnits =
         {
             UnitCatalog.Spearman, UnitCatalog.Swordsman, UnitCatalog.Dagger, UnitCatalog.Hammerman,
-            UnitCatalog.Archer, UnitCatalog.Longbowman, UnitCatalog.Crossbowman, UnitCatalog.SwordCavalry,
+            UnitCatalog.Archer, UnitCatalog.Longbowman, UnitCatalog.Crossbowman,
         };
+
+        /// <summary>기마병영 단추 순서 (숫자 1~6).</summary>
+        private static readonly UnitType[] StableUnits =
+        {
+            UnitCatalog.Scout, UnitCatalog.ScoutCavalry, UnitCatalog.Lancer, UnitCatalog.HorseArcher, UnitCatalog.HeavyCavalry, UnitCatalog.SwordCavalry,
+        };
+
+        /// <summary>이 건물에서 숫자 키로 훈련하는 병종 (병영·기마병영이 아니면 null).</summary>
+        private static UnitType[] TrainUnits(BuildingKind kind)
+            => kind == BuildingKind.Barracks ? BarracksUnits : kind == BuildingKind.Stable ? StableUnits : null;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
@@ -248,6 +258,7 @@ namespace PJ1.Presentation
                 {
                     if (kb.fKey.wasPressedThisFrame) BeginBuild(BuildingKind.Farm);
                     if (kb.bKey.wasPressedThisFrame) BeginBuild(BuildingKind.Barracks);
+                    if (kb.mKey.wasPressedThisFrame) BeginBuild(BuildingKind.Stable);
                     if (kb.vKey.wasPressedThisFrame) BeginBuild(BuildingKind.Storehouse);
                     if (kb.cKey.wasPressedThisFrame) BeginBuild(BuildingKind.CommandCenter);
                     if (kb.gKey.wasPressedThisFrame) BeginBuild(BuildingKind.Fortress);
@@ -265,11 +276,14 @@ namespace PJ1.Presentation
                 if (Battlefield.TrainsCarts(b.Kind) && kb.rKey.wasPressedThisFrame) TrainCart();
                 if (b.Kind == BuildingKind.CommandCenter && kb.eKey.wasPressedThisFrame) ResearchScoutTraining();
                 if (EconomyRules.IsFort(b.Kind) && kb.uKey.wasPressedThisFrame) UpgradeFortress();
-                if (b.Kind == BuildingKind.Barracks)
+                if (TrainUnits(b.Kind) is { } trained)
                 {
                     var digits = new[] { kb.digit1Key, kb.digit2Key, kb.digit3Key, kb.digit4Key, kb.digit5Key, kb.digit6Key, kb.digit7Key, kb.digit8Key };
-                    for (int i = 0; i < BarracksUnits.Length; i++)
-                        if (digits[i].wasPressedThisFrame) Train(BarracksUnits[i]);
+                    for (int i = 0; i < trained.Length; i++)
+                        if (digits[i].wasPressedThisFrame) Train(trained[i]);
+                }
+                if (b.Kind == BuildingKind.Barracks)
+                {
                     if (kb.digit9Key.wasPressedThisFrame) TrainSiege(SiegeKind.Ram);
                     if (kb.digit0Key.wasPressedThisFrame) TrainSiege(SiegeKind.Catapult);
                     var research = new[] { kb.qKey, kb.wKey, kb.eKey };
@@ -375,7 +389,7 @@ namespace PJ1.Presentation
         }
 
         private bool BarracksSelected => Field != null && !HasUnits && _building != Entity.Null && Field.IsBuilding(_building)
-            && Field.BuildingOf(_building).Kind == BuildingKind.Barracks;
+            && TrainUnits(Field.BuildingOf(_building).Kind) != null;
 
         // ── 명령 ─────────────────────────────────────────────
 
@@ -895,7 +909,7 @@ namespace PJ1.Presentation
                     ? $"\n훈련: {(b.Training >= 0 ? Field.QueuedName(_game.PlayerTeam, b.Training) : "-")} {Field.TrainingProgress(_building) * 100f:0}% · 대기 {Field.QueueLength(_building)}/{EconomyRules.MaxQueue}"
                     : "";
                 string title = type.Name;
-                if (b.Kind == BuildingKind.Barracks)
+                if (TrainUnits(b.Kind) != null)
                     queue += $"\n새 병력 → {RallyText(Field.RallySquadOf(_building))} 부대 (사령부 {SquadRules.HomeRadius:0}m 안 부대로만 편입, 없으면 대기)";
                 if (EconomyRules.IsFort(b.Kind))
                 {
@@ -1206,8 +1220,8 @@ namespace PJ1.Presentation
                 var old = GUI.backgroundColor;
                 if (active) GUI.backgroundColor = new Color(0.4f, 1f, 0.4f);
                 // 병영 훈련 버튼은 병종 아이콘(내 스킨의 3D 모델, UnitIcons)을 글자 왼쪽에
-                Texture icon = _building != Entity.Null && !HasUnits && Field.BuildingOf(_building).Kind == BuildingKind.Barracks && i < BarracksUnits.Length
-                    ? UnitIcons.For(BarracksUnits[i]) : HudIcons.ForPanelLabel(label);   // 나머지는 글자로 고른 명령·건물·길 아이콘 (그래픽)
+                Texture icon = _building != Entity.Null && !HasUnits && TrainUnits(Field.BuildingOf(_building).Kind) is { } trained && i < trained.Length
+                    ? UnitIcons.For(trained[i]) : HudIcons.ForPanelLabel(label);   // 나머지는 글자로 고른 명령·건물·길 아이콘 (그래픽)
                 // 버튼은 아이콘 + 이름 + 단축키만 (비용·설명은 마우스를 올리면 설명 상자로)
                 string[] parts = label.Split('\n');
                 string name = parts[0];
@@ -1295,6 +1309,7 @@ namespace PJ1.Presentation
                         _pending == Pending.Build && _buildKind == k, () => BeginBuild(k), HudTip.ForBuilding(BuildingCatalog.Of(k), key)));
                     Build(BuildingKind.Farm, "F");
                     Build(BuildingKind.Barracks, "B");
+                    Build(BuildingKind.Stable, "M");
                     Build(BuildingKind.Storehouse, "V");
                     Build(BuildingKind.CommandCenter, "C");
                     Build(BuildingKind.Fortress, "G");
@@ -1328,13 +1343,15 @@ namespace PJ1.Presentation
                                 .Line($"정찰대 팀당 인원 {scouts.Cap} → {ScoutRules.CapFor(next)}명 (진영 전체, 사령부가 부서져도 남음)")));
                     }
                 }
-                else if (b.Kind == BuildingKind.Barracks)
+                else if (TrainUnits(b.Kind) is { } trained)
                 {
-                    for (int i = 0; i < BarracksUnits.Length; i++)
+                    for (int i = 0; i < trained.Length; i++)
                     {
-                        var t = BarracksUnits[i];
+                        var t = trained[i];
                         list.Add(($"{t.Name}\n({i + 1})", false, () => Train(t), HudTip.ForUnit(t, (i + 1).ToString())));
                     }
+                    if (b.Kind == BuildingKind.Barracks)
+                    {
                     list.Add(($"{SiegeRules.NameOf(SiegeKind.Ram)}\n(9)", false, () => TrainSiege(SiegeKind.Ram), SiegeTip(SiegeKind.Ram, "9")));
                     list.Add(($"{SiegeRules.NameOf(SiegeKind.Catapult)}\n(0)", false, () => TrainSiege(SiegeKind.Catapult), SiegeTip(SiegeKind.Catapult, "0")));
                     for (int i = 0; i < TroopResearch.Groups.Length; i++)
@@ -1346,6 +1363,7 @@ namespace PJ1.Presentation
                             new HudTip($"{TroopResearch.Name(group)} 무기·갑옷 {next}단계", ResearchKeys[i]).WithCost(TroopResearch.CostOf(next))
                                 .Line($"연구 시간 {TroopResearch.SecondsOf(next):0}초")
                                 .Line($"{TroopResearch.Name(group)} 전체 공격 +{TroopResearch.Step * next * 100f:0}% · 받는 피해 -{TroopResearch.Step * next * 100f:0}%")));
+                    }
                     }
                     list.Add(($"편입 부대\n{RallyText(Field.RallySquadOf(_building))}", false, CycleRallySquad,
                         new HudTip("편입 부대").Line($"지금: {RallyText(Field.RallySquadOf(_building))}").Line("누를 때마다 훈련한 병사가 들어갈 부대를 바꿈 (자동 → F1 … F9)")));

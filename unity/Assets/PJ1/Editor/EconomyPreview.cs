@@ -84,9 +84,9 @@ namespace PJ1.EditorTools
             cam.orthographicSize = 20f;
             Shot(cam, target, root, units, buildings, Path.Combine(dir, "economy_plainfort.png"));
 
-            // 1-3) 건물 6종 나란히 (docs/building-design.md 5장: 줌 22·60 에서 윤곽만으로 구분되는지)
+            // 1-3) 건물 7종 나란히 (docs/building-design.md 5장: 줌 22·60 에서 윤곽만으로 구분되는지)
             var row = start + new float2(-20f, 40f);
-            var kinds = new[] { (BuildingKind.CommandCenter, 0f), (BuildingKind.Barracks, 14f), (BuildingKind.Storehouse, 26f), (BuildingKind.Farm, 36f), (BuildingKind.Fortress, 56f), (BuildingKind.PlainFort, 86f) };
+            var kinds = new[] { (BuildingKind.Stable, -13f), (BuildingKind.CommandCenter, 0f), (BuildingKind.Barracks, 14f), (BuildingKind.Storehouse, 26f), (BuildingKind.Farm, 36f), (BuildingKind.Fortress, 56f), (BuildingKind.PlainFort, 86f) };
             foreach (var (kind, x) in kinds)
             {
                 var be = field.SpawnBuilding(kind, game.PlayerTeam, row + new float2(x, 0f));

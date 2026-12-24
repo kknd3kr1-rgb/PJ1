@@ -22,7 +22,7 @@ namespace PJ1.EditorTools
             {
                 HudIcons.Food, HudIcons.Wood, HudIcons.Stone, HudIcons.Skill(SkillKind.Patrol), HudIcons.AutoMark,
                 HudIcons.AttackMove, HudIcons.Stop, HudIcons.DirtRoad, HudIcons.PavedRoad, HudIcons.Upgrade, HudIcons.Rally,
-                HudIcons.Building(BuildingKind.CommandCenter), HudIcons.Building(BuildingKind.Barracks), HudIcons.Building(BuildingKind.Farm),
+                HudIcons.Building(BuildingKind.CommandCenter), HudIcons.Building(BuildingKind.Barracks), HudIcons.Building(BuildingKind.Stable), HudIcons.Building(BuildingKind.Farm),
                 HudIcons.Building(BuildingKind.Storehouse), HudIcons.Building(BuildingKind.Fortress), HudIcons.Building(BuildingKind.PlainFort),
                 HudIcons.Ram, HudIcons.Catapult,
             };

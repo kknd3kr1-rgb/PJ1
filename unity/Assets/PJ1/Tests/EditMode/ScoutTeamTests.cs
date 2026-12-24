@@ -76,13 +76,14 @@ namespace PJ1.Tests
         }
 
         [Test]
-        public void 병영에서_뽑은_정찰병은_부대가_아니라_정찰대로_간다()
+        public void 훈련한_정찰병은_부대가_아니라_정찰대로_간다()
         {
             using var field = new Battlefield(new TerrainMap(100, 100, 2f));
             field.StartEconomy(0, food: 2000f, wood: 1000f, stone: 1000f);
             field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-20, 0));
             var barracks = field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(0, 0));
-            Assert.That(field.Train(barracks, UnitCatalog.Scout), Is.EqualTo(TrainResult.Ok));
+            var stable = field.SpawnBuilding(BuildingKind.Stable, 0, new float2(0, 24));
+            Assert.That(field.Train(stable, UnitCatalog.Scout), Is.EqualTo(TrainResult.Ok));
             Assert.That(field.Train(barracks, UnitCatalog.Swordsman), Is.EqualTo(TrainResult.Ok));
             Run(field, EconomyRules.UnitCost(UnitCatalog.Scout).Seconds + EconomyRules.UnitCost(UnitCatalog.Swordsman).Seconds + 2f);
 

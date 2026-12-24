@@ -298,6 +298,7 @@ namespace PJ1.EditorTools
                       && bt != null && bt.Cost is { } bc && bc.Food == barracks.Cost.Food && bc.Wood == barracks.Cost.Wood && bt.Key == "B",
                     $"명령 버튼 설명 상자: {tips.Count}개, 병영 = {bt}");
                 Check(tips.All(t => t.Tip != null), "명령 버튼마다 설명 상자가 있음");
+                Check(tips.Count <= 16 && tips.Any(t => t.Tip.Title == BuildingCatalog.Stable.Name && t.Tip.Key == "M"), $"일꾼 명령에 기마병영(M), 단추 {tips.Count}개 (16칸까지)");
             }
 
             // 전장 부대 깃발 (graphics-plan 7단계 18번): 부대마다 깃발 하나, 깃발을 누르면 그 부대를 고름
