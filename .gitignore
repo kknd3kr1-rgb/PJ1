@@ -26,3 +26,6 @@ obj/
 
 # graphify 지식 그래프 결과 (python -m graphify update . 로 다시 만듦)
 /graphify-out/
+
+# 파이썬이 자동으로 만드는 폴더 (tools/)
+__pycache__/
