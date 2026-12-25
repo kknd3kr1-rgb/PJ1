@@ -23,6 +23,12 @@ namespace PJ1.Presentation
         /// <summary>Ctrl+숫자 부대 지정.</summary>
         public ControlGroups Groups { get; private set; }
 
+        /// <summary>게임 속도 ×0.5~×2 (13-20). 지금은 모든 판이 AI 상대라 늘 바꿀 수 있다 (대전이 생기면 allowed: false).</summary>
+        public GameSpeed Speed { get; } = new GameSpeed(allowed: true);
+
+        /// <summary>속도를 자동으로 낮췄을 때 화면이 알림을 띄우게 부른다.</summary>
+        public event Action<GameSpeed> SpeedAutoLowered;
+
         /// <summary>마지막 틱 뒤로 흐른 시간 비율 (0~1). 두 틱 사이를 부드럽게 그릴 때 (TickStart → Position).</summary>
         public float TickAlpha => Session?.TickAlpha ?? 0f;
 
@@ -79,19 +85,21 @@ namespace PJ1.Presentation
             if (Session == null) return;
             if (ResultScreen.ShouldFreeze(Battlefield, Session.GameTime)) return;   // 판이 끝나면 멈춘다 (결과 화면 13-19, 진 팀이 사라지는 틱까지는 돌림)
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
-            int ticks = Session.Advance(Time.deltaTime);
+            float gameDt = Speed.GameDt(Time.deltaTime);   // 틱 길이는 그대로, 프레임당 틱 수만 배율만큼 (13-20)
+            int ticks = Session.Advance(gameDt);
             double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             // 멈춤이 시뮬레이션 탓인지 그리기 탓인지 가르려고, 한 프레임 시뮬레이션이 100ms 를 넘으면 남긴다
             if (ms > 100) Debug.Log($"[PlayGame] 시뮬레이션 {ticks}틱에 {ms:F0}ms (게임 시간 {Session.GameTime:F1}초)");
-            AutoSave();
+            if (Time.deltaTime > 0f && Speed.Observe(Time.deltaTime, gameDt, Session.DroppedTime)) SpeedAutoLowered?.Invoke(Speed);
+            AutoSave(gameDt);
         }
 
         private float _sinceSave;
 
-        /// <summary>5분마다 자동 저장 1칸 (설계 13-8). 일시정지 중에는 시간이 흐르지 않고, 끝난 판은 저장하지 않는다.</summary>
-        private void AutoSave()
+        /// <summary>게임 시간 5분마다 자동 저장 1칸 (설계 13-8·13-20). 일시정지 중에는 시간이 흐르지 않고, 끝난 판은 저장하지 않는다.</summary>
+        private void AutoSave(float gameDt)
         {
-            _sinceSave += Time.deltaTime;
+            _sinceSave += gameDt;
             if (_sinceSave < SaveFiles.AutoSaveSeconds) return;
             _sinceSave = 0f;
             if (SaveFiles.AutoSaveOn && !Battlefield.GameOver) SaveFiles.Save(Session, auto: true);

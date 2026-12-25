@@ -102,6 +102,11 @@ namespace PJ1.Presentation
         private Texture2D _graph;
         private float _builtFor = -1f;
         private int _graphMax;
+        private float _graphTotal;   // 그래프 가로 끝 (초)
+        private const int GraphW = 900, GraphH = 210, GraphPad = 6;
+
+        /// <summary>가로축 눈금 간격 (초): 10분까지 1분, 30분까지 5분, 그 뒤 10분.</summary>
+        public static float GridStep(float totalSeconds) => totalSeconds <= 600f ? 60f : totalSeconds <= 1800f ? 300f : 600f;
         private GUIStyle _title, _label, _small, _button, _cell;
         private float _styleScale = -1f;
 
@@ -124,7 +129,7 @@ namespace PJ1.Presentation
 
             float w = Mathf.Min(1180f * scale, screenW - 20f), rowH = 30f * scale;
             float graphH = 210f * scale;
-            float h = 20f * scale + 44f * scale + 28f * scale + rowH * (1 + _rows.Count) + 16f * scale + 22f * scale + graphH + 20f * scale + 44f * scale + 20f * scale;
+            float h = 20f * scale + 44f * scale + 28f * scale + rowH * (1 + _rows.Count) + 16f * scale + 22f * scale + graphH + 20f * scale + 18f * scale + 44f * scale + 20f * scale;
             var box = new Rect((screenW - w) * 0.5f, (screenH - h) * 0.5f, w, h);
             HudArt.Panel(box, scale);
             float x = box.x + 20f * scale, y = box.y + 20f * scale, cw = w - 40f * scale;
@@ -155,14 +160,40 @@ namespace PJ1.Presentation
 
             GUI.Label(new Rect(x, y, cw, 22f * scale), $"전투 병력 (최대 {_graphMax}기, 가로 = 게임 시간 분)", _small);
             y += 22f * scale;
-            if (_graph != null) GUI.DrawTexture(new Rect(x, y, cw, graphH), _graph);
-            y += graphH + 20f * scale;
+            if (_graph != null)
+            {
+                var g = new Rect(x, y, cw, graphH);
+                GUI.DrawTexture(g, _graph);
+                DrawAxes(g, scale);
+            }
+            y += graphH + 18f * scale + 20f * scale;
 
             float bw = 220f * scale, bh = 44f * scale;
             int action = 0;
             if (GUI.Button(new Rect(box.center.x - bw - 10f * scale, y, bw, bh), "첫 화면으로", _button)) action = 1;
             if (GUI.Button(new Rect(box.center.x + 10f * scale, y, bw, bh), "계속 보기", _button)) action = 2;
             return action;
+        }
+
+        /// <summary>그래프 눈금 글자: 아래 = 분 (세로 줄 자리), 왼쪽 안쪽 = 병력 (가로 줄 자리, 0 은 뺌).</summary>
+        private void DrawAxes(Rect g, float scale)
+        {
+            float inner = (GraphW - 2f * GraphPad) / GraphW * g.width, left = g.x + GraphPad / (float)GraphW * g.width;
+            float lw = 40f * scale, lh = 18f * scale;
+            var minuteStyle = new GUIStyle(_small) { alignment = TextAnchor.UpperCenter };
+            float step = GridStep(_graphTotal);
+            for (float m = 0f; m <= _graphTotal + 0.5f; m += step)
+            {
+                float gx = left + m / _graphTotal * inner;
+                GUI.Label(new Rect(gx - lw * 0.5f, g.yMax + 1f * scale, lw, lh), $"{Mathf.RoundToInt(m / 60f)}", minuteStyle);
+            }
+            var countStyle = new GUIStyle(_small) { alignment = TextAnchor.MiddleLeft };
+            float bottom = g.yMax - GraphPad / (float)GraphH * g.height, height = (GraphH - 2f * GraphPad) / GraphH * g.height;
+            for (int k = 1; k <= 4; k++)
+            {
+                float gy = bottom - k / 4f * height;
+                GUI.Label(new Rect(g.x + 4f * scale, gy - (k == 4 ? 0f : lh), 80f * scale, lh), $"{Mathf.RoundToInt(_graphMax * k / 4f)}", countStyle);
+            }
         }
 
         /// <summary>둘러보는 중: 위쪽 가운데 "결과 보기" 단추 (누르면 true).</summary>
@@ -193,18 +224,22 @@ namespace PJ1.Presentation
             }
         }
 
-        /// <summary>그래프 그림을 한 번 만든다: 5분마다 세로 줄, 팀 색 꺾은선 (두 픽셀 굵기).</summary>
+        /// <summary>그래프 그림을 한 번 만든다: 눈금(<see cref="GridStep"/>)마다 세로 줄, 팀 색 꺾은선 (두 픽셀 굵기).</summary>
         private void BuildGraph(List<ResultRow> rows, float endSeconds)
         {
-            const int W = 900, H = 210, Pad = 6;
+            const int W = GraphW, H = GraphH, Pad = GraphPad;
             if (_graph == null) _graph = new Texture2D(W, H, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
             var px = new Color32[W * H];
             var bg = new Color32(18, 16, 12, 200);
             for (int i = 0; i < px.Length; i++) px[i] = bg;
             _graphMax = Mathf.Max(10, rows.Count == 0 ? 0 : rows.Max(r => r.Points.Count == 0 ? 0 : r.Points.Max()));
+            // 가로 끝 = 판 길이와 점이 덮는 길이 중 긴 쪽 (점이 오른쪽 끝에 몰리지 않게)
             float total = Mathf.Max(endSeconds, GameStatsRules.SampleSeconds);
+            foreach (var r in rows) total = Mathf.Max(total, r.Points.Count * r.PointSeconds);
+            _graphTotal = total;
             var grid = new Color32(70, 64, 52, 255);
-            for (float m = 300f; m < total; m += 300f)   // 5분마다
+            float step = GridStep(total);
+            for (float m = step; m < total; m += step)   // 눈금마다 세로 줄
             {
                 int gx = Pad + Mathf.RoundToInt(m / total * (W - 2 * Pad));
                 for (int gy = 0; gy < H; gy++) px[gy * W + gx] = grid;

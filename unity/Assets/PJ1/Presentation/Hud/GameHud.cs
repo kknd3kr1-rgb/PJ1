@@ -225,9 +225,17 @@ namespace PJ1.Presentation
                 _building = Entity.Null;
                 _cursorHint = null;
             }
+            else if (OptionsMenu.Paused)   // 일시정지 중에는 보기만 (13-20): ESC·Pause·속도 키만 받고 명령·고르기는 안 함
+            {
+                HandleSpeedKeys();
+                var kb = Keyboard.current;
+                if (kb != null && kb.escapeKey.wasPressedThisFrame) OptionsMenu.Toggle();
+                _cursorHint = null;
+            }
             else
             {
                 if (Mouse.current != null) Takes(Mouse.current.position.ReadValue());   // 이번 프레임 판정을 먼저 정해 둔다 (선택 쪽과 같은 답)
+                HandleSpeedKeys();
                 HandleKeys();
                 HandleSquadKeys();
                 HandleMouse();
@@ -250,7 +258,32 @@ namespace PJ1.Presentation
             _rts = cam != null ? cam.GetComponent<RtsCameraController>() : null;
             _white = Texture2D.whiteTexture;
             AttachAlerts();   // 경고 알림 (13-15)
+            game.SpeedAutoLowered -= OnSpeedAutoLowered;
+            game.SpeedAutoLowered += OnSpeedAutoLowered;
         }
+
+        private void OnSpeedAutoLowered(GameSpeed speed) => Notice($"화면이 느려 속도를 {GameSpeed.FactorText(speed.Factor)} 로 낮춤");
+
+        /// <summary>
+        /// 게임 속도 (13-20): Pause 키 = 일시정지/풀기, + (= 키·숫자판 +) 한 단계 빠르게, - (숫자판 - 포함) 한 단계 느리게.
+        /// 설계의 F3 는 부대 3 키(F1~F9)와 겹쳐 쓰지 않는다. 옵션창이 열려 있으면 받지 않는다.
+        /// </summary>
+        private void HandleSpeedKeys()
+        {
+            var kb = Keyboard.current;
+            if (kb == null || OptionsMenu.IsOpen) return;
+            if (kb.pauseKey.wasPressedThisFrame) OptionsMenu.SetPaused(!OptionsMenu.Paused);
+            bool faster = kb.equalsKey.wasPressedThisFrame || kb.numpadPlusKey.wasPressedThisFrame;
+            bool slower = kb.minusKey.wasPressedThisFrame || kb.numpadMinusKey.wasPressedThisFrame;
+            if (!faster && !slower) return;
+            var speed = _game.Speed;
+            if (!speed.Allowed) { Notice("이 판에서는 속도를 바꿀 수 없음"); return; }
+            if (faster ? speed.Faster() : speed.Slower()) Notice($"게임 속도 {GameSpeed.FactorText(speed.Factor)}");
+        }
+
+        /// <summary>위쪽 가운데 속도 글자 (알림이 없을 때): "속도 ×1.5", 자동으로 낮췄으면 표시.</summary>
+        public static string SpeedText(GameSpeed speed)
+            => $"속도 {GameSpeed.FactorText(speed.Factor)}{(speed.AutoLowered ? " <color=#ffb060>(느려서 낮춤)</color>" : "")}";
 
         private void HandleKeys()
         {
@@ -854,6 +887,8 @@ namespace PJ1.Presentation
             DrawResources(r);
             if (_noticeTimer > 0f && _notice != null)
                 GUI.Label(new Rect(r.width * 0.5f - 150f * Scale, 0f, 300f * Scale, r.height - 4f * Scale), $"<color=#ffd060>{_notice}</color>", _lineCenter);
+            else if (_game.Speed.Allowed)   // 지금 게임 속도 (13-20)
+                GUI.Label(new Rect(r.width * 0.5f - 150f * Scale, 0f, 300f * Scale, r.height - 4f * Scale), SpeedText(_game.Speed), _lineCenter);
         }
 
         /// <summary>오른쪽 위 자원: [식량 아이콘] 식량/최대  [나무] 나무  [돌] 돌 (글 내용은 <see cref="ResourceText"/> 와 같다).</summary>

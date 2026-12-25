@@ -34,7 +34,7 @@ namespace PJ1.Presentation
             if (Paused && !_open)   // 일시정지 중임을 화면 위에 알린다
             {
                 Styles();
-                GUI.Label(new Rect(0, 40f * S, GameHud.ScreenWidth, 40f * S), "일시정지 — ESC 로 옵션", new GUIStyle(_title) { alignment = TextAnchor.MiddleCenter });
+                GUI.Label(new Rect(0, 40f * S, GameHud.ScreenWidth, 40f * S), "일시정지 — Pause 키로 풀기, ESC 로 옵션", new GUIStyle(_title) { alignment = TextAnchor.MiddleCenter });
             }
             if (!_open) return;
             Styles();

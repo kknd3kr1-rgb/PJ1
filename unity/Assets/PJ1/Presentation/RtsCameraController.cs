@@ -80,6 +80,12 @@ namespace PJ1.Presentation
             var kb = Keyboard.current;
             var mouse = Mouse.current;
             float dt = Time.unscaledDeltaTime;
+            if (OptionsMenu.Paused)   // 일시정지 중에는 보기만 (13-20): 화면 이동·회전·줌 안 함
+            {
+                _rotateStart = null;
+                _rotating = false;
+                return;
+            }
 
             if (mouse != null) RotateByRightDrag(mouse);
 

@@ -394,6 +394,18 @@ namespace PJ1.EditorTools
                 Check(Time.timeScale == 0f && OptionsMenu.Paused, $"일시정지 → 시간 멈춤 (timeScale {Time.timeScale})");
                 OptionsMenu.SetPaused(false);
                 Check(Time.timeScale == 1f && !OptionsMenu.Paused, $"계속 → 시간 흐름 (timeScale {Time.timeScale})");
+                // 게임 속도 (13-20): ×2 면 같은 실제 시간에 틱이 두 배, 다시 ×1 로
+                {
+                    var speed = game.Speed;
+                    Check(speed.Allowed && speed.Factor == 1f, $"게임 속도 기본 ×1 (바꿀 수 있음 {speed.Allowed})");
+                    speed.Faster(); speed.Faster();
+                    int t0 = game.Battlefield.TickNumber;
+                    for (int i = 0; i < 30; i++) game.Session.Advance(speed.GameDt(1f / 60f));
+                    int fastTicks = game.Battlefield.TickNumber - t0;
+                    Check(speed.Factor == 2f && fastTicks >= 58 && fastTicks <= 62, $"속도 ×2 → 실제 0.5초에 {fastTicks}틱 (60 기대)");
+                    speed.Slower(); speed.Slower();
+                    Check(speed.Factor == 1f, $"속도 되돌림 ×{speed.Factor}");
+                }
                 bool shadows0 = GraphicsOptions.Shadows; int quality0 = GraphicsOptions.Quality;
                 GraphicsOptions.SetShadows(false);
                 Check(Shader.GetGlobalFloat("_PJ1ShadowsOff") == 1f, "그림자 끄기 → 전역 _PJ1ShadowsOff = 1");

@@ -53,6 +53,7 @@ namespace PJ1.EditorTools
             bool outlines = System.Array.IndexOf(args, "-outlines") >= 0;   // 진형 덩어리 테두리 (graphics-plan 7단계 19번)
             bool rear = System.Array.IndexOf(args, "-rear") >= 0;   // 후방 피격 표시 (기획 할당 ④)
             bool presets = System.Array.IndexOf(args, "-presets") >= 0;   // 부대 프리셋 창 두 개 (게임 중 P, 게임 시작 전 설정)
+            bool result = System.Array.IndexOf(args, "-result") >= 0;   // 게임 끝 결과 화면 (13-19): 결과 창·계속 보기
             var game = PlayGame.Create(new PlaySession.Options { Seed = 12345, Teams = 2, UnitsPerTeam = cards ? 2000 : banners || outlines || rear ? 0 : 200 }, cam);
             var field = game.Battlefield;
             var root = PresentationBootstrap.Attach(cam, field, game.PlayerTeam, out var units);
@@ -90,9 +91,10 @@ namespace PJ1.EditorTools
                 Debug.Log($"[HudPreview] {name} → 마우스 {mouse}, 설명 상자: {tip}");
             }
 
-            if (cards || banners || outlines || rear || presets)
+            if (cards || banners || outlines || rear || presets || result)
             {
-                if (presets) Presets(game, hud, target, dir, Shot);
+                if (result) Result(game, hud, Shot);
+                else if (presets) Presets(game, hud, target, dir, Shot);
                 else if (cards) Cards(game, hud, onGui, scale, W, H, Shot);
                 else if (rear) Rear(game, cam, Shot);
                 else if (outlines) Outlines(game, root.GetComponentInChildren<TerrainRenderer>(), cam, Shot);
@@ -127,6 +129,27 @@ namespace PJ1.EditorTools
             Object.DestroyImmediate(game.gameObject);
             Object.DestroyImmediate(camObject);
             target.Release();
+        }
+
+        /// <summary>
+        /// 게임 끝 결과 화면 (13-19): 30초 기록을 미리 채운 뒤 팀 1 사령부·건물을 무너뜨려 판을 끝내고
+        /// ① 결과 창(표·꺾은선) ② "계속 보기" 뒤 위쪽 "결과 보기" 단추를 찍는다.
+        /// </summary>
+        static void Result(PlayGame game, GameHud hud, System.Action<string, Vector2> shot)
+        {
+            var field = game.Battlefield;
+            for (int i = 0; i < 40; i++)   // 20분 판처럼 보이게: 팀 0 은 꾸준히 늘고 팀 1 은 중간에 무너짐
+            {
+                field.StatsOf(0)?.AddSample(20 + i * 6);
+                field.StatsOf(1)?.AddSample(i < 28 ? 25 + i * 5 : math.max(0, 160 - (i - 28) * 14));
+            }
+            foreach (var b in field.BuildingsOf(1)) field.EntityManager.SetComponentData(b, new Health { Value = 0f });
+            int limit = (int)((VictoryRules.CommandGraceSeconds + 5f) / SimTime.TickSeconds);
+            for (int i = 0; i < limit && !field.GameOver; i++) game.Session.Tick();
+            Debug.Log($"[HudPreview] 결과 화면: 판 끝 {field.GameOver}, 이긴 팀 {field.Winner}");
+            shot("result_open", new Vector2(-100, -100));
+            hud.Result.Dismiss();
+            shot("result_watching", new Vector2(-100, -100));
         }
 
         /// <summary>

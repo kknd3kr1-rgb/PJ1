@@ -74,6 +74,7 @@ namespace PJ1.Presentation
         {
             var kb = Keyboard.current;
             if (kb == null || Field == null || _game.Selection == null) return;
+            if (OptionsMenu.Paused) return;   // 일시정지 중에는 보기만 (13-20): 부대 고르기·카메라 점프 안 함
             bool ctrl = kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed;
             bool shift = kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed;
             for (int i = 0; i < Count; i++)
