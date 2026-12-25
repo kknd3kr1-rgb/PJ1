@@ -23,6 +23,7 @@
 ## 명령
 - 테스트 (EditMode): `unity\` 에서 `C:\Users\user\UnityCLI\bin\unity.exe test . --mode EditMode -o <결과.xml>` → NUnit XML 의 `total/passed/failed` 를 본다.
 - 에디터 메서드 실행: `unity run` 은 `-quit` 을 붙여 비동기 작업(패키지 추가 등)이 끝나기 전에 닫힌다. 그런 작업은 `Unity.exe -batchmode -nographics -projectPath <unity 폴더> -executeMethod <메서드> -logFile <로그>` 로 직접 실행하고, 메서드가 끝날 때 `EditorApplication.Exit` 을 부른다.
+- 두 번째 실행 줄 (사용자 결정 2026-12-25): 복사본 `unity-2\` (git 에 안 올림, `.git/info/exclude`, Defender 예외 등록됨)는 기획·밸런스 세션이 돌린다. 돌리기 전 맞추기: `robocopy unity\Assets unity-2\Assets /MIR` (Packages·ProjectSettings 도 같이). 시험: `Unity.exe -batchmode -nographics -projectPath unity-2 -runTests -testPlatform EditMode -testFilter <이름> -testResults <xml> -logFile <로그>`. 동시에 두 개까지(메모리 15GB), 성능 측정은 혼자 돌 때만.
 - 패키지 추가·제거: `Assets/PJ1/Editor/PackageSetup.cs` 의 목록을 고치고 위 방식으로 `PJ1.EditorTools.PackageSetup.Run` 실행.
 - 주의: 패키지 설치 중 `EPERM ... rename` 이 나면 파일 잠금(백신 등)에 의한 일시 오류다. 그대로 다시 실행하면 된다.
 
