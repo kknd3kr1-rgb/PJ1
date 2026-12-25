@@ -19,8 +19,9 @@ namespace PJ1.Simulation
         /// <summary>적이 보급망 끝에서 이 거리 안이면 바로 공격한다 (저장소 반경 1개).</summary>
         public const float AdvanceReach = 30f;
 
-        /// <summary>전진 지점에서 보급원이 늘지 않은 채 이만큼 기다리면 그냥 공격한다.</summary>
-        public const float AdvanceMaxWait = 90f;
+        /// <summary>전진 지점에서 보급원이 늘지 않은 채 이만큼 기다리면 그냥 공격한다.
+        /// 90 → 45 (기획·밸런스 2026-12-26, 새 경제 재측정 balance-ai-econ2: 6판 중 5판이 30분 안에 안 끝나고 부대별 전진 멈춤이 많음 — 보통 63~114·어려움 105~245, 효과는 재측정으로 확인).</summary>
+        public const float AdvanceMaxWait = 45f;
 
         /// <summary>앞 정찰 수.</summary>
         public const int ForwardScouts = 2;
