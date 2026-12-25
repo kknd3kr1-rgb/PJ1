@@ -78,7 +78,7 @@ namespace PJ1.Tests
         }
 
         [Test]
-        public void 저장소_상한은_4개다()
+        public void 저장소_상한은_6개다()
         {
             using var field = Setup(150f);
             for (int i = 0; i < TeamAi.MaxAllStorehouses; i++) field.SpawnBuilding(BuildingKind.Storehouse, 0, Home + new float2(-25 + i * 12, -32));

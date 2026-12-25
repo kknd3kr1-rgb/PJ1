@@ -13,8 +13,8 @@ namespace PJ1.Simulation
     /// </summary>
     public sealed partial class TeamAi
     {
-        /// <summary>저장소 상한 (식량용 + 전선, 짓는 중 포함).</summary>
-        public const int MaxAllStorehouses = 4;
+        /// <summary>저장소 상한 (식량용 + 전선, 짓는 중 포함). 단계 전진(13-17, 사용자 결정 2026-12-24)으로 4 → 6.</summary>
+        public const int MaxAllStorehouses = 6;
 
         /// <summary>보급원 반경 끝에서 저장소 반경의 이 배만큼 더 나가 짓는다 (나머지 0.2배만큼 반경이 겹친다).</summary>
         public const float FrontStep = 0.8f;

@@ -81,7 +81,8 @@ namespace PJ1.Tests
             using var _ = field;
             Enemies(field, 1, new float2(60, 60));
             field.SpawnBuilding(BuildingKind.Storehouse, 1, new float2(60, -70));
-            var ai = new TeamAi(field, 0) { Difficulty = difficulty };
+            // 목표 고르기만 본다: 단계 전진(13-17)은 끔 (먼 목표면 보급 끝 +15m 에서 멈추므로, AiAdvanceTests 몫)
+            var ai = new TeamAi(field, 0) { Difficulty = difficulty, AllowFrontStorehouses = false };
             ai.Think();
             float y = army.Average(u => field.OrderOf(u).Slot.y);
             Assert.That(y, difficulty == AiDifficulty.Hard ? Is.LessThan(-30f) : Is.GreaterThan(30f));

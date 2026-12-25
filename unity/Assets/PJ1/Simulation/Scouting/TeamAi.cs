@@ -227,9 +227,10 @@ namespace PJ1.Simulation
             {
                 if (u.Team != Team) continue;
                 if (!u.Stats.IsScout && !IsWorker(u)) army++;
-                if (u.Strategy.AutoExplore) explorers++;
+                if (u.Strategy.AutoExplore || _forwardScouts.ContainsKey(u.Entity)) explorers++;   // 앞 정찰(13-17)도 정찰 수에 든다
             }
             bool hasArmy = army >= RecallArmySize;
+            if (!hasArmy) _forwardScouts.Clear();   // 본대가 거의 없으면 앞 정찰도 싸우러 간다
             var idle = new List<UnitView>();
             var scoutRoster = _world.ScoutsOf(Team);
 
@@ -243,6 +244,10 @@ namespace PJ1.Simulation
                     int cell = CellOf(unit.Position);
                     cells.TryGetValue(cell, out var e);
                     cells[cell] = (e.Sum + unit.Position, e.Count + 1);
+                }
+                else if (_forwardScouts.ContainsKey(unit.Entity))
+                {
+                    // 앞 정찰 (13-17): ManageForwardScouts 가 따로 움직인다
                 }
                 else if (scoutRoster.TeamOf(unit.Entity) is ScoutTeam scoutTeam)
                 {
@@ -292,11 +297,15 @@ namespace PJ1.Simulation
             ManageFortresses(idle, units);
 
             // 실제 게임 모드: 요충지를 먼저 확보하고, 그 자리 병력은 남겨 둔다
+            // 단계 전진(13-17): 바깥 전선 저장소에도 수비대를 남긴다 (요충지 주둔과 같은 표시)
+            var garrison = new Dictionary<Entity, float2>();
             if (SeizeStrategicPoints && _world.Strategic != null && hasArmy)
-                AssignGarrisons(_world.Strategic, idle, units);
-            else if (SeizeStrategicPoints)
+                AssignGarrisons(_world.Strategic, idle, units, garrison);
+            if (Advances && hasArmy)
+                GuardFrontStorehouses(idle, units, garrison);
+            if (SeizeStrategicPoints || Advances)
                 foreach (var u in units)   // 본대가 줄면 주둔을 풀어 남은 적을 끝까지 찾게 한다
-                    if (u.Team == Team) _world.SetGarrison(u.Entity, null);
+                    if (u.Team == Team) _world.SetGarrison(u.Entity, garrison.TryGetValue(u.Entity, out var point) ? point : (float2?)null);
 
             var roster = _world.SquadsOf(Team);
             var idleCells = new Dictionary<int, List<UnitView>>();   // 부대 밖 유닛은 칸별, 부대는 부대별 (키 -1 - 부대 번호)
@@ -308,8 +317,18 @@ namespace PJ1.Simulation
             }
             bool defending = Outnumbered(army, units);   // 어려움: 병력이 모자라면 본진 근처 적만 막는다 (TeamAiDifficulty.cs)
             if (defending) KeepOnlyNearHome(enemyCells);
-            if (enemyCells.Count == 0 || HoldsArmy(army)) return;   // 경제가 있으면 본대가 모일 때까지 집에서 기다린다
+            if (enemyCells.Count == 0 || HoldsArmy(army))   // 경제가 있으면 본대가 모일 때까지 집에서 기다린다
+            {
+                EndAdvance(false);
+                if (hasArmy) ManageForwardScouts(units);
+                return;
+            }
             if (!defending) SendSiege();
+
+            // 단계 전진 (13-17, TeamAiAdvance.cs): 보급망에서 먼 적에게는 보급망 끝까지만 나간다
+            var sources = _world.SupplySourcesOf(Team);
+            bool advancing = !defending && AdvanceAllowed(sources);
+            bool held = false;
 
             var ordersByTarget = new Dictionary<int, List<Entity>>();
             var squadsByTarget = new Dictionary<int, int>();   // 어려움: 같은 적을 치는 부대 순서 (TeamAiFlank.cs)
@@ -338,7 +357,15 @@ namespace PJ1.Simulation
                     var enemyAt = enemyCells[bestCell].Sum / enemyCells[bestCell].Count;
                     var supply = defending ? null : SupplyTarget(center, math.sqrt(best));
                     var goal = supply ?? enemyAt;
-                    if (_difficulty == AiDifficulty.Hard && !defending && supply == null)
+                    bool stepped = false;
+                    if (advancing)
+                    {
+                        var step = AdvanceGoal(sources, goal);
+                        stepped = math.any(step != goal);
+                        held |= stepped;
+                        goal = step;
+                    }
+                    if (_difficulty == AiDifficulty.Hard && !defending && supply == null && !stepped)
                     {
                         squadsByTarget.TryGetValue(bestCell, out int order);
                         squadsByTarget[bestCell] = order + 1;
@@ -361,17 +388,26 @@ namespace PJ1.Simulation
             {
                 var ids = ordersByTarget[target];
                 var e = enemyCells[target];
-                _world.IssueAttackMove(ids, e.Sum / e.Count);
+                var at = e.Sum / e.Count;
+                if (advancing)
+                {
+                    var step = AdvanceGoal(sources, at);
+                    held |= math.any(step != at);
+                    at = step;
+                }
+                _world.IssueAttackMove(ids, at);
                 OrdersIssued++;
                 UnitsOrdered += ids.Count;
             }
+            if (idleCells.Count > 0) EndAdvance(held);   // 대기 부대가 없던 판단(모두 가는 중)은 기다림 시계를 그대로 둔다
+            if (hasArmy) ManageForwardScouts(units);
         }
 
         /// <summary>
         /// 아는 요충지 중 확보할 곳을 고르고(자기 본대 중심에서 가까운 순, 고지는 단계만큼 우대), 모자란 주둔 병력을
         /// 가까운 대기 유닛으로 채운다. 이미 그 자리에 있는 대기 유닛은 주둔 병력으로 남기고 idle 에서 뺀다.
         /// </summary>
-        void AssignGarrisons(StrategicPoints strategic, List<UnitView> idle, IReadOnlyList<UnitView> units)
+        void AssignGarrisons(StrategicPoints strategic, List<UnitView> idle, IReadOnlyList<UnitView> units, Dictionary<Entity, float2> garrison)
         {
             var own = units.Where(u => u.Team == Team).ToList();
             var armyUnits = own.Where(u => !u.Stats.IsScout).ToList();
@@ -388,7 +424,7 @@ namespace PJ1.Simulation
                 .ToList();
             float r2 = StrategicPoints.HoldRadius * StrategicPoints.HoldRadius;
             var idleSet = new HashSet<Entity>(idle.Select(u => u.Entity));
-            var garrison = new Dictionary<Entity, float2>();   // 이번에 고른 요충지 병력만 다시 표시한다
+            // garrison: 이번에 고른 요충지 병력만 넣는다 (표시는 Think 에서 한 번에)
 
             foreach (var p in known)
             {
@@ -426,8 +462,6 @@ namespace PJ1.Simulation
                 GarrisonUnitsSent += go.Count;
                 OrdersIssued++;
             }
-            foreach (var u in own)
-                _world.SetGarrison(u.Entity, garrison.TryGetValue(u.Entity, out var point) ? point : (float2?)null);
             idle.RemoveAll(u => !idleSet.Contains(u.Entity));
         }
 
