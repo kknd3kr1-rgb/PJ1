@@ -20,14 +20,25 @@ namespace PJ1.Tests
             return n;
         }
 
-        /// <summary>시드 100개 × 4팀: 모든 시작 자리의 사령부 60m 안에 돌 칸이 있고, 숲 보장도 그대로다.</summary>
+        /// <summary>
+        /// 보장 전에 돌이 모자랐던 시드 가운데 고른 것 (유니티 밖 측정 2026-12-24, 4팀 기준 100개 중 81개 시드가 모자람):
+        /// 3·30·41 = 네 자리 중 세 곳이 모자람, 72·86·92 = 돌이 조금 있지만 기준 미만, 67 = 둘레가 숲뿐인 자리, 7 = 숲 보장이 띠 하나로는 실패하던 시드.
+        /// </summary>
+        static readonly int[] SampleSeeds = { 3, 7, 30, 41, 67, 72, 86, 92 };
+
+        /// <summary>
+        /// 시드 × 4팀: 모든 시작 자리의 사령부 60m 안에 돌 칸이 있고, 숲 보장도 그대로다.
+        /// 보통은 고른 시드 8개만 돌고(몇 초), 환경 변수 PJ1_FULL_MAP_SCAN=1 이면 시드 1~100 전체를 돈다(약 1분).
+        /// </summary>
         [Test]
         public void 시드_100개_모든_시작_자리에_돌이_있다()
         {
+            bool full = System.Environment.GetEnvironmentVariable("PJ1_FULL_MAP_SCAN") == "1";
+            var seeds = full ? Enumerable.Range(1, 100).ToArray() : SampleSeeds;
             const float o = 153.6f;
             var zones = new[] { new float2(-o, o), new float2(o, -o), new float2(o, o), new float2(-o, -o) }.Select(c => (c, 30f)).ToArray();
             var missing = new System.Collections.Generic.List<string>();
-            for (int seed = 1; seed <= 100; seed++)
+            foreach (int seed in seeds)
             {
                 var map = MapGenerator.Generate(new MapGenOptions { Width = 512, Height = 512, Seed = seed, MountainStepCells = 3, FlatZones = zones });
                 Assert.That(MapGenerator.LastStartStoneShortZones, Is.EqualTo(0), $"시드 {seed}: 돌을 못 심은 시작 자리");
