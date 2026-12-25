@@ -25,8 +25,16 @@ namespace PJ1.Tests
     {
         const float Budget = 10000f;
 
+        /// <summary>
+        /// 병종 비용 점수. 환경 변수 PJ1_SIMCOST_POINTS="archer=75,longbow=80" 로 게임 코드는 그대로 두고 측정 안에서만 값을 바꿔 본다.
+        /// </summary>
         public static float Points(UnitType t)
         {
+            foreach (var part in (Environment.GetEnvironmentVariable("PJ1_SIMCOST_POINTS") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var kv = part.Split('=');
+                if (kv[0].Trim() == t.Key) return float.Parse(kv[1], CultureInfo.InvariantCulture);
+            }
             var c = EconomyRules.UnitPrice(t);
             return c.Food + c.Wood + c.Stone;
         }
@@ -97,6 +105,8 @@ namespace PJ1.Tests
             var md = new StringBuilder();
             var ov = Environment.GetEnvironmentVariable("PJ1_SIM_OVERRIDE");
             if (!string.IsNullOrWhiteSpace(ov)) md.Append($"> 측정 안에서만 바꾼 능력치: `{ov}`\n\n");
+            var prices = Environment.GetEnvironmentVariable("PJ1_SIMCOST_POINTS");
+            if (!string.IsNullOrWhiteSpace(prices)) md.Append($"> 측정 안에서만 바꾼 비용 점수: `{prices}`\n\n");
             md.Append($"# 같은 비용 대결 (들판 정면, 비용 점수 {Budget:0} 씩 = 검병 100기 값, 시드 {seeds.Count}개 × 좌우 2판)\n\n");
             md.Append("칸 = 이긴 쪽이 처음 수의 몇 % 로 남았나 (양수 = 우리 쪽, 음수 = 상대 쪽), 괄호는 우리 승률. 비용이 맞으면 0 에 가깝고 승률은 반반.\n\n");
             md.Append("| 우리 \\ 상대 | " + string.Join(" | ", types.Select(t => t.Name)) + " | 비용 대비 효율 |\n");

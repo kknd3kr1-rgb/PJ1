@@ -79,13 +79,12 @@ namespace PJ1.Tests
         }
 
         [Test]
-        public void 사령부를_잃은_AI_는_일꾼으로_새_사령부를_짓는다()
+        public void 사령부를_잃은_AI_는_남은_것_근처에_새_사령부를_짓는다()
         {
             using var field = new Battlefield(new TerrainMap(100, 100, 2f));
             field.StartEconomy(0, food: 2000f, wood: 1000f, stone: 1000f);
             var scout = field.Spawn(UnitCatalog.Scout, 0, new float2(-40, 0));   // 둘레 탐색
             field.Stop(new[] { scout });
-            for (int i = 0; i < 3; i++) field.Spawn(UnitCatalog.Worker, 0, new float2(-40 + i * 2f, -4));
             Run(field, 0.2f);
             var ai = new TeamAi(field, 0);
             Run(field, 1f);
@@ -93,13 +92,13 @@ namespace PJ1.Tests
             Assert.That(ai.CommandCentersRebuilt, Is.EqualTo(1));
             var cc = field.BuildingsOf(0).Where(b => field.BuildingOf(b).Kind == BuildingKind.CommandCenter).ToList();
             Assert.That(cc.Count, Is.EqualTo(1));
-            Assert.That(math.distance(field.PositionOf(cc[0]), new float2(-38, -4)), Is.LessThan(50f), "일꾼들 근처");
+            Assert.That(math.distance(field.PositionOf(cc[0]), new float2(-40, 0)), Is.LessThan(50f), "남은 유닛 근처");
             for (int s = 0; s < 200 && !field.BuildingOf(cc[0]).Complete; s++)
             {
                 Run(field, 1f);
                 ai.Think();
             }
-            Assert.That(field.BuildingOf(cc[0]).Complete, Is.True, "일꾼이 가서 다 지음");
+            Assert.That(field.BuildingOf(cc[0]).Complete, Is.True, "다 지음");
         }
     }
 }

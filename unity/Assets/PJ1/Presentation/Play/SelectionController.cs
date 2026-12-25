@@ -12,7 +12,7 @@ namespace PJ1.Presentation
     /// 유닛 선택과 명령 (Godot SelectionController 의 1차 옮김).
     /// · 왼쪽 드래그: 사각형 안 내 유닛 선택 (Shift: 더하기) · 왼쪽 클릭: 가까운 내 유닛 하나 (Shift: 더하기/빼기)
     /// · 오른쪽 클릭(누른 뒤 끌지 않고 뗌): 적 위면 공격, 땅이면 이동. 좌우로 끌면 카메라 회전(<see cref="RtsCameraController"/>)이라 명령하지 않는다
-    /// · A 다음 왼쪽 클릭: 공격 이동 · S: 정지 · Esc: A 취소 · Ctrl+A: 전군 선택 (일꾼 빼고 내 병력 전부)
+    /// · A 다음 왼쪽 클릭: 공격 이동 · S: 정지 · Esc: A 취소 · Ctrl+A: 전군 선택 (보급 수레 빼고 내 병력 전부)
     /// 실제 마우스·키보드 처리는 <see cref="Update"/> 에만 있고, 판정·명령은 화면 좌표를 받는 공개 메서드라
     /// 자동 테스트가 마우스 없이 같은 경로를 부른다.
     /// </summary>
@@ -133,11 +133,11 @@ namespace PJ1.Presentation
         /// <summary>선택이 바뀔 때마다 오르는 번호 (HUD 가 부대 단위로 넓힐 때를 알기 위해).</summary>
         public int Version { get; private set; }
 
-        /// <summary>전군 선택: 일꾼을 뺀 내 병력 전부를 고른다. 고른 수를 돌려준다.</summary>
+        /// <summary>전군 선택: 보급 수레를 뺀 내 병력 전부를 고른다. 고른 수를 돌려준다.</summary>
         public int SelectArmy()
         {
             SetSelection(Field.Units()
-                .Where(u => u.Team == _game.PlayerTeam && u.Core.TypeId != UnitCatalog.Worker.Id && u.Core.TypeId != SupplyCartRules.TypeId)
+                .Where(u => u.Team == _game.PlayerTeam && u.Core.TypeId != SupplyCartRules.TypeId)
                 .Select(u => u.Entity));
             return _selected.Count;
         }
@@ -182,13 +182,7 @@ namespace PJ1.Presentation
         {
             PruneDead();
             if (_selected.Count == 0) return false;
-            // 보급 수레만 골랐으면: 내 부대를 가리키면 그 부대를 맡긴다. 이동은 스스로 하므로 땅 명령은 받지 않는다
-            if (_selected.All(Field.IsSupplyCart))
-            {
-                if (Field.SquadsOf(_game.PlayerTeam).SquadOf(Pick(screen, mine: true)) is not { } squad) return false;
-                foreach (var c in _selected) Field.AssignCart(c, squad);
-                return true;
-            }
+            if (_selected.All(Field.IsSupplyCart)) return false;   // 보급 수레는 스스로 움직인다
             var enemy = Pick(screen, mine: false);
             if (enemy != Entity.Null)
             {
@@ -201,15 +195,6 @@ namespace PJ1.Presentation
             {
                 Field.IssueAttack(_selected, target);
                 CommandMarkers.Notify(ground, CommandMarkKind.AttackMove, _selected);
-                return true;
-            }
-            // 일꾼은 숲(나무)·산(돌)을 가리키면 캐러 간다. 나머지는 그 자리로 이동
-            var workers = _selected.Where(e => Field.TypeOf(e)?.Id == UnitCatalog.Worker.Id).ToList();
-            if (workers.Count > 0 && Field.Gather(workers, ground))
-            {
-                var rest = _selected.Where(e => !workers.Contains(e)).ToList();
-                if (rest.Count > 0) Field.IssueMoveKeepingFormation(_game.PlayerTeam, rest, ground);
-                CommandMarkers.Notify(ground, CommandMarkKind.Move, rest);
                 return true;
             }
             Field.IssueMoveKeepingFormation(_game.PlayerTeam, _selected, ground);   // 부대 단위로 골랐으면 부대·전군 진형을 지킨다

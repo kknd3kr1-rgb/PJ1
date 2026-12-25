@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace PJ1.Tests
 {
-    /// <summary>전투·작업 효과 (사용자 요청 2026-12-19): 병종별 효과 고르기, 그림 묶음 표, 때린 병종 기록, 캐는 일꾼 찾기.</summary>
+    /// <summary>전투·작업 효과 (사용자 요청 2026-12-19): 병종별 효과 고르기, 그림 묶음 표, 때린 병종 기록.</summary>
     public class FxEffectTests
     {
         [Test]
@@ -80,30 +80,5 @@ namespace PJ1.Tests
             Assert.That(sawSword && sawSpear, Is.True, "검병·창병이 서로 때린 기록");
         }
 
-        [Test]
-        public void 캐는_중인_일꾼만_부스러기_자리로_나온다()
-        {
-            var map = new TerrainMap(100, 100, 2f);
-            map.Fill(60, 50, 61, 50, TerrainType.Forest);
-            using var field = new Battlefield(map);
-            field.StartEconomy(0, 1000f);
-            field.SpawnBuilding(BuildingKind.CommandCenter, 0, float2.zero);
-            var worker = field.Spawn(UnitCatalog.Worker, 0, new float2(10, 0));
-            var forest = field.Terrain.CenterOf(60, 50);
-            var list = new List<(Unity.Entities.Entity Unit, ResourceKind Kind, float2 Spot)>();
-            field.WorkingGatherers(list);
-            Assert.That(list, Is.Empty);
-            field.Gather(new[] { worker }, forest);
-            field.WorkingGatherers(list);
-            Assert.That(list, Is.Empty, "숲까지 가는 중에는 아님");
-            bool working = false;
-            for (int i = 0; i < 60 * 20 && !working; i++)
-            {
-                field.Tick();
-                field.WorkingGatherers(list);
-                working = list.Any(w => w.Unit == worker && w.Kind == ResourceKind.Wood && math.distance(w.Spot, forest) < 0.01f);
-            }
-            Assert.That(working, Is.True, "숲에 닿아 캐는 중");
-        }
     }
 }

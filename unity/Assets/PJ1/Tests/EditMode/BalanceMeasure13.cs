@@ -209,10 +209,12 @@ namespace PJ1.Tests
                 using var session = new PlaySession(new PlaySession.Options { Seed = 3000 + seed, Teams = 4, UnitsPerTeam = 0, PlayerAi = true, RealGame = true, Economy = true });
                 var field = session.Battlefield;
                 var defeatAt = new float?[4];
+                var watches = Enumerable.Range(0, 4).Select(t => new AttackWatch(field, (byte)t)).ToArray();
                 int tick = 0;
                 for (; tick < maxMinutes * ticksPerMinute && !field.GameOver; tick++)
                 {
                     session.Tick();
+                    foreach (var w in watches) w.Observe(tick + 1);
                     if (tick % 30 == 0)
                         for (byte t = 0; t < 4; t++)
                             if (defeatAt[t] == null && field.IsDefeated(t)) defeatAt[t] = tick * SimTime.TickSeconds;
@@ -222,16 +224,17 @@ namespace PJ1.Tests
                     if (defeatAt[t] == null && field.IsDefeated(t)) defeatAt[t] = tick * SimTime.TickSeconds;
                 float end = field.GameOver ? field.GameOverTime : tick * SimTime.TickSeconds;
                 sb.Append($"### 판 {seed + 1} (시드 {3000 + seed}): {(field.GameOver ? $"끝 {Clock(end)}, 승자 {(field.Winner < 0 ? "없음(무승부)" : $"팀 {field.Winner}")}" : $"{maxMinutes}분 안에 안 끝남")}\n\n");
-                sb.Append("| 팀 | 패배 시각 | 만든 병력 | 잃은 병력 | 모은 식량 | 끝날 때 건물 | 끝날 때 병력 |\n|---|---|---|---|---|---|---|\n");
+                sb.Append("| 팀 | 패배 시각 | 만든 병력 | 잃은 병력 | 모은 식량 | 끝날 때 건물 | 끝날 때 병력 |" + AttackWatch.Header + "\n|---|---|---|---|---|---|---|" + AttackWatch.Rule + "\n");
                 for (byte t = 0; t < 4; t++)
                 {
                     var e = field.EconomyOf(t);
                     int buildings = field.BuildingsOf(t).Count(b => field.BuildingOf(b).Complete);
-                    sb.Append($"| {t} | {(defeatAt[t] is float d ? Clock(d) : "-")} | {e?.UnitsTrained ?? 0} | {e?.UnitsLost ?? 0} | {e?.Produced ?? 0:0} | {buildings} | {field.CountAlive(t)} |\n");
+                    sb.Append($"| {t} | {(defeatAt[t] is float d ? Clock(d) : "-")} | {e?.UnitsTrained ?? 0} | {e?.UnitsLost ?? 0} | {e?.Produced ?? 0:0} | {buildings} | {field.CountAlive(t)} |{watches[t].Cells()}\n");
                 }
                 sb.Append("\n");
                 UnityEngine.Debug.Log($"[sim13] 승리 시드 {seed} 끝 {Clock(end)} ({watch.Elapsed.TotalSeconds:0}초)");
             }
+            sb.Append(AttackWatch.Note);
             Report.Append(sb);
             Write();
         }

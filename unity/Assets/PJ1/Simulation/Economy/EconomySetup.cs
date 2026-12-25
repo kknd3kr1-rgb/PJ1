@@ -5,28 +5,39 @@ using Unity.Mathematics;
 namespace PJ1.Simulation
 {
     /// <summary>
-    /// 한 판을 시작할 때 팀의 경제를 준비한다 (실제 게임용, 2026-12-16): 식량을 주고, 사령부를 완성된 채로 놓고, 일꾼 몇 기를 세운다.
+    /// 한 판을 시작할 때 팀의 경제를 준비한다 (실제 게임용, 2026-12-16): 자원을 주고, 사령부와 일꾼 숙소를 완성된 채로 놓는다 (13-18).
     /// 수치는 임시값.
     /// </summary>
     public static class EconomySetup
     {
-        public const int StartWorkers = 4;
+        /// <summary>시작할 때 주는 일꾼 숙소 수 (사용자 확정 2026-12-24).</summary>
+        public const int StartLodges = 1;
 
         /// <summary>
-        /// 팀 경제 시작: <paramref name="home"/> 에 사령부, 그 앞(<paramref name="forward"/> 쪽)에 일꾼을 한 줄로.
+        /// 팀 경제 시작: <paramref name="home"/> 에 사령부, 그 옆·뒤(<paramref name="forward"/> 반대)에 일꾼 숙소.
         /// 사령부 자리는 지을 수 있는 지형이어야 한다 (시작 평지 안). 만든 사령부를 돌려준다.
         /// </summary>
         public static Entity StartTeam(Battlefield field, byte team, float2 home, float2 forward,
-                                       float food = EconomyRules.StartFood, int workers = StartWorkers,
+                                       float food = EconomyRules.StartFood, int lodges = StartLodges,
                                        float wood = EconomyRules.StartWood, float stone = EconomyRules.StartStone)
         {
             field.StartEconomy(team, food, wood, stone);
             var center = field.SpawnBuilding(BuildingKind.CommandCenter, team, home);
             var f = math.normalizesafe(forward, new float2(0f, 1f));
             var side = new float2(-f.y, f.x);
-            float front = BuildingCatalog.CommandCenter.Radius + 2f;
-            for (int i = 0; i < workers; i++)
-                field.Spawn(UnitCatalog.Worker, team, home + f * front + side * ((i - (workers - 1) / 2f) * 1.5f), f);
+            float d = BuildingCatalog.CommandCenter.Radius + BuildingCatalog.Lodge.Radius + 2f;
+            foreach (var dir in new[] { side, -side, -f, -f + side, -f - side, f + side, f - side })
+            {
+                if (lodges <= 0) break;
+                var p = home + math.normalize(dir) * d;
+                if (!Buildable(field.Terrain, p, BuildingCatalog.Lodge.Radius)) continue;
+                bool overlap = false;
+                foreach (var b in field.AllBuildingEntities())
+                    overlap |= math.distance(field.PositionOf(b), p) < field.BuildingOf(b).Radius + BuildingCatalog.Lodge.Radius + 1f;
+                if (overlap) continue;
+                field.SpawnBuilding(BuildingKind.Lodge, team, p);
+                lodges--;
+            }
             return center;
         }
 

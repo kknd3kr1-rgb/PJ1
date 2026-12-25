@@ -16,7 +16,7 @@ namespace PJ1.Tests
             using var field = Open();
             var economy = field.StartEconomy(0, food: 5000f, wood: 100f, stone: 50f);
             field.SpawnBuilding(BuildingKind.CommandCenter, 0, float2.zero);
-            foreach (var p in new[] { new float2(0, -16), new float2(16, 0) }) field.Spawn(UnitCatalog.Worker, 0, p);   // 일꾼 시야로 자리를 탐색
+            foreach (var p in new[] { new float2(0, -16), new float2(16, 0) }) field.Spawn(UnitCatalog.Worker, 0, p);   // 유닛 시야로 자리를 탐색
             Assert.That(field.PlaceBuilding(0, BuildingKind.Barracks, new float2(0, -16), out _), Is.EqualTo(PlaceResult.Ok));
             Assert.That(economy.Wood, Is.EqualTo(100f - BuildingCatalog.Barracks.WoodCost));
             Assert.That(field.CanPlace(0, BuildingKind.Barracks, new float2(16, 0)), Is.EqualTo(PlaceResult.NotEnoughWood));

@@ -65,11 +65,14 @@ namespace PJ1.Presentation
         private readonly List<TreePlacement> _placeBuffer = new();
 
         /// <summary>
-        /// 숲 칸에 남은 나무 양 (x, y → 0~<see cref="GatherRules.WoodPerForestCell"/>). 있으면 일꾼이 베는 만큼 나무가 사라진다:
+        /// 숲 칸에 남은 나무 양 (x, y → 0~<see cref="FullWood"/>). 있으면 일꾼이 베는 만큼 나무가 사라진다:
         /// 나무 1그루는 자기 2×2 블록 숲 칸들의 남은 비율 평균이 그루마다 정해진 문턱(0~0.85) 아래로 내려가면 지워진다.
         /// 다 베어 들판이 되면 지형 쪽(CellsChanged)이 조각을 다시 심는다.
         /// </summary>
         public Func<int, int, float> WoodLeft { get; set; }
+
+        /// <summary>베지 않은 숲 칸의 나무 양. 2026-12-24 부터 숲은 줄지 않아 게임은 <see cref="WoodLeft"/> 를 넣지 않는다 (미리보기·시험만).</summary>
+        public const float FullWood = 200f;
 
         /// <summary>남은 나무를 다시 살피는 주기 (초).</summary>
         public const float WoodCheckInterval = 1f;
@@ -111,7 +114,7 @@ namespace PJ1.Presentation
 
         /// <summary>칸에 남은 나무 비율 0~1 (woodLeft 가 없으면 1).</summary>
         public static float LeftFraction(Func<int, int, float> woodLeft, int x, int y)
-            => woodLeft == null ? 1f : math.saturate(woodLeft(x, y) / GatherRules.WoodPerForestCell);
+            => woodLeft == null ? 1f : math.saturate(woodLeft(x, y) / FullWood);
 
         /// <summary>칸 사각형 안 숲 칸들의 남은 양 단계(1/12 단위) 합. 바뀌면 그 안 나무가 베인 것 (조각 다시 심기·그림자 다시 굽기 판정).</summary>
         public static int CutSignature(TerrainMap map, RectInt cells, Func<int, int, float> woodLeft)

@@ -6,12 +6,15 @@ using Unity.Mathematics;
 namespace PJ1.Simulation
 {
     /// <summary>
-    /// 정찰대 편성 규칙 (사용자 결정 2026-12-17, docs/game-design.md 7장 "정찰대 편성"). 수치는 임시값.
-    /// 정찰병·기병 정찰대는 일반 부대에 들지 않고 정찰 칸의 1~9정찰대로 묶인다. 팀마다 한 종류만.
+    /// 특수 병종 편성 규칙 (사용자 결정 2026-12-17 정찰대, 2026-12-24 공성 병기까지, docs/game-design.md 13-18). 수치는 임시값.
+    /// 정찰병·기병 정찰대·충차·투석기는 일반 부대에 들지 않고 특수 칸의 1-1부대 ~ 1-9부대로 묶인다. 작은 부대마다 한 종류만.
     /// </summary>
     public static class ScoutRules
     {
-        /// <summary>정찰대 수 (1정찰대 ~ 9정찰대).</summary>
+        /// <summary>공성 병기 작은 부대의 대수 상한 (임시값).</summary>
+        public const int SiegeTeamCap = 5;
+
+        /// <summary>작은 부대 수 (1-1부대 ~ 1-9부대).</summary>
         public const int MaxTeams = 9;
 
         /// <summary>"정찰 훈련" 단계(0~3)별 팀당 인원 상한.</summary>
@@ -35,9 +38,12 @@ namespace PJ1.Simulation
 
         /// <summary>정찰대에 드는 병종인지 (정찰병·기병 정찰대).</summary>
         public static bool IsScoutType(int typeId) => typeId == UnitCatalog.Scout.Id || typeId == UnitCatalog.ScoutCavalry.Id;
+
+        /// <summary>특수 병종인지 (정찰 병종·공성 병기).</summary>
+        public static bool IsSpecialType(int typeId) => IsScoutType(typeId) || SiegeRules.IsSiege(typeId);
     }
 
-    /// <summary>정찰대 하나 (n정찰대). 한 종류(정찰병 또는 기병 정찰대)만 든다.</summary>
+    /// <summary>특수 병종의 작은 부대 하나 (1-n부대). 한 종류(정찰병·기병 정찰대·충차·투석기)만 든다.</summary>
     public sealed class ScoutTeam
     {
         internal readonly List<Entity> Members = new List<Entity>();
@@ -48,11 +54,18 @@ namespace PJ1.Simulation
             TypeId = typeId;
         }
 
-        /// <summary>0 부터 (화면의 1정찰대가 0).</summary>
+        /// <summary>0 부터 (화면의 1-1부대가 0).</summary>
         public int Index { get; }
 
-        /// <summary>이 팀의 병종 번호 (<see cref="UnitCatalog.Scout"/> 또는 <see cref="UnitCatalog.ScoutCavalry"/>).</summary>
+        /// <summary>이 팀의 병종 번호 (정찰 병종 또는 <see cref="SiegeRules"/> 의 충차·투석기 번호).</summary>
         public int TypeId { get; }
+
+        /// <summary>정찰 병종 팀인지 (아니면 공성 병기).</summary>
+        public bool IsScout => ScoutRules.IsScoutType(TypeId);
+
+        /// <summary>병종 이름.</summary>
+        public string TypeName => TypeId == SiegeRules.RamTypeId ? SiegeRules.NameOf(SiegeKind.Ram)
+            : TypeId == SiegeRules.CatapultTypeId ? SiegeRules.NameOf(SiegeKind.Catapult) : UnitCatalog.All[TypeId].Name;
 
         public bool Mounted => TypeId == UnitCatalog.ScoutCavalry.Id;
 
@@ -60,11 +73,11 @@ namespace PJ1.Simulation
 
         public int Count => Members.Count;
 
-        /// <summary>"1정찰대" 처럼.</summary>
-        public string Name => $"{Index + 1}정찰대";
+        /// <summary>"1-1부대" 처럼 (앞의 1 은 특수 칸).</summary>
+        public string Name => $"1-{Index + 1}부대";
     }
 
-    /// <summary>한 진영의 정찰대 목록. 새 정찰 병종은 같은 종류 팀 빈자리에 차례로, 없으면 빈 번호에 새 팀을 만든다.</summary>
+    /// <summary>한 진영의 특수 병종 목록. 새 특수 병종은 같은 종류 팀 빈자리에 차례로, 없으면 빈 번호에 새 팀을 만든다.</summary>
     public sealed partial class ScoutRoster
     {
         readonly Battlefield _field;
@@ -82,11 +95,17 @@ namespace PJ1.Simulation
         /// <summary>"정찰 훈련" 연구 단계 (0~3). 내려가지 않는다 (사령부가 부서져도 남음).</summary>
         public int TrainingLevel { get; internal set; }
 
-        /// <summary>지금 팀당 인원 상한.</summary>
+        /// <summary>지금 정찰 팀당 인원 상한.</summary>
         public int Cap => ScoutRules.CapFor(TrainingLevel);
 
-        /// <summary>번호 순 정찰대 (빈 번호는 빠짐).</summary>
-        public IEnumerable<ScoutTeam> Teams => _teams.Where(t => t != null);
+        /// <summary>이 병종의 작은 부대 인원 상한.</summary>
+        public int CapOf(int typeId) => ScoutRules.IsScoutType(typeId) ? Cap : ScoutRules.SiegeTeamCap;
+
+        /// <summary>번호 순 정찰대만 (빈 번호·공성 병기는 빠짐). AI 정찰이 쓴다.</summary>
+        public IEnumerable<ScoutTeam> Teams => _teams.Where(t => t != null && t.IsScout);
+
+        /// <summary>번호 순 특수 병종 부대 전부 (빈 번호는 빠짐).</summary>
+        public IEnumerable<ScoutTeam> AllTeams => _teams.Where(t => t != null);
 
         /// <summary>번호(0~8)의 정찰대, 없으면 null.</summary>
         public ScoutTeam this[int index] => index >= 0 && index < _teams.Length ? _teams[index] : null;
@@ -94,21 +113,29 @@ namespace PJ1.Simulation
         /// <summary>유닛이 든 정찰대, 없으면 null.</summary>
         public ScoutTeam TeamOf(Entity unit) => _teamOf.TryGetValue(unit, out int i) ? _teams[i] : null;
 
-        /// <summary>정찰대에 들지 못한 정찰 병종 (9팀이 모두 찼을 때).</summary>
+        /// <summary>작은 부대에 들지 못한 특수 병종 (9팀이 모두 찼을 때).</summary>
         public IEnumerable<Entity> Unassigned
-            => _field.UnitsOf(Team).Where(u => !_teamOf.ContainsKey(u) && _field.TypeOf(u) is UnitType t && ScoutRules.IsScoutType(t.Id));
+            => _field.UnitsOf(Team).Where(u => !_teamOf.ContainsKey(u) && ScoutRules.IsSpecialType(TypeIdOf(u)));
 
-        /// <summary>정찰 병종을 같은 종류 팀 빈자리(앞 번호부터)에, 없으면 빈 번호에 새 팀으로 넣는다. 넣은 팀, 못 넣으면 null.</summary>
+        int TypeIdOf(Entity unit) => _field.EntityManager.GetComponentData<UnitCore>(unit).TypeId;
+
+        /// <summary>이 병종이 더 들어갈 수 있는 자리 수: 같은 종류 팀의 빈자리 + 빈 번호마다 새 팀 하나.</summary>
+        public int RoomFor(int typeId)
+            => _teams.Sum(t => t == null ? CapOf(typeId) : t.TypeId == typeId ? System.Math.Max(0, CapOf(typeId) - t.Count) : 0);
+
+        /// <summary>특수 병종을 같은 종류 팀 빈자리(앞 번호부터)에, 없으면 빈 번호에 새 팀으로 넣는다. 넣은 팀, 못 넣으면 null.</summary>
         public ScoutTeam Enlist(Entity unit)
         {
             if (_teamOf.TryGetValue(unit, out int already)) return _teams[already];
-            if (!_field.IsAlive(unit) || _field.TeamOf(unit) != Team || _field.TypeOf(unit) is not UnitType type || !ScoutRules.IsScoutType(type.Id)) return null;
-            var pick = _teams.FirstOrDefault(t => t != null && t.TypeId == type.Id && t.Count < Cap);
+            if (!_field.IsAlive(unit) || _field.TeamOf(unit) != Team ) return null;
+            int type = TypeIdOf(unit);
+            if (!ScoutRules.IsSpecialType(type)) return null;
+            var pick = _teams.FirstOrDefault(t => t != null && t.TypeId == type && t.Count < CapOf(type));
             if (pick == null)
             {
                 int free = System.Array.IndexOf(_teams, null);
                 if (free < 0) return null;
-                _teams[free] = pick = new ScoutTeam(free, type.Id);
+                _teams[free] = pick = new ScoutTeam(free, type);
             }
             pick.Members.Add(unit);
             _teamOf[unit] = pick.Index;
@@ -165,6 +192,18 @@ namespace PJ1.Simulation
             return false;
         }
 
+        /// <summary>특수 병종을 하나 더 훈련해도 들어갈 자리가 있는지 (대기열에 있는 같은 병종 수를 뺀다). queued = 대기열 번호.</summary>
+        bool HasSpecialRoom(byte team, int typeId, int queued)
+        {
+            int waiting = 0;
+            foreach (var b in BuildingsOf(team))
+            {
+                if (BuildingOf(b).Training == queued) waiting++;
+                if (_trainQueues.TryGetValue(b, out var q)) waiting += q.Count(id => id == queued);
+            }
+            return ScoutsOf(team).RoomFor(typeId) > waiting;
+        }
+
         /// <summary>"정찰 훈련" 다음 단계를 사령부 대기열에 넣는다 (비용 선불). 다 되면 팀당 상한이 오른다.</summary>
         public TrainResult ResearchScoutTraining(Entity commandCenter)
         {
@@ -193,8 +232,7 @@ namespace PJ1.Simulation
 
         /// <summary>대기열 항목의 걸리는 시간 (병력 훈련 또는 연구).</summary>
         float QueuedSeconds(byte team, int queued)
-            => queued == SupplyCartRules.QueueId ? SupplyCartRules.TrainSeconds
-             : SiegeRules.IsQueued(queued) ? SiegeRules.SecondsOf(SiegeRules.KindOfQueue(queued))
+            => SiegeRules.IsQueued(queued) ? SiegeRules.SecondsOf(SiegeRules.KindOfQueue(queued))
              : IsTroopResearch(queued) ? TroopResearch.SecondsOf(ResearchLevel(team, (FormationRole)(queued - TroopResearchId)) + 1)
              : IsResearch(queued) ? ScoutRules.TrainingSeconds(ScoutsOf(team).TrainingLevel + 1) : EconomyRules.UnitCost(UnitCatalog.All[queued]).Seconds;
 
@@ -207,8 +245,7 @@ namespace PJ1.Simulation
 
         /// <summary>대기열 항목의 이름 (병종 이름 또는 "정찰 훈련 n단계").</summary>
         public string QueuedName(byte team, int queued)
-            => queued == SupplyCartRules.QueueId ? SupplyCartRules.Name
-             : SiegeRules.IsQueued(queued) ? SiegeRules.NameOf(SiegeRules.KindOfQueue(queued))
+            => SiegeRules.IsQueued(queued) ? SiegeRules.NameOf(SiegeRules.KindOfQueue(queued))
              : IsTroopResearch(queued) ? $"{TroopResearch.Name((FormationRole)(queued - TroopResearchId))} 연구 {ResearchLevel(team, (FormationRole)(queued - TroopResearchId)) + 1}단계"
              : IsResearch(queued) ? $"정찰 훈련 {ScoutsOf(team).TrainingLevel + 1}단계" : UnitCatalog.All[queued].Name;
 

@@ -57,6 +57,7 @@ namespace PJ1.Presentation
         public static Texture2D Upgrade => Command("upgrade", DrawUpgrade);
         public static Texture2D Rally => Command("rally", DrawRally);
         public static Texture2D Ram => Command("ram", DrawRam);
+        public static Texture2D Cart => Command("cart", DrawCart);
         public static Texture2D Catapult => Command("catapult", DrawCatapult);
         public static Texture2D Building(BuildingKind kind) => Command("b" + (int)kind, () => DrawBuilding(kind));
 
@@ -143,6 +144,21 @@ namespace PJ1.Presentation
             Wheel(c, 13, 9, 7);
             Wheel(c, 39, 9, 7);
             return c.ToTexture("PJ1 Icon Ram");
+        }
+
+        /// <summary>보급 수레: 큰 바퀴 위 나무 짐칸에 곡식 자루, 앞(오른쪽)으로 끌채.</summary>
+        private static Texture2D DrawCart()
+        {
+            var c = new Canvas();
+            var wood = new Color(0.55f, 0.38f, 0.22f);
+            var sack = new Color(0.86f, 0.74f, 0.5f);
+            c.Shape(p => Sdf.Circle(p, new float2(16, 38), 9f), sack);   // 곡식 자루 셋
+            c.Shape(p => Sdf.Circle(p, new float2(34, 38), 9f), sack);
+            c.Shape(p => Sdf.Circle(p, new float2(25, 47), 9f), sack);
+            c.Shape(p => Sdf.Segment(p, new float2(42, 24), new float2(60, 32)) - 2f, wood);   // 끌채
+            c.Shape(p => Sdf.Box(p, new float2(25, 28), new float2(21, 7)), new Color(0.7f, 0.5f, 0.3f));   // 짐칸
+            Wheel(c, 25, 14, 11);
+            return c.ToTexture("PJ1 Icon Cart");
         }
 
         /// <summary>투석기: 받침틀에 비스듬히 선 던지는 팔, 끝에 돌 바구니.</summary>
@@ -284,6 +300,35 @@ namespace PJ1.Presentation
                     c.Shape(p => Sdf.Box(p, new float2(32, 27), new float2(20, 9)), wood);
                     for (int i = 0; i < 4; i++) { float x = 18 + i * 9.3f; c.Shape(p => Sdf.Segment(p, new float2(x, 19), new float2(x, 35)) - 0.6f, new Color(0.35f, 0.24f, 0.14f), outline: false); }
                     TileRoof(c, 6, 58, 36, 16, roof);
+                    break;
+                case BuildingKind.Lodge:   // 초가 두 채 + 팀 색 깃발
+                    foreach (float x in new[] { 19f, 43f })
+                    {
+                        c.Shape(p => Sdf.Box(p, new float2(x, 17), new float2(9, 9)), plaster);
+                        c.Shape(p => Sdf.Box(p, new float2(x, 14), new float2(3, 6)), door);
+                        float2[] thatch = { new(x - 14, 25), new(x + 14, 25), new(x + 6, 41), new(x - 6, 41) };
+                        c.Shape(p => Sdf.Polygon(p, thatch), new Color(0.82f, 0.68f, 0.36f));
+                    }
+                    c.Shape(p => Sdf.Segment(p, new float2(31, 8), new float2(31, 60)) - 1.3f, door);
+                    float2[] flag = { new(32, 60), new(32, 47), new(48, 53) };
+                    c.Shape(p => Sdf.Polygon(p, flag), roof);
+                    break;
+                case BuildingKind.LumberCamp:   // 쌓은 통나무 + 도끼
+                    foreach (var at in new[] { new float2(14, 14), new float2(32, 14), new float2(50, 14), new float2(23, 29), new float2(41, 29) })
+                    {
+                        c.Shape(p => Sdf.Ellipse(p, at, 0f, 9f, 9f), wood);
+                        c.Shape(p => Sdf.Ellipse(p, at, 0f, 5.5f, 5.5f), new Color(0.86f, 0.7f, 0.46f), outline: false);
+                    }
+                    c.Shape(p => Sdf.Segment(p, new float2(20, 40), new float2(44, 58)) - 2f, door);
+                    float2[] axe = { new(38, 58), new(46, 48), new(56, 56), new(48, 62) };
+                    c.Shape(p => Sdf.Polygon(p, axe), new Color(0.82f, 0.84f, 0.88f));
+                    break;
+                case BuildingKind.Quarry:   // 다듬은 돌 + 곡괭이
+                    foreach (var at in new[] { new float2(17, 12), new float2(45, 12), new float2(31, 27) })
+                        c.Shape(p => Sdf.Box(p, at, new float2(12, 6)), granite);
+                    c.Shape(p => Sdf.Segment(p, new float2(18, 36), new float2(42, 56)) - 2f, wood);
+                    float2[] pick = { new(26, 60), new(44, 58), new(54, 40), new(42, 51) };
+                    c.Shape(p => Sdf.Polygon(p, pick), new Color(0.72f, 0.75f, 0.8f));
                     break;
                 case BuildingKind.Bridge:
                     c.Shape(p => Sdf.Box(p, new float2(32, 9), new float2(30, 5)), new Color(0.32f, 0.55f, 0.75f), outline: false);   // 물

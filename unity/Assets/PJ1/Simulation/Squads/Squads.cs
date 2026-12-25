@@ -202,6 +202,15 @@ namespace PJ1.Simulation
 
         /// <summary>가장 많던 부대원 수 (AI 후퇴 판단용, 후퇴를 마치고 다시 채우면 지금 인원으로 다시 잡는다).</summary>
         public int PeakCount { get; internal set; }
+
+        /// <summary>지난 보급 판정 때 부대원 절반 넘게 보급 범위(산성 창고 포함) 밖이었는지. 자동 보급 수레가 본다 (13-18).</summary>
+        public bool BeyondSupply { get; internal set; }
+
+        /// <summary>플레이어가 정한 보급 경로의 경유지 (비면 자동, <see cref="Battlefield.SetSupplyWaypoints"/>).</summary>
+        public List<Unity.Mathematics.float2> SupplyWaypoints { get; } = new List<Unity.Mathematics.float2>();
+
+        /// <summary>지금 나가 있는 수레 수와, 새 수레가 생길 수 있는 틱 (잃은 뒤 기다림).</summary>
+        internal int CartsOut, CartReadyTick;
     }
 
     /// <summary>

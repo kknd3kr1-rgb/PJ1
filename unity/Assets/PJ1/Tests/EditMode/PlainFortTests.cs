@@ -120,8 +120,6 @@ namespace PJ1.Tests
             Assert.That(EconomyRules.GarrisonOf(field.BuildingOf(fort)), Is.EqualTo(EconomyRules.Fortress(1).Garrison));
 
             Assert.That(field.Upgrade(fort), Is.EqualTo(PlaceResult.Ok));
-            var worker = field.Spawn(UnitCatalog.Worker, 0, new float2(3, 0));
-            field.Stop(new[] { worker });
             Run(field, EconomyRules.Fortress(2).UpgradeSeconds + 1f);
             Assert.That(field.BuildingOf(fort).Level, Is.EqualTo(1), "산성 증설 시간으로는 아직");
             Run(field, EconomyRules.Fortress(2).UpgradeSeconds * 0.5f + 1f);
@@ -141,7 +139,6 @@ namespace PJ1.Tests
                 .Select(p => field.SpawnBuilding(BuildingKind.Farm, 0, p)).ToList();
             var lookout = field.Spawn(UnitCatalog.Scout, 0, new float2(24, 0));   // 밭 둘레를 탐색해 둔다
             field.Stop(new[] { lookout });
-            for (int i = 0; i < 4; i++) field.Spawn(UnitCatalog.Worker, 0, new float2(10, -20 + i * 2));
             var army = new System.Collections.Generic.List<Entity>();
             for (int i = 0; i < 16; i++) army.Add(field.Spawn(UnitCatalog.Spearman, 0, new float2(-10 + (i % 4) * 1.5f, 20 + (i / 4) * 1.5f)));
             field.Stop(army);
@@ -178,7 +175,6 @@ namespace PJ1.Tests
             field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-40, 0));
             field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(-40, 20));
             field.SpawnBuilding(BuildingKind.Farm, 0, new float2(20, 0));   // 완성된 밭 1개뿐
-            field.Spawn(UnitCatalog.Worker, 0, new float2(10, -20));
             Run(field, 0.2f);
             var ai = new TeamAi(field, 0);
             Run(field, 1f);

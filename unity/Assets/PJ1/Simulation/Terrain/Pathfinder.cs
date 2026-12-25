@@ -22,12 +22,19 @@ namespace PJ1.Simulation
         /// 도착점이 통행 불가면 가장 가까운 통행 가능 지점으로 바꾼다. 갈 수 없으면 빈 목록.
         /// </summary>
         public static List<float2> FindPath(TerrainMap map, float2 from, float2 to, bool mounted, int maxExpansions = int.MaxValue)
+            => FindPath(map, from, map.NearestPassable(to, mounted), map.CostGrid(mounted),
+                        1f / (mounted ? TerrainTable.MaxCavalrySpeed : TerrainTable.MaxInfantrySpeed), maxExpansions);
+
+        /// <summary>
+        /// 칸별 1m 비용표(통행 불가 = +∞)를 직접 주는 길찾기. minCostPerMeter 는 표에서 가장 싼 값 이하.
+        /// strict 면 비용을 엄격히 따른다 (보급 수레의 길 우선): 갈 수 있다고 곧장 가로지르지 않고, 다듬을 때도 더 비싸지지 않을 때만 건너뛴다.
+        /// </summary>
+        public static List<float2> FindPath(TerrainMap map, float2 from, float2 to, float[] cellCost, float minCostPerMeter, int maxExpansions = int.MaxValue, bool strict = false)
         {
-            to = map.NearestPassable(to, mounted);
             var start = map.CellOf(from);
             var goal = map.CellOf(to);
 
-            if (start.Equals(goal) || LineIsClear(map, from, to, mounted, CellCost(map, start.x, start.y, mounted)))
+            if (start.Equals(goal) || !strict && LineIsClear(map, from, to, cellCost, CostAt(map, from, cellCost)))
                 return new List<float2> { to };
 
             int w = map.Width;
@@ -35,12 +42,10 @@ namespace PJ1.Simulation
             int gen = buf.NextGeneration();
             var open = buf.Open;
             open.Clear();
-            float minCostPerMeter = 1f / (mounted ? TerrainTable.MaxCavalrySpeed : TerrainTable.MaxInfantrySpeed);
             float Heuristic(int x, int y) => MathF.Sqrt((x - goal.x) * (x - goal.x) + (y - goal.y) * (y - goal.y)) * map.CellSize * minCostPerMeter;
 
             int startIndex = start.y * w + start.x;
             if (!map.InBounds(start.x, start.y)) return new List<float2>();
-            var cellCost = map.CostGrid(mounted);   // 칸별 1m 비용 (통행 불가 = +∞)
             int h = map.Height;
             buf.Visit(startIndex, gen, 0f, -1);
             open.Enqueue(start.x, start.y, 0f);
@@ -103,7 +108,7 @@ namespace PJ1.Simulation
             }
             raw.Reverse();
             if (found) raw[raw.Count - 1] = to;
-            return Smooth(map, from, raw, mounted);
+            return strict ? SmoothByCost(map, from, raw, cellCost) : Smooth(map, from, raw, cellCost);
         }
 
         /// <summary>a→b 직선이 (mounted 기준) 통행 가능한 칸만 지나는지. 지형 속도는 따지지 않는다.</summary>
@@ -121,7 +126,7 @@ namespace PJ1.Simulation
         /// (평지에서 출발하면 숲·산을 가로지르지 않고 돌아가게 된다)
         /// </summary>
         public static bool IsDirectRouteOk(TerrainMap map, float2 a, float2 b, bool mounted)
-            => LineIsClear(map, a, b, mounted, CostAt(map, a, mounted));
+            => LineIsClear(map, a, b, map.CostGrid(mounted), CostAt(map, a, map.CostGrid(mounted)));
 
         /// <summary>System.Numerics.Vector2.Lerp 와 같은 계산 순서 (맵 생성 결과를 core 와 같게).</summary>
         internal static float2 Lerp(float2 a, float2 b, float t) => a + (b - a) * t;
@@ -130,7 +135,7 @@ namespace PJ1.Simulation
         /// 경로 다듬기: 기준점에서 직선으로 갈 수 있는 가장 먼 경유점까지 건너뛴다.
         /// 직선 구간이 원래 경로보다 느린 지형을 지나면 건너뛰지 않는다.
         /// </summary>
-        private static List<float2> Smooth(TerrainMap map, float2 from, List<float2> raw, bool mounted)
+        private static List<float2> Smooth(TerrainMap map, float2 from, List<float2> raw, float[] cost)
         {
             var result = new List<float2>();
             var anchor = from;
@@ -138,11 +143,11 @@ namespace PJ1.Simulation
             while (i < raw.Count)
             {
                 int best = i;
-                float maxCost = CostAt(map, raw[i], mounted);
+                float maxCost = CostAt(map, raw[i], cost);
                 for (int j = i + 1; j < raw.Count; j++)
                 {
-                    maxCost = MathF.Max(maxCost, CostAt(map, raw[j], mounted));
-                    if (LineIsClear(map, anchor, raw[j], mounted, maxCost)) best = j;
+                    maxCost = MathF.Max(maxCost, CostAt(map, raw[j], cost));
+                    if (LineIsClear(map, anchor, raw[j], cost, maxCost)) best = j;
                 }
                 result.Add(raw[best]);
                 anchor = raw[best];
@@ -151,13 +156,43 @@ namespace PJ1.Simulation
             return result;
         }
 
+        /// <summary>경로 다듬기 (strict): 곧장 가는 비용이 원래 경로보다 비싸지지 않는 동안만 건너뛴다. 길을 벗어나 가로지르지 않는다.</summary>
+        private static List<float2> SmoothByCost(TerrainMap map, float2 from, List<float2> raw, float[] cost)
+        {
+            var result = new List<float2>();
+            var anchor = from;
+            for (int i = 0; i < raw.Count;)
+            {
+                int best = i;
+                float walked = LineCost(map, anchor, raw[i], cost);
+                for (int j = i + 1; j < raw.Count; j++)
+                {
+                    walked += LineCost(map, raw[j - 1], raw[j], cost);
+                    if (!(LineCost(map, anchor, raw[j], cost) <= walked * 1.01f)) break;
+                    best = j;
+                }
+                result.Add(raw[best]);
+                anchor = raw[best];
+                i = best + 1;
+            }
+            return result;
+        }
+
+        /// <summary>a→b 직선의 이동 비용 (통행 불가 칸을 지나면 +∞).</summary>
+        private static float LineCost(TerrainMap map, float2 a, float2 b, float[] cost)
+        {
+            float length = math.distance(a, b), sum = 0f;
+            int samples = Math.Max(1, (int)MathF.Ceiling(length / (map.CellSize * 0.5f)));
+            for (int s = 0; s < samples; s++) sum += CostAt(map, Lerp(a, b, (s + 0.5f) / samples), cost);
+            return sum * length / samples;
+        }
+
         /// <summary>a→b 직선이 통행 가능하고, 지나는 칸의 비용이 모두 maxCost 이하인지.</summary>
-        private static bool LineIsClear(TerrainMap map, float2 a, float2 b, bool mounted, float maxCost)
+        private static bool LineIsClear(TerrainMap map, float2 a, float2 b, float[] cost, float maxCost)
         {
             float length = math.distance(a, b);
             int samples = Math.Max(1, (int)MathF.Ceiling(length / (map.CellSize * 0.25f)));
             // 비용표 = 1/속도, 통행 불가·맵 밖 = +∞ 이므로 "통행 가능하고 비용 ≤ 한도" 를 표 한 번 보기로 확인한다
-            var cost = map.CostGrid(mounted);
             float limit = maxCost + 1e-4f;
             int w = map.Width;
             for (int s = 0; s <= samples; s++)
@@ -168,17 +203,11 @@ namespace PJ1.Simulation
             return true;
         }
 
-        private static float CostAt(TerrainMap map, float2 p, bool mounted)
+        /// <summary>그 자리 칸의 1m 비용 (맵 밖 = +∞).</summary>
+        private static float CostAt(TerrainMap map, float2 p, float[] cost)
         {
             var c = map.CellOf(p);
-            return CellCost(map, c.x, c.y, mounted);
-        }
-
-        /// <summary>1m 이동 비용 = 1 / 속도 배율.</summary>
-        private static float CellCost(TerrainMap map, int x, int y, bool mounted)
-        {
-            float speed = map.InfoAt(x, y).SpeedFor(mounted);
-            return speed > 0 ? 1f / speed : float.PositiveInfinity;
+            return map.InBounds(c.x, c.y) ? cost[c.y * map.Width + c.x] : float.PositiveInfinity;
         }
 
         /// <summary>A* 용 재사용 배열. 단일 스레드에서만 쓴다.</summary>

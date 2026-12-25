@@ -79,11 +79,11 @@ namespace PJ1.Simulation
         /// <summary>굶주림 단계 0·1·2: 공격 속도 ×0.9·×0.8 (<see cref="EconomyRules.StarvingAttackSpeed"/>). 이동 속도는 그대로.</summary>
         public byte StarvationStage;
 
-        /// <summary>보급 수레만 쓰는 칸 (<see cref="SupplyCartRules"/>): 실은 식량, 지정 부대(번호 + 1, 0 = 없음), 직접 지정했는지, 비어서 돌아가는 중인지.</summary>
+        /// <summary>보급 수레만 쓰는 칸 (<see cref="SupplyCartRules"/>): 실은 식량, 맡은 부대(번호 + 1, 0 = 없음), 비어서 돌아가는 중인지.</summary>
         public bool IsCart;
         public float CartLoad;
         public byte CartSquad;
-        public bool CartManual, CartReturning;
+        public bool CartReturning;
 
         public static UnitStrategy Initial => new UnitStrategy { HeldPoint = -1, DamageTakenMultiplier = 1f };
     }

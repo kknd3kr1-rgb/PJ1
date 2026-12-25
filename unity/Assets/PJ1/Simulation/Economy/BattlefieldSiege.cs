@@ -7,7 +7,7 @@ namespace PJ1.Simulation
 {
     /// <summary>
     /// 공성 병기의 수치·규칙 (사용자 결정 2026-12-23, docs/game-design.md 13-11). 수치는 임시값, 밸런스 때 조정.
-    /// 보급 수레처럼 병종 목록(<see cref="UnitCatalog"/>)에 들지 않고 부대에도 편입되지 않는다. 플레이어가 따로 골라 움직인다.
+    /// 보급 수레처럼 병종 목록(<see cref="UnitCatalog"/>)에 들지 않고 일반 부대에 편입되지 않는다. 특수 병종 작은 부대(<see cref="ScoutTeam"/>)로 묶여 움직인다.
     /// · 충차: 건물만 친다. 화살에 강하고 근접에 약하다. 산 <see cref="RamMaxClimb"/>단계보다 높이 오르지 못한다.
     /// · 투석기: 건물을 먼저, 없으면 유닛을 쏜다. 멈춰서 <see cref="SetupSeconds"/>초 세운 뒤에 쏘고, 돌이 떨어진 자리 둘레의 적 유닛도 다친다.
     /// 두 병기 모두 방어구 상성(둔기는 중장갑에 ×1.6 등)을 받지 않는다: 건물 피해는 <see cref="BuildingMultiplier"/> 하나로만 정한다.
@@ -112,8 +112,13 @@ namespace PJ1.Simulation
         /// <summary>팀의 공성 병기 (만든 순서).</summary>
         public List<Entity> SiegeUnitsOf(byte team) => UnitsOf(team).Where(IsSiege).ToList();
 
+        /// <summary>공성 병기를 놓고 특수 병종 작은 부대에 넣는다 (13-18).</summary>
         public Entity SpawnSiege(SiegeKind kind, byte team, float2 position, float2? facing = null)
-            => Spawn(SiegeRules.StatsOf(kind), SiegeRules.TypeIdOf(kind), team, position, facing);
+        {
+            var unit = Spawn(SiegeRules.StatsOf(kind), SiegeRules.TypeIdOf(kind), team, position, facing);
+            ScoutsOf(team).Enlist(unit);
+            return unit;
+        }
 
         /// <summary>팀의 공성 병기 수 (만드는 중·대기 중 포함).</summary>
         public int SiegeCount(byte team)
@@ -138,6 +143,7 @@ namespace PJ1.Simulation
             if (QueueLength(building) >= EconomyRules.MaxQueue || SiegeCount(team) >= SiegeRules.MaxPerTeam) return TrainResult.QueueFull;
             var economy = EconomyOf(team);
             if (economy == null) return TrainResult.NotEnoughFood;
+            if (!HasSpecialRoom(team, SiegeRules.TypeIdOf(kind), SiegeRules.QueueIdOf(kind))) return TrainResult.SpecialFull;
             var price = SiegeRules.PriceOf(kind);
             switch (economy.Lacks(price))
             {

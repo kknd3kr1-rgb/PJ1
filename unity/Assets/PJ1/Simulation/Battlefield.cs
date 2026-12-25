@@ -246,7 +246,6 @@ namespace PJ1.Simulation
         public void IssueMove(IEnumerable<Entity> units, float2 target)
         {
             units = Commandable(units);
-            CancelGather(units);   // 다른 명령을 받으면 캐기를 그만둔다
             OrderGroupMove(units, target, OrderKind.Move);
         }
 
@@ -254,7 +253,6 @@ namespace PJ1.Simulation
         public void IssueAttackMove(IEnumerable<Entity> units, float2 target)
         {
             units = Commandable(units);
-            CancelGather(units);
             OrderGroupMove(units, target, OrderKind.AttackMove);
         }
 
@@ -263,7 +261,6 @@ namespace PJ1.Simulation
         {
             if (!IsAlive(target) && !IsBuilding(target)) return;   // 유닛이나 건물
             units = Commandable(units);
-            CancelGather(units);
             Changed();
             var em = EntityManager;
             byte targetTeam = em.GetComponentData<Team>(target).Value;
@@ -289,7 +286,6 @@ namespace PJ1.Simulation
             var em = EntityManager;
             var units = Commandable(unitList).Distinct().ToList();
             if (units.Count == 0) return;
-            CancelGather(units);
             var home = float2.zero;
             var starts = units.Select(PositionOf).ToList();
             foreach (var p in starts) home += p;
@@ -334,7 +330,6 @@ namespace PJ1.Simulation
         public void Stop(IEnumerable<Entity> units)
         {
             units = Commandable(units);
-            CancelGather(units);
             StopCore(units);
         }
 

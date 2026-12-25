@@ -7,13 +7,13 @@ namespace PJ1.Simulation
     /// <summary>건물 종류 (자원·건물 1차, 사용자 결정 2026-12-16).</summary>
     public enum BuildingKind : byte
     {
-        /// <summary>사령부: 본진 중심. 일꾼을 만들고, 식량 기본 보유량·보급 출발점.</summary>
+        /// <summary>사령부: 본진 중심. 정찰 훈련을 연구하고, 식량 기본 보유량·보급 출발점.</summary>
         CommandCenter,
 
         /// <summary>병영: 보병·궁병과 공성 병기를 만든다 (기병·정찰 병종은 <see cref="Stable"/>).</summary>
         Barracks,
 
-        /// <summary>밭: 지어 두면 일꾼 없이 저절로 식량이 쌓인다.</summary>
+        /// <summary>밭: 지어 두면 저절로 식량이 쌓인다.</summary>
         Farm,
 
         /// <summary>저장소: 식량 최대 보유량을 늘리고 보급 출발점도 겸한다.</summary>
@@ -36,6 +36,15 @@ namespace PJ1.Simulation
 
         /// <summary>기마병영 (사용자 결정 2026-12-24): 기병 모두와 정찰병·기병 정찰대를 만든다. 저장 파일의 번호가 바뀌지 않게 맨 뒤에 둔다.</summary>
         Stable,
+
+        /// <summary>일꾼 숙소 (사용자 결정 2026-12-24, 설계 13-18): 완성된 수만큼 건물을 동시에 짓는다. 팀당 최대 <see cref="EconomyRules.MaxLodges"/>.</summary>
+        Lodge,
+
+        /// <summary>벌목장: 숲 가까이에 지어 두면 저절로 나무가 쌓인다 (13-18).</summary>
+        LumberCamp,
+
+        /// <summary>채석장: 산 가까이에 지어 두면 저절로 돌이 쌓인다 (13-18).</summary>
+        Quarry,
     }
 
     /// <summary>건물 종류 하나의 수치 (임시값, 밸런스 때 조정).</summary>
@@ -44,7 +53,7 @@ namespace PJ1.Simulation
         public BuildingKind Kind;
         public string Name;
 
-        /// <summary>짓는 비용(식량·나무·돌)과 일꾼 한 기로 짓는 시간(초).</summary>
+        /// <summary>짓는 비용(식량·나무·돌)과 짓는 시간(초).</summary>
         public float FoodCost;
         public float WoodCost;
         public float StoneCost;
@@ -59,6 +68,15 @@ namespace PJ1.Simulation
 
         /// <summary>완성 뒤 초당 식량 생산 (밭).</summary>
         public float FoodPerSecond;
+
+        /// <summary>완성 뒤 초당 나무(벌목장)·돌(채석장) 생산.</summary>
+        public float WoodPerSecond, StonePerSecond;
+
+        /// <summary>이 자원(숲·산)이 자리 가장자리에서 <see cref="EconomyRules.ResourceReach"/> 안에 있어야 지을 수 있다. 없으면 null.</summary>
+        public ResourceKind? Needs;
+
+        /// <summary>팀당 최대 수 (짓는 중 포함). 0 이면 제한 없음.</summary>
+        public int MaxPerTeam;
 
         /// <summary>완성 뒤 늘어나는 식량 최대 보유량.</summary>
         public float Capacity;
@@ -98,8 +116,7 @@ namespace PJ1.Simulation
 
         /// <summary>이 건물에서 만들 수 있는 병종인지.</summary>
         public bool CanTrain(UnitType type)
-            => Kind == BuildingKind.CommandCenter ? type.Id == UnitCatalog.Worker.Id
-             : Kind == BuildingKind.Stable ? StableUnit(type)
+            => Kind == BuildingKind.Stable ? StableUnit(type)
              : Kind == BuildingKind.Barracks && type.Id != UnitCatalog.Worker.Id && !StableUnit(type);
 
         /// <summary>기마병영에서만 만드는 병종: 말 탄 병종 모두와 정찰병 (사용자 결정 2026-12-24).</summary>
@@ -166,8 +183,28 @@ namespace PJ1.Simulation
             Kind = BuildingKind.Stable, Name = "기마병영", FoodCost = 150, WoodCost = 80, BuildSeconds = 40, MaxHp = 1000, Radius = 5, Sight = 14, Solid = true,
         };
 
+        /// <summary>일꾼 숙소 (수치 임시값, 13-18).</summary>
+        public static readonly BuildingType Lodge = new BuildingType
+        {
+            Kind = BuildingKind.Lodge, Name = "일꾼 숙소", FoodCost = 150, WoodCost = 80, BuildSeconds = 40, MaxHp = 700, Radius = 4, Sight = 12, Solid = true,
+            MaxPerTeam = EconomyRules.MaxLodges,
+        };
+
+        /// <summary>벌목장·채석장 (수치 임시값, 13-18). 예전 일꾼 한 기가 쉬지 않고 캐던 양과 같다.</summary>
+        public static readonly BuildingType LumberCamp = new BuildingType
+        {
+            Kind = BuildingKind.LumberCamp, Name = "벌목장", FoodCost = 60, WoodCost = 20, BuildSeconds = 25, MaxHp = 400, Radius = 3, Sight = 10, Solid = true,
+            WoodPerSecond = 0.5f, Needs = ResourceKind.Wood,
+        };
+
+        public static readonly BuildingType Quarry = new BuildingType
+        {
+            Kind = BuildingKind.Quarry, Name = "채석장", FoodCost = 60, WoodCost = 40, BuildSeconds = 30, MaxHp = 500, Radius = 3, Sight = 10, Solid = true,
+            StonePerSecond = 0.35f, Needs = ResourceKind.Stone,
+        };
+
         /// <summary>종류 순서 = <see cref="BuildingKind"/> 값.</summary>
-        public static readonly IReadOnlyList<BuildingType> All = new[] { CommandCenter, Barracks, Farm, Storehouse, Fortress, PlainFort, Bridge, Stable };
+        public static readonly IReadOnlyList<BuildingType> All = new[] { CommandCenter, Barracks, Farm, Storehouse, Fortress, PlainFort, Bridge, Stable, Lodge, LumberCamp, Quarry };
 
         public static BuildingType Of(BuildingKind kind) => All[(int)kind];
     }
@@ -181,16 +218,18 @@ namespace PJ1.Simulation
         /// <summary>경제를 시작할 때 주는 식량.</summary>
         public const float StartFood = 200f;
 
-        /// <summary>경제를 시작할 때 주는 나무·돌 (자원 종류만 먼저 넣음, 캐기·쓰임새는 다음 단계, 2026-12-16).</summary>
+        /// <summary>경제를 시작할 때 주는 나무·돌.</summary>
         public const float StartWood = 100f;
         public const float StartStone = 50f;
 
-        /// <summary>건물 자리에서 일꾼이 짓는 거리: 건물 반경 + 이만큼 (m).</summary>
-        public const float BuildReach = 4f;
+        /// <summary>일꾼 숙소 최대 수 = 동시에 짓는 건물 수 상한 (사용자 결정 2026-12-24 "최대 3개").</summary>
+        public const int MaxLodges = 3;
 
-        /// <summary>일꾼이 여럿이면 한 기 더할 때마다 짓는 속도 +50%, 최대 5기까지 센다.</summary>
-        public const float ExtraWorkerSpeed = 0.5f;
-        public const int MaxCountedWorkers = 5;
+        /// <summary>동시에 짓는 건물 수: 완성된 숙소 수. 숙소가 없어도 하나는 짓는다 (다 부서져도 막히지 않게).</summary>
+        public static int BuildSlots(int lodges) => math.clamp(lodges, 1, MaxLodges);
+
+        /// <summary>벌목장은 숲, 채석장은 산이 건물 가장자리에서 이 거리 안에 있어야 한다 (m).</summary>
+        public const float ResourceReach = 8f;
 
         /// <summary>건물마다 대기열에 넣을 수 있는 병력 수.</summary>
         public const int MaxQueue = 5;
@@ -318,7 +357,7 @@ namespace PJ1.Simulation
         /// <summary>길 한 칸의 비용 (흙길 식량 2, 돌길 식량 5·돌 2). 돌길은 흙길 위에 깔아도 같은 값.</summary>
         public static Cost RoadCellPrice(TerrainType road) => road == TerrainType.PavedRoad ? new Cost(5f, 0f, 2f) : new Cost(2f, 0f, 0f);
 
-        /// <summary>길 한 칸의 비용(식량)과 일꾼 한 기로 짓는 시간(초). 돌길은 흙길 위에 깔아도 같은 값.</summary>
+        /// <summary>길 한 칸의 비용(식량)과 짓는 시간(초). 돌길은 흙길 위에 깔아도 같은 값.</summary>
         public static (float Food, float Seconds) RoadCellCost(TerrainType road)
             => (RoadCellPrice(road).Food, road == TerrainType.PavedRoad ? 6f : 3f);   // 식량은 RoadCellPrice 하나에서
 
@@ -550,6 +589,9 @@ namespace PJ1.Simulation
 
         /// <summary>만든 순서 (같은 결과를 위해 이 순서로 처리한다).</summary>
         public int Id;
+
+        /// <summary>짓기·증설을 정한 순서. 작은 것부터 동시 건설 수만큼 짓고 나머지는 차례를 기다린다 (13-18).</summary>
+        public int BuildOrder;
     }
 
     /// <summary>비용 묶음 (식량·나무·돌).</summary>
@@ -630,7 +672,7 @@ namespace PJ1.Simulation
             Stone -= cost.Stone;
         }
 
-        /// <summary>나무·돌: 일꾼이 숲·산에서 캐 오고 (BattlefieldGathering.cs), 건물·증설·돌길·일부 병종 비용으로 쓴다. 보유 한도는 없다.</summary>
+        /// <summary>나무·돌: 벌목장·채석장에서 저절로 쌓이고 (13-18), 건물·증설·돌길·일부 병종 비용으로 쓴다. 보유 한도는 없다.</summary>
         public float Wood { get; internal set; }
         public float Stone { get; internal set; }
 
@@ -641,7 +683,7 @@ namespace PJ1.Simulation
         public float Produced { get; internal set; }
         public float Consumed { get; internal set; }
 
-        /// <summary>훈련으로 만든 병력·일꾼 수, 죽은 유닛 수 (결과 화면, 승리·패배 13-1 B).</summary>
+        /// <summary>훈련으로 만든 병력 수, 죽은 유닛 수 (결과 화면, 승리·패배 13-1 B).</summary>
         public int UnitsTrained { get; internal set; }
         public int UnitsLost { get; internal set; }
 
@@ -684,9 +726,15 @@ namespace PJ1.Simulation
 
         /// <summary>길 종류가 흙길·돌길이 아니다.</summary>
         NotARoad,
+
+        /// <summary>벌목장 둘레에 숲이, 채석장 둘레에 산이 없다.</summary>
+        NoResourceNear,
+
+        /// <summary>팀당 최대 수만큼 이미 있다 (일꾼 숙소).</summary>
+        TooMany,
     }
 
-    /// <summary>짓는 중인 길 (자리를 정한 칸들). 칸마다 반경 안 일꾼이 있는 동안 저절로 지어지고, 다 지으면 그 칸 지형이 길로 바뀐다.</summary>
+    /// <summary>짓는 중인 길 (자리를 정한 칸들). 팀마다 먼저 정한 길부터 한 칸씩 저절로 지어지고, 다 지으면 그 칸 지형이 길로 바뀐다.</summary>
     public sealed class RoadSite
     {
         internal RoadSite(byte team, TerrainType road, List<int2> cells)
@@ -715,9 +763,12 @@ namespace PJ1.Simulation
         NotABuilding,
         NotComplete,
 
-        /// <summary>이 건물에서 만들 수 없는 병종 (사령부 = 일꾼, 병영·기마병영 = 전투 병종).</summary>
+        /// <summary>이 건물에서 만들 수 없는 병종 (병영·기마병영 = 전투 병종).</summary>
         WrongBuilding,
         QueueFull,
+
+        /// <summary>특수 병종(정찰·공성)이 들어갈 작은 부대 자리가 없음.</summary>
+        SpecialFull,
         NotEnoughFood,
         NotEnoughWood,
         NotEnoughStone,

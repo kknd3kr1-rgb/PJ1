@@ -34,7 +34,7 @@ namespace PJ1.Presentation
         private readonly List<(Mesh, InstanceData[])> _batches = new();
 
         // 게임 설정
-        private static readonly int[] UnitChoices = { 200, 500, 1000, 2000 };   // 전투 연습만 (본 게임은 사령부·일꾼·정찰대로 시작)
+        private static readonly int[] UnitChoices = { 200, 500, 1000, 2000 };   // 전투 연습만 (본 게임은 사령부·일꾼 숙소·정찰대로 시작)
         private static readonly StartResources[] ResourceOrder = { StartResources.Low, StartResources.Normal, StartResources.High };
         private static readonly AiDifficulty[] DifficultyOrder = { AiDifficulty.Easy, AiDifficulty.Normal, AiDifficulty.Hard };
         private int _teams = 2, _unitChoice = 0, _seed = 12345, _mapSize = GameSetup.MapSizes.Length - 1;
@@ -124,7 +124,7 @@ namespace PJ1.Presentation
             Go(Page.Setup);
             yield return Shot("setup", 0.8f);
             Go(Page.Skins);
-            foreach (var t in new[] { UnitCatalog.Swordsman, UnitCatalog.HeavyCavalry, UnitCatalog.Longbowman, UnitCatalog.Worker })
+            foreach (var t in new[] { UnitCatalog.Swordsman, UnitCatalog.HeavyCavalry, UnitCatalog.Longbowman })
             {
                 _type = t.Id;
                 yield return Shot($"skins_{t.Key}", 1.0f);
@@ -537,11 +537,12 @@ namespace PJ1.Presentation
             UnitClass? last = null;
             for (int i = 0; i < UnitCatalog.All.Count; i++)
             {
+                if (i == UnitCatalog.Worker.Id) continue;   // 일꾼은 없앴다 (13-18)
                 var t = UnitCatalog.All[i];
-                var cls = i == UnitCatalog.Worker.Id ? (UnitClass?)null : t.Stats.Class;
+                UnitClass? cls = t.Stats.Class;
                 if (i == 0 || cls != last)
                 {
-                    string head = i == UnitCatalog.Worker.Id ? "일꾼" : cls switch { UnitClass.Infantry => "보병", UnitClass.Archer => "궁병", _ => "기병" };
+                    string head = cls switch { UnitClass.Infantry => "보병", UnitClass.Archer => "궁병", _ => "기병" };
                     GUI.Label(new Rect(list.x + 14 * S, y, list.width, 24 * S), head, _header);
                     y += 24 * S;
                     last = cls;

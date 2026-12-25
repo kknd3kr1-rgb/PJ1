@@ -43,6 +43,7 @@ namespace PJ1.Simulation
                         if (math.distance(nearest, position) <= radius) cells.Add(new int2(x, y));   // 원에 닿는 칸 (CheckSite 와 같게)
                     }
             }
+            outOfMap |= type.Needs is ResourceKind need && !ResourceNear(need, position, radius + EconomyRules.ResourceReach);   // 숲·산이 멀면 전부 빨갛게
             var centerCell = Terrain.CellOf(position);
             // 겹치는 건물: 짓기 검사(CheckOverlap)와 같은 판정으로 고른 뒤, 그 건물 쪽 칸만 빨갛게
             bool newIsFort = EconomyRules.IsFort(kind);

@@ -50,7 +50,7 @@ namespace PJ1.Presentation
         {
             if (_title != null && Mathf.Approximately(_styleScale, S)) return;
             _styleScale = S;
-            _title = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(19f * S), fontStyle = FontStyle.Bold, richText = true };
+            _title = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(19f * S), fontStyle = FontStyle.Bold, richText = true, alignment = TextAnchor.MiddleLeft, wordWrap = false, clipping = TextClipping.Overflow };   // 작은 화면에서 한글 아래가 잘리지 않게
             _title.normal.textColor = new Color(1f, 0.85f, 0.45f);
             _text = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(16f * S), wordWrap = true };
             _text.normal.textColor = new Color(0.94f, 0.93f, 0.88f);

@@ -10,10 +10,10 @@ using UnityEngine;
 namespace PJ1.EditorTools
 {
     /// <summary>
-    /// 경제 화면 미리보기: 실제 화면 코드로 짓는 중인 건물(기초·뼈대·거의 완성)·짓는 중인 길·나무를 캐고 나르는 일꾼을 그려 PNG 로 저장한다
+    /// 경제 화면 미리보기: 실제 화면 코드로 짓는 중인 건물(기초·뼈대·거의 완성)·짓는 중인 길·일꾼 숙소·벌목장·채석장을 그려 PNG 로 저장한다
     /// (게임 창 없음, 그래픽 장치 필요 → -nographics 빼고 실행).
     /// 실행: Unity.exe -batchmode -projectPath unity -executeMethod PJ1.EditorTools.EconomyPreview.Run -logFile 로그 -- -out 폴더
-    /// 결과: economy_build.png (공사 중 건물·길), economy_work_{초}.png (일꾼).
+    /// 결과: economy_build.png (공사 중 건물·길), economy_income.png (인컴 건물).
     /// </summary>
     public static class EconomyPreview
     {
@@ -106,39 +106,13 @@ namespace PJ1.EditorTools
             rts.CenterOn(row);
             Shot(cam, target, root, units, buildings, Path.Combine(dir, "economy_hq_12.png"));
 
-            // 2) 가장 가까운 숲으로 일꾼 8명이 나무를 캐러 간다
-            int2? forest = null;
-            var map = field.Terrain;
-            var sc = map.CellOf(start);
-            for (int r = 3; r < 40 && forest == null; r++)
-                for (int dy = -r; dy <= r && forest == null; dy++)
-                    for (int dx = -r; dx <= r; dx++)
-                    {
-                        int x = sc.x + dx, y = sc.y + dy;
-                        if (math.max(math.abs(dx), math.abs(dy)) != r || !map.InBounds(x, y) || map[x, y] != TerrainType.Forest) continue;
-                        forest = new int2(x, y);
-                        break;
-                    }
-            if (forest is not int2 fc) { Debug.LogError("[EconomyPreview] 가까운 숲 없음"); return; }
-            var fp = map.CenterOf(fc.x, fc.y);
-            var dirToStart = math.normalizesafe(start - fp);
-            var workers = new List<Entity>();
-            for (int i = 0; i < 8; i++)
-                workers.Add(field.Spawn(UnitCatalog.Worker, game.PlayerTeam, fp + dirToStart * (6f + i % 4) + new float2(i / 4 * 1.5f, 0)));
-            field.Gather(workers, fp);
-            rts.CenterOn(fp + dirToStart * 6f);
-            cam.orthographicSize = 12f;
-            int ticks = 0;
-            foreach (float at in new[] { 8f, 18f, 26f })
-            {
-                while (ticks * SimTime.TickSeconds < at) { game.Session.Tick(); ticks++; }
-                time = ticks * SimTime.TickSeconds;
-                int carrying = 0, working = 0;
-                foreach (var w in workers) { if (field.CarryOf(w) > 0.01f) carrying++; if (field.GatheringOf(w).HasValue) working++; }
-                Debug.Log($"[EconomyPreview] {at}초: 캐는 일꾼 {working}, 짐 진 일꾼 {carrying}");
-                Shot(cam, target, root, units, buildings, Path.Combine(dir, $"economy_work_{at:F0}.png"));
-                if (at >= 18f) { cam.orthographicSize = 5f; rts.CenterOn(field.PositionOf(workers[0])); Shot(cam, target, root, units, buildings, Path.Combine(dir, $"economy_work_{at:F0}_zoom.png")); cam.orthographicSize = 12f; rts.CenterOn(fp + dirToStart * 6f); }
-            }
+            // 2) 인컴 건물 (13-18): 일꾼 숙소·벌목장·채석장
+            var camp = start + new float2(-14f, -40f);
+            foreach (var (kind, x) in new[] { (BuildingKind.Lodge, 0f), (BuildingKind.LumberCamp, 14f), (BuildingKind.Quarry, 28f) })
+                field.SpawnBuilding(kind, game.PlayerTeam, camp + new float2(x, 0f));
+            rts.CenterOn(camp + new float2(14f, 0f));
+            cam.orthographicSize = 11f;
+            Shot(cam, target, root, units, buildings, Path.Combine(dir, "economy_income.png"));
 
             Object.DestroyImmediate(buildings.gameObject);
             Object.DestroyImmediate(root);

@@ -39,10 +39,10 @@ namespace PJ1.Simulation
             // 경제 (TeamAiEconomy.cs)
             w.List(_roadTargets, w.Float2);
             w.Int(_trainIndex);
+            w.Int(_stableIndex);
             w.Map(_knownBuildings, w.Ref, w.Float2);
             w.Map(_fortressOrders, w.Ref, x => w.List(x, w.Ref));
             w.Int(RoadsPlaced);
-            w.Int(GatherersSent);
             w.Int(BuildingsPlaced);
             w.Int(FortressesPlaced);
             w.Int(FortressUpgrades);
@@ -90,10 +90,10 @@ namespace PJ1.Simulation
 
             _roadTargets.AddRange(r.List(r.Float2));
             _trainIndex = r.Int();
+            _stableIndex = r.Int();
             r.Map(_knownBuildings, r.Ref, r.Float2);
             r.Map(_fortressOrders, r.Ref, () => r.List(r.Ref));
             RoadsPlaced = r.Int();
-            GatherersSent = r.Int();
             BuildingsPlaced = r.Int();
             FortressesPlaced = r.Int();
             FortressUpgrades = r.Int();

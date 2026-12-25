@@ -18,7 +18,7 @@ namespace PJ1.EditorTools
     /// 4팀 × 팀당 N기(기본 2,000)를 들판 한가운데 네 덩어리로 세우고, 같은 카메라 자리에서 줌마다
     /// 소품 끔 → 켬 → 끔 순서로 cam.Render 한 장당 시간(렌더러 LateUpdate + 그리기 + GPU 끝날 때까지)을 잰다.
     /// 두 번째 "끔" 은 batchmode 에서 그리기 대기열이 쌓이지 않는지 확인용 (첫 "끔" 과 비슷해야 정상).
-    /// 실행: Unity.exe -batchmode -projectPath unity -executeMethod PJ1.EditorTools.ScenePerfProbe.Run -logFile 로그 -- -out 폴더 [-units 2000] [-zooms 40,20] [-frames 30] [-toggle props|silhouettes|softfx]
+    /// 실행: Unity.exe -batchmode -projectPath unity -executeMethod PJ1.EditorTools.ScenePerfProbe.Run -logFile 로그 -- -out 폴더 [-units 2000] [-zooms 40,20] [-frames 30] [-toggle props|silhouettes|softfx] [-cells 512]
     /// softfx: 전투를 2초 돌려 붙게 한 뒤 멈춰 두고, 화면 안 유닛 자리에 효과를 상한(틱마다 FxEffects.MaxSpawnPerTick 번)만큼 계속 띄운다 (끔 = 예전 그림 묶음, 켬 = 부드러운 입자).
     /// 효과만의 CPU 시간(갱신·그리기 준비)은 fx_update_ms·fx_draw_ms 로 따로 적는다. GPU 시간은 한 장 전체 시간에만 들어 있다.
     /// 결과: scene_perf.tsv·scene_perf.txt, 단계마다 워밍업 뒤 한 장(stepN_zoomZ_on|off.png), 로그 "[ScenePerf]" 줄.
@@ -66,7 +66,7 @@ namespace PJ1.EditorTools
             cam.nearClipPlane = 1f;
             cam.farClipPlane = 2000f;
 
-            var game = PlayGame.Create(new PlaySession.Options { Seed = 12345, Teams = 4, UnitsPerTeam = 1 }, cam);
+            var game = PlayGame.Create(new PlaySession.Options { Seed = 12345, Teams = 4, UnitsPerTeam = 1, MapCells = int.Parse(Arg("-cells", "512")) }, cam);
             var field = game.Battlefield;
             var root = PresentationBootstrap.Attach(cam, field, game.PlayerTeam, out var units);
             units.Game = game;

@@ -89,7 +89,8 @@ namespace PJ1.Tests
         [Test]
         public void 보급_밖_부대는_부대_식량을_쓰고_다_떨어지면_굶주리며_돌아오면_팀_식량으로_채운다()
         {
-            var (field, _) = Home(food: 1000f);
+            const float teamFood = SupplyCartRules.KeepFood;   // 본진 몫뿐이라 보급 수레가 나오지 않는다
+            var (field, _) = Home(teamFood);
             using var __ = field;
             var roster = field.SquadsOf(0);
             var units = Enumerable.Range(0, 4).Select(i => field.Spawn(UnitCatalog.Spearman, 0, new float2(80 + i * 1.5f, 80))).ToList();
@@ -101,7 +102,7 @@ namespace PJ1.Tests
 
             Run(field, 60f);
             Assert.That(squad.Food, Is.LessThan(full).And.GreaterThan(0f));
-            Assert.That(field.EconomyOf(0).Food, Is.EqualTo(1000f).Within(0.01f), "팀 식량은 그대로");
+            Assert.That(field.EconomyOf(0).Food, Is.EqualTo(teamFood).Within(0.01f), "팀 식량은 그대로");
             Assert.That(field.StrategyOf(units[0]).Starving, Is.False);
 
             Run(field, 300f);
@@ -111,7 +112,7 @@ namespace PJ1.Tests
             field.IssueMove(units, new float2(5, -10));   // 사령부 보급 범위로 돌아옴
             Run(field, 60f);
             Assert.That(squad.Food, Is.EqualTo(squad.FoodCapacity).Within(0.01f), "팀 식량으로 채움");
-            Assert.That(field.EconomyOf(0).Food, Is.LessThan(1000f));
+            Assert.That(field.EconomyOf(0).Food, Is.LessThan(teamFood));
             Assert.That(field.StrategyOf(units[0]).Starving, Is.False);
         }
 

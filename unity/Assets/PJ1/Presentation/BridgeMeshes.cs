@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace PJ1.Presentation
 {
-    /// <summary>다리 모양 (설계 docs/game-design.md 13-12: 일꾼이 물줄기 칸에 길처럼 짓는 건물, 부서질 수 있음).</summary>
+    /// <summary>다리 모양 (설계 docs/game-design.md 13-12: 물줄기 칸에 길처럼 짓는 건물, 부서질 수 있음).</summary>
     public enum BridgeShape { Building, Built, Broken }
 
     /// <summary>

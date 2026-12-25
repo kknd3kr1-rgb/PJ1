@@ -18,7 +18,7 @@ namespace PJ1.Tests
             map.Fill(50, 64, 54, 68, TerrainType.Canyon);     // y 28~38m 협곡
             var field = new Battlefield(map);
             foreach (var p in new[] { float2.zero, new float2(0, -9), new float2(0, 13), new float2(-15, 0), new float2(15, 0), new float2(4, 33) })
-                field.Spawn(UnitCatalog.Worker, 0, p);   // 자리마다 일꾼 (탐색한 곳)
+                field.Spawn(UnitCatalog.Worker, 0, p);   // 자리마다 유닛 (탐색한 곳)
             field.StartEconomy(0, food: 5000, wood: 5000, stone: 5000);
             return field;
         }

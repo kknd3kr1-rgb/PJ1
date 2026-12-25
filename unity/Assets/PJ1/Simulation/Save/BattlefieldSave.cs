@@ -475,15 +475,6 @@ namespace PJ1.Simulation
             w.Map(_garrisonCounts, w.Ref, w.Int);
             w.Int(FortressesCaptured);
             w.Int(BuildingsDestroyed);
-            w.Map(_gatherers, w.Ref, g =>
-            {
-                w.Byte((byte)g.Kind);
-                w.Int2(g.Cell);
-                w.Float(g.Carry);
-                w.Byte((byte)g.Phase);
-                w.Ref(g.Drop);
-            });
-            w.Map(_woodTaken, w.Int, w.Float);
             w.List(_roadSites, s =>
             {
                 w.Byte(s.Team);
@@ -492,6 +483,19 @@ namespace PJ1.Simulation
                 foreach (float p in s.Progress) w.Float(p);
                 w.Int(s.BuiltCells);
             });
+            void Route((byte Team, int Squad) key, SupplyRoute route, List<float2> path)
+            {
+                w.Byte(key.Team);
+                w.Int(key.Squad);
+                w.List(path, w.Float2);
+                w.Float2(route.Source);
+                w.Float2(route.Goal);
+                w.Bool(route.Terrain == Terrain.ContentVersion);   // 지형 번호는 불러오면 새로 매겨진다: 그 뒤 바뀌었는지만
+                w.Int(route.Tick);
+            }
+            w.List(_supplyRoutes.OrderBy(k => k.Key.Team).ThenBy(k => k.Key.Squad).ToList(), k => Route(k.Key, k.Value, k.Value.Path));
+            w.Bool(_routeSearch != null);
+            if (_routeSearch != null) Route(_routeSearch.Key, _routeSearch.Route, _routeSearch.Path.Result);
         }
 
         void LoadEconomy(SaveReader r)
@@ -516,11 +520,6 @@ namespace PJ1.Simulation
             r.Map(_garrisonCounts, r.Ref, r.Int);
             FortressesCaptured = r.Int();
             BuildingsDestroyed = r.Int();
-            r.Map(_gatherers, r.Ref, () => new Gatherer
-            {
-                Kind = (ResourceKind)r.Byte(), Cell = r.Int2(), Carry = r.Float(), Phase = (GatherPhase)r.Byte(), Drop = r.Ref(),
-            });
-            r.Map(_woodTaken, r.Int, r.Float);
             _roadSites.AddRange(r.List(() =>
             {
                 var site = new RoadSite(r.Byte(), (TerrainType)r.Byte(), r.List(r.Int2));
@@ -528,6 +527,14 @@ namespace PJ1.Simulation
                 site.BuiltCells = r.Int();
                 return site;
             }));
+            ((byte, int) Key, SupplyRoute Route) Route() => ((r.Byte(), r.Int()), new SupplyRoute
+                { Path = r.List(r.Float2), Source = r.Float2(), Goal = r.Float2(), Terrain = r.Bool() ? Terrain.ContentVersion : -1, Tick = r.Int() });
+            foreach (var (key, route) in r.List(Route)) _supplyRoutes[key] = route;
+            if (r.Bool())
+            {
+                var (key, route) = Route();
+                _routeSearch = new RouteSearch { Key = key, Route = route, Path = System.Threading.Tasks.Task.FromResult(route.Path) };
+            }
         }
 
         // ── 승리·패배 ─────────────────────────────────────────

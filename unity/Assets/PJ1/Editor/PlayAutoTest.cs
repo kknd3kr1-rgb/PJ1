@@ -76,7 +76,7 @@ namespace PJ1.EditorTools
                 Check(picked == mine.Count && selection.Selected.Count == mine.Count, $"드래그 선택: {picked}/{mine.Count}기");
                 Check(selection.Selected.All(e => field.EntityManager.GetComponentData<Team>(e).Value == game.PlayerTeam), "드래그 선택은 내 유닛만");
                 var roster = field.SquadsOf(game.PlayerTeam);   // 부대 단위 운용: 시작 군대는 모두 부대에 든다
-                Check(mine.Where(e => field.TypeOf(e)?.Id != UnitCatalog.Worker.Id && !field.IsScoutUnit(e)).All(e => roster.SquadOf(e).HasValue), $"시작 군대(일꾼·정찰대 제외)가 모두 부대에 듦 (F1 {roster.Squads[0].Count}기, F2 {roster.Squads[1].Count}기)");
+                Check(mine.Where(e => !field.IsScoutUnit(e)).All(e => roster.SquadOf(e).HasValue), $"시작 군대(정찰대 제외)가 모두 부대에 듦 (F1 {roster.Squads[0].Count}기, F2 {roster.Squads[1].Count}기)");
                 Check(mine.Where(field.IsScoutUnit).All(e => !roster.SquadOf(e).HasValue && field.ScoutsOf(game.PlayerTeam).TeamOf(e) != null),
                     $"정찰병·기병 정찰대는 부대가 아니라 정찰대에 듦 ({mine.Count(field.IsScoutUnit)}기)");
 
@@ -205,7 +205,7 @@ namespace PJ1.EditorTools
 
             // 행군과 뛰기: 우클릭 한 번 = 가장 느린 속도로 함께(GroupSpeed > 0), 빠르게 두 번 = 각자 속도(GroupSpeed 0), 고른 유닛이 있으면 화면은 안 되돌림
             {
-                selection.SetSelection(field.UnitsOf(game.PlayerTeam).Where(e => !field.IsScoutUnit(e) && field.TypeOf(e)?.Id != UnitCatalog.Worker.Id));
+                selection.SetSelection(field.UnitsOf(game.PlayerTeam).Where(e => !field.IsScoutUnit(e)));
                 Check(rts.Selection == selection && selection.Selected.Count > 1, $"카메라가 선택을 앎 (우클릭 두 번 = 뛰기, {selection.Selected.Count}기)");
                 rts.CenterOn(field.PositionOf(selection.Selected[0]));
                 var marchAt = selection.ScreenOf(field.PositionOf(selection.Selected[0]) + new float2(10, 0)).Value;
@@ -252,13 +252,13 @@ namespace PJ1.EditorTools
             Check(f1.Formation == FormationKind.Wedge && !field.TypeOf(tip).Stats.IsRanged,
                 $"F1 추행진: 진형 기억 {Formation.Name(f1.Formation)}, 쐐기 끝 {field.TypeOf(tip).Key}");
 
-            // 전군 선택 (Ctrl+A): 일꾼을 뺀 내 병력 전부
+            // 전군 선택 (Ctrl+A): 보급 수레를 뺀 내 병력 전부
             selection.ClearSelection();
             var myUnits = field.Units().Where(u => u.Team == game.PlayerTeam).ToList();
-            var workerSet = new HashSet<Entity>(myUnits.Where(u => u.Core.TypeId == UnitCatalog.Worker.Id).Select(u => u.Entity));
-            int army = myUnits.Count - workerSet.Count;
-            Check(selection.SelectArmy() == army && army > 0 && workerSet.Count > 0 && !selection.Selected.Any(workerSet.Contains),
-                $"Ctrl+A 전군 선택 {selection.Selected.Count}/{army}기 (일꾼 {workerSet.Count}기 뺌)");
+            var cartSet = new HashSet<Entity>(myUnits.Where(u => u.Core.TypeId == SupplyCartRules.TypeId).Select(u => u.Entity));
+            int army = myUnits.Count - cartSet.Count;
+            Check(selection.SelectArmy() == army && army > 0 && !selection.Selected.Any(cartSet.Contains),
+                $"Ctrl+A 전군 선택 {selection.Selected.Count}/{army}기 (수레 {cartSet.Count}대 뺌)");
 
             // 스킬 키: 정찰병이 섞인 선택의 Q 칸은 순찰 → 자리 찍기 → 정찰병만 순찰
             var slots = hud.SkillSlots;
@@ -289,8 +289,7 @@ namespace PJ1.EditorTools
 
             // 버튼 설명 상자: 버튼 글자는 이름·단축키만, 이름·자원 소모량은 마우스를 올린 설명 상자에 (사용자 요청 2026-12-17)
             {
-                var builders = field.UnitsOf(game.PlayerTeam).Where(e => field.TypeOf(e)?.Id == UnitCatalog.Worker.Id).ToList();
-                selection.SetSelection(builders);
+                selection.ClearSelection();   // 아무것도 고르지 않으면 건설 판 (일꾼 없음, 13-18)
                 var tips = hud.PanelTips;
                 var barracks = BuildingCatalog.Of(BuildingKind.Barracks);
                 var bt = tips.FirstOrDefault(t => t.Tip?.Title == barracks.Name).Tip;
@@ -298,7 +297,26 @@ namespace PJ1.EditorTools
                       && bt != null && bt.Cost is { } bc && bc.Food == barracks.Cost.Food && bc.Wood == barracks.Cost.Wood && bt.Key == "B",
                     $"명령 버튼 설명 상자: {tips.Count}개, 병영 = {bt}");
                 Check(tips.All(t => t.Tip != null), "명령 버튼마다 설명 상자가 있음");
-                Check(tips.Count <= 16 && tips.Any(t => t.Tip.Title == BuildingCatalog.Stable.Name && t.Tip.Key == "M"), $"일꾼 명령에 기마병영(M), 단추 {tips.Count}개 (16칸까지)");
+                Check(new[] { BuildingKind.Farm, BuildingKind.LumberCamp, BuildingKind.Quarry, BuildingKind.Lodge, BuildingKind.Stable }.All(k => tips.Any(t => t.Tip?.Title == BuildingCatalog.Of(k).Name)),
+                    "건설 판에 밭·벌목장·채석장·일꾼 숙소·기마병영");
+
+                // 병영·기마병영: 둘을 합쳐 일꾼 말고 모든 병종을 뽑을 수 있고, 단추가 모두 판 안에 있고, 단축키가 겹치지 않음
+                var buildingField = typeof(GameHud).GetField("_building", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                var panelCount = typeof(GameHud).GetField("_panelCount", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                var labels = new System.Collections.Generic.List<string>();
+                foreach (var (kind, x) in new[] { (BuildingKind.Barracks, -24f), (BuildingKind.Stable, 24f) })
+                {
+                    buildingField.SetValue(hud, field.SpawnBuilding(kind, game.PlayerTeam, game.Session.StartOf(game.PlayerTeam) + new Unity.Mathematics.float2(x, 18f)));
+                    var unitTips = hud.PanelTips;
+                    labels.AddRange(unitTips.Select(t => t.Label));
+                    var keys = unitTips.Select(t => t.Tip.Key).Where(k => !string.IsNullOrEmpty(k)).ToList();
+                    Check(keys.Distinct().Count() == keys.Count, $"{BuildingCatalog.Of(kind).Name} 단축키가 겹치지 않음: {string.Join(" ", keys)}");
+                    panelCount.SetValue(hud, unitTips.Count);
+                    Check(Enumerable.Range(0, unitTips.Count).All(i => hud.PanelRect.Contains(hud.PanelCell(i).min) && hud.PanelRect.Contains(hud.PanelCell(i).max)), $"{BuildingCatalog.Of(kind).Name} 단추 {unitTips.Count}개가 모두 명령판 안에 있음");
+                }
+                var missing = UnitCatalog.All.Where(u => u.Id != UnitCatalog.Worker.Id && !labels.Any(l => l.StartsWith(u.Name + "\n"))).Select(u => u.Name).ToList();
+                Check(missing.Count == 0, $"병영·기마병영에서 모든 병종을 뽑음 (빠진 것: {string.Join(", ", missing)})");
+                buildingField.SetValue(hud, Unity.Entities.Entity.Null);
             }
 
             // 전장 부대 깃발 (graphics-plan 7단계 18번): 부대마다 깃발 하나, 깃발을 누르면 그 부대를 고름
@@ -467,21 +485,30 @@ namespace PJ1.EditorTools
                 }
             }
 
-            // 일꾼 캐기: 일꾼을 고르고 가까운 숲을 오른쪽 클릭 (화면 밖이면 같은 명령을 직접)
-            var workers = field.UnitsOf(game.PlayerTeam).Where(e => field.TypeOf(e)?.Id == UnitCatalog.Worker.Id).ToList();
-            if (workers.Count > 0 && field.FindResource(ResourceKind.Wood, field.PositionOf(workers[0]), 400f) is float2 wood)
+            // 인컴·동시 건설 (13-18): 시작 숙소 1개 = 한 곳, 다음 자리는 차례를 기다린다
             {
-                selection.SetSelection(workers);
-                rts.CenterOn(wood);
-                var view = selection.Camera;
-                bool clicked = selection.ScreenOf(wood) is Vector2 ws && ws.x >= 0 && ws.y >= 0 && ws.x <= view.pixelWidth && ws.y <= view.pixelHeight
-                               && selection.GroundAt(ws) is float2 g && field.ResourceAt(g) == ResourceKind.Wood && selection.CommandAt(ws);
-                if (!clicked) field.Gather(workers, wood);
-                Check(workers.All(e => field.GatheringOf(e) == ResourceKind.Wood), $"일꾼 {workers.Count}기가 숲으로 나무를 캐러 감 ({(clicked ? "오른쪽 클릭" : "직접 명령")})");
-                field.Stop(workers);
-                Check(workers.All(e => field.GatheringOf(e) == null), "정지하면 캐기를 그만둠");
+                byte me = game.PlayerTeam;
+                Check(field.CountBuildings(me, BuildingKind.Lodge, completeOnly: true) == EconomySetup.StartLodges && field.BuildSlotsOf(me) == 1,
+                    $"시작 일꾼 숙소 {EconomySetup.StartLodges}개, 동시 건설 {field.BuildSlotsOf(me)}곳");
+                var at = field.PositionOf(field.BuildingsOf(me)[0]);
+                var sites = new List<Entity>();
+                for (int i = 0; i < 2; i++) sites.Add(field.SpawnBuilding(BuildingKind.Farm, me, field.Terrain.NearestPassable(at + new float2(-30f + i * 60f, 30f)), complete: false));
+                Check(field.IsBeingBuilt(sites[0]) && !field.IsBeingBuilt(sites[1]), "먼저 정한 건물만 짓고 다음은 차례를 기다림");
+                foreach (var s in sites) field.EntityManager.DestroyEntity(s);
+                Check(hud.ResourceText.Contains("/초"), $"자원 옆 초당 인컴: {hud.ResourceText}");
             }
-            else Log("  (일꾼이나 가까운 숲이 없어 캐기 확인은 건너뜀)");
+
+            // 보급 경로 (13-18): 부대를 고르고 지날 자리를 찍으면 그 부대의 경유지가 되고, 자동으로 되돌릴 수 있다
+            if (roster.Squads.FirstOrDefault(q => q.Units.Any(field.IsAlive)) is { } supplied)
+            {
+                selection.SetSelection(supplied.Units.Where(field.IsAlive));
+                hud.BeginSupplyRoute();
+                hud.ApplyPendingAt(float2.zero);
+                Check(supplied.SupplyWaypoints.Count == 1, $"F{supplied.Index + 1} 보급 경로 경유지 {supplied.SupplyWaypoints.Count}곳");
+                hud.ClearSupplyRoute();
+                Check(supplied.SupplyWaypoints.Count == 0, "자동 경로로 되돌림");
+            }
+            else Log("  (부대가 없어 보급 경로 확인은 건너뜀)");
 
             // 평야 성채: 본진 근처 탐색한 들판에 자리가 있다 (자원이 모자라도 자리 판정은 통과)
             var home = field.BuildingsOf(game.PlayerTeam).FirstOrDefault(e => field.BuildingOf(e).Kind == BuildingKind.CommandCenter);
@@ -500,19 +527,21 @@ namespace PJ1.EditorTools
             }
             else Log("  (사령부가 없어 평야 성채 자리 확인은 건너뜀)");
 
-            // 정찰대 편성: 시작 정찰대 2팀 (보병 3·기병 3), ` 로 정찰 칸 → 1·2 로 팀 고르기, 사령부 "정찰 훈련" 연구
+            // 정찰대 편성: 시작 정찰대 2팀 (보병 3·기병 3), ` 로 특수 칸 → 1·2 로 팀 고르기, 사령부 "정찰 훈련" 연구
             var scoutRoster = field.ScoutsOf(game.PlayerTeam);
             var scoutTeams = scoutRoster.Teams.ToList();
             Check(scoutTeams.Count == 2 && scoutTeams[0].Count == PlaySession.StartScoutsPerTeam && !scoutTeams[0].Mounted
                   && scoutTeams[1].Count == PlaySession.StartScoutsPerTeam && scoutTeams[1].Mounted && scoutRoster.Cap == ScoutRules.CapFor(0),
                 $"시작 정찰대 {string.Join(", ", scoutTeams.Select(t => $"{t.Name} {(t.Mounted ? "기병" : "보병")} {t.Count}명"))}, 팀당 {scoutRoster.Cap}명");
             hud.PickScoutSlot();
-            Check(hud.ScoutPicking && selection.Selected.Count == scoutTeams.Sum(t => t.Count), $"` 로 정찰 칸: 정찰대 전부 {selection.Selected.Count}기 선택");
+            Check(hud.ScoutPicking && selection.Selected.Count == scoutTeams.Sum(t => t.Count), $"` 로 특수 칸: 특수 병종 전부 {selection.Selected.Count}기 선택");
             Check(hud.DigitKeysTaken, "정찰 칸을 고른 동안 숫자는 정찰대 고르기 (부대 지정이 쓰지 않음)");
             Check(hud.SelectScoutTeam(1, additive: false) && selection.Selected.All(e => scoutRoster.TeamOf(e)?.Index == 1) && selection.Selected.Count == scoutTeams[1].Count,
-                $"2 로 2정찰대 선택 ({selection.Selected.Count}기)");
+                $"2 로 1-2부대 선택 ({selection.Selected.Count}기)");
             if (home != Entity.Null)
             {
+                var purse = field.EconomyOf(game.PlayerTeam);   // 시작 군대의 보급 수레가 식량을 쓰므로 연구 값을 채워 둔다
+                typeof(TeamEconomy).GetProperty("Food").SetValue(purse, math.max(purse.Food, ScoutRules.TrainingCost(1).Food + 50f));
                 var research = field.ResearchScoutTraining(home);
                 Check(research == TrainResult.Ok && field.ScoutTrainingPending(game.PlayerTeam) && field.ResearchScoutTraining(home) == TrainResult.AlreadyResearched,
                     $"사령부 정찰 훈련 1단계 연구 시작 ({research}), 두 번은 안 됨");

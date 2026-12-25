@@ -29,6 +29,8 @@ namespace PJ1.Presentation
         public const float Lod0Pixels = 40f, Lod1Pixels = 15f;
         /// <summary>화면 안 유닛이 이보다 많으면 한 단계 간단한 LOD 를 쓴다 (내장 그래픽 기준 삼각형 수 제한).</summary>
         public const int Lod0MaxUnits = 400, Lod1MaxUnits = 2500;
+        /// <summary>유닛 수 때문에 간단한 LOD 로 바꾼 뒤에는 상한의 이 비율 아래로 줄어야 자세한 LOD 로 돌아간다 (상한 근처에서 모든 유닛 모양이 깜빡이지 않게).</summary>
+        public const float LodReturnRatio = 0.85f;
 
         /// <summary>고를 수 있는 팀 색 (sRGB, 게임 설정 13-13).</summary>
         public static readonly (string Name, Color Color)[] Palette =
@@ -344,7 +346,7 @@ namespace PJ1.Presentation
                 _lastHp = hp; _hitTime = hit; _lastVersion = ver;
             }
 
-            // 일꾼 상태 (캐는 중·짐) — 일꾼만 관리 사전에서 읽는다
+            // 보급 수레의 짐 상태
             if (!_work.IsCreated || _work.Length < _lastHp.Length)
             {
                 if (_work.IsCreated) _work.Dispose();
@@ -359,18 +361,6 @@ namespace PJ1.Presentation
                     _work[entities[i].Index] = field.CartLoad(entities[i]) > 1f ? WorkCarrying : (byte)0;
                     continue;
                 }
-                if (workerCores[i].TypeId != _workerType) continue;
-                var e = entities[i];
-                byte w = 0;
-                var kind = field.GatheringOf(e);
-                if (kind.HasValue)
-                {
-                    w |= WorkGathering;
-                    if (kind.Value == ResourceKind.Stone) w |= WorkStone;
-                }
-                if (field.CarryOf(e) > 0.01f) w |= WorkCarrying;
-                _work[e.Index] = w;
-                workers++;
             }
             workerCores.Dispose();
             if (!_loads.IsCreated || _loads.Length < math.max(64, workers))
@@ -430,7 +420,7 @@ namespace PJ1.Presentation
             SilhouetteCount = count[1];
             count.Dispose();
             if (DrawnCount == 0) return;
-            Lod = ChooseLod(_camera.Camera, DrawnCount);
+            Lod = ChooseLod(PixelsPerMeter(_camera.Camera), DrawnCount, Lod);
             var center = new Vector3(view.center.x, 0, view.center.y);
             _batches[Lod].Draw(_sorted, DrawnCount, _starts, new Bounds(center, new Vector3(view.width, 40f, view.height)));
             _silhouettes[math.max(Lod, 1)].Draw(_silSorted, SilhouetteCount, _silStarts, new Bounds(center, new Vector3(view.width, 40f, view.height)));   // 가려진 유닛 (ESC 옵션창에서 끔)
@@ -512,14 +502,19 @@ namespace PJ1.Presentation
             return false;
         }
 
-        /// <summary>유닛 1m 가 화면에서 몇 픽셀인지와 그릴 유닛 수로 LOD 를 고른다.</summary>
-        public static int ChooseLod(Camera cam, int count)
+        /// <summary>유닛 1m 가 화면에서 차지하는 픽셀 수.</summary>
+        private static float PixelsPerMeter(Camera cam) =>
+            cam != null && cam.orthographic ? cam.pixelHeight / (2f * cam.orthographicSize) : 10f;
+
+        /// <summary>유닛 1m 의 픽셀 수와 그릴 유닛 수로 LOD 를 고른다. 앞 프레임 LOD(previous)가 더 간단했으면 유닛 수 상한을 <see cref="LodReturnRatio"/> 배로 낮춰 본다.</summary>
+        public static int ChooseLod(float pixelsPerMeter, int count, int previous)
         {
-            float pixelsPerMeter = cam != null && cam.orthographic ? cam.pixelHeight / (2f * cam.orthographicSize) : 10f;
             int lod = pixelsPerMeter >= Lod0Pixels ? 0 : pixelsPerMeter >= Lod1Pixels ? 1 : 2;
-            if (lod == 0 && count > Lod0MaxUnits) lod = 1;
-            if (lod == 1 && count > Lod1MaxUnits) lod = 2;
+            if (lod == 0 && count > Limit(Lod0MaxUnits, previous > 0)) lod = 1;
+            if (lod == 1 && count > Limit(Lod1MaxUnits, previous > 1)) lod = 2;
             return lod;
+
+            static float Limit(int max, bool simpler) => simpler ? max * LodReturnRatio : max;
         }
 
         private void OnDestroy()

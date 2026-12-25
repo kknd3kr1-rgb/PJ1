@@ -26,14 +26,33 @@ namespace PJ1.Tests
             Assert.That(teams.Select(t => (t.Index, t.TypeId, t.Count)), Is.EqualTo(new[]
             {
                 (0, UnitCatalog.Scout.Id, 3), (1, UnitCatalog.Scout.Id, 1), (2, UnitCatalog.ScoutCavalry.Id, 1),
-            }), "보병 3명 → 1정찰대, 넷째는 2정찰대, 기병은 따로 3정찰대");
-            Assert.That(roster.TeamOf(foot[3]).Name, Is.EqualTo("2정찰대"));
+            }), "보병 3명 → 1-1부대, 넷째는 1-2부대, 기병은 따로 1-3부대");
+            Assert.That(roster.TeamOf(foot[3]).Name, Is.EqualTo("1-2부대"));
 
             // 정찰 병종이 아니면 들지 않고, 일반 부대에는 정찰 병종이 들지 않는다
             var sword = field.Spawn(UnitCatalog.Swordsman, 0, new float2(10, 10));
             Assert.That(roster.Enlist(sword), Is.Null);
             Assert.That(field.SquadsOf(0).EnlistNew(foot[0], _ => true), Is.Null);
             Assert.That(field.SquadsOf(0).Unassigned, Has.No.Member(foot[0]));
+        }
+
+        [Test]
+        public void 공성_병기도_특수_병종_작은_부대에_종류별로_든다()
+        {
+            using var field = new Battlefield(new TerrainMap(60, 60, 2f));
+            var scout = field.Spawn(UnitCatalog.Scout, 0, new float2(0, 10));
+            var roster = field.ScoutsOf(0);
+            roster.Enlist(scout);
+            var rams = Enumerable.Range(0, ScoutRules.SiegeTeamCap + 1).Select(i => field.SpawnSiege(SiegeKind.Ram, 0, new float2(i * 3 - 9, 0))).ToList();
+            var catapult = field.SpawnSiege(SiegeKind.Catapult, 0, new float2(0, -10));
+
+            Assert.That(roster.AllTeams.Select(t => (t.Name, t.TypeName, t.Count)), Is.EqualTo(new[]
+            {
+                ("1-1부대", "정찰병", 1), ("1-2부대", "충차", ScoutRules.SiegeTeamCap), ("1-3부대", "충차", 1), ("1-4부대", "투석기", 1),
+            }));
+            Assert.That(roster.Teams.Select(t => t.Index), Is.EqualTo(new[] { 0 }), "정찰 AI 는 공성 병기를 보지 않는다");
+            Assert.That(field.SquadsOf(0).Unassigned, Has.No.Member(catapult));
+            Assert.That(roster.TeamOf(rams[0]).Units, Is.EquivalentTo(rams.Take(ScoutRules.SiegeTeamCap)));
         }
 
         [Test]
@@ -45,6 +64,25 @@ namespace PJ1.Tests
             foreach (var u in units) roster.Enlist(u);
             Assert.That(roster.Teams.Count(), Is.EqualTo(ScoutRules.MaxTeams));
             Assert.That(roster.TeamOf(units[27]), Is.Null, "9팀 × 3명 = 27명이 넘으면 팀에 못 듦");
+        }
+
+        [Test]
+        public void 정찰병은_기마병영에서_뽑아_팀에_들고_자리가_없으면_식량을_쓰지_않는다()
+        {
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            var economy = field.StartEconomy(0, food: 400f);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-30, 0));
+            var barracks = field.SpawnBuilding(BuildingKind.Stable, 0, new float2(30, 0));
+            var roster = field.ScoutsOf(0);
+            for (int i = 0; i < ScoutRules.MaxTeams * roster.Cap - 1; i++)   // 한 자리만 남김
+                roster.Enlist(field.Spawn(UnitCatalog.Scout, 0, new float2(i % 10 * 2 - 10, i / 10 * 2 + 20)));
+            Assert.That(field.Train(barracks, UnitCatalog.ScoutCavalry), Is.EqualTo(TrainResult.SpecialFull), "남은 자리는 보병 정찰대 것");
+            Assert.That(field.Train(barracks, UnitCatalog.Scout), Is.EqualTo(TrainResult.Ok));
+            float food = economy.Food;
+            Assert.That(field.Train(barracks, UnitCatalog.Scout), Is.EqualTo(TrainResult.SpecialFull), "대기열의 한 명이 마지막 자리");
+            Assert.That(economy.Food, Is.EqualTo(food));
+            ScoutHelpers.Run(field, EconomyRules.UnitCost(UnitCatalog.Scout).Seconds + 2f);
+            Assert.That(roster.Teams.Sum(t => t.Count), Is.EqualTo(ScoutRules.MaxTeams * roster.Cap));
         }
 
         [Test]
@@ -97,17 +135,17 @@ namespace PJ1.Tests
         }
 
         [Test]
-        public void 본_게임은_사령부_일꾼_4_정찰대_2팀으로_시작하고_AI_는_정찰대를_팀째로_보낸다()
+        public void 본_게임은_사령부_일꾼_숙소_정찰대_2팀으로_시작하고_AI_는_정찰대를_팀째로_보낸다()
         {
             using var session = new PlaySession(new PlaySession.Options { Seed = 3, Teams = 2, MapCells = 200 });
             var field = session.Battlefield;
             for (byte t = 0; t < 2; t++)
             {
                 var units = field.UnitsOf(t);
-                Assert.That(units.Count(u => field.TypeOf(u).Id == UnitCatalog.Worker.Id), Is.EqualTo(EconomySetup.StartWorkers));
+                Assert.That(field.CountBuildings(t, BuildingKind.Lodge, completeOnly: true), Is.EqualTo(EconomySetup.StartLodges));
                 Assert.That(units.Count(u => field.TypeOf(u).Id == UnitCatalog.Scout.Id), Is.EqualTo(3));
                 Assert.That(units.Count(u => field.TypeOf(u).Id == UnitCatalog.ScoutCavalry.Id), Is.EqualTo(3));
-                Assert.That(units.Count, Is.EqualTo(EconomySetup.StartWorkers + 6), "전투 병력 없음");
+                Assert.That(units.Count, Is.EqualTo(6), "정찰대뿐 (일꾼·전투 병력 없음)");
                 Assert.That(field.BuildingsOf(t).Count(b => field.BuildingOf(b).Kind == BuildingKind.CommandCenter), Is.EqualTo(1));
                 var teams = field.ScoutsOf(t).Teams.ToList();
                 Assert.That(teams.Select(x => (x.Mounted, x.Count)), Is.EqualTo(new[] { (false, 3), (true, 3) }));

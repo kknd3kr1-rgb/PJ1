@@ -7,7 +7,7 @@ namespace PJ1.Simulation
     /// 길 건설 (사용자 결정 2026-12-16, docs/game-design.md 10장): 맵에는 흙길이 1~2개만 있고, 나머지 흙길·돌길은 플레이어가 짓는다.
     /// · 시작점~끝점 직선이 지나는 칸을 고르면 비용(칸당 식량)을 선불로 내고 자리를 정한다. 탐색한 곳만, 산·절벽·협곡·건물 바닥은 안 된다.
     /// · 굽은 길 (2026-12-17): 직선이 산·절벽·건물 등에 걸리면 탐색한 지을 수 있는 칸으로 돌아가는 가장 짧은 길을 찾는다 (이미 있는 길은 싸게 쳐서 이어 쓴다).
-    /// · 일꾼은 반경 안에서 가장 가까운 미완성 칸 하나를 짓는다 (여럿이면 그 칸이 빨라짐). 다 지은 칸은 바로 지형이 길로 바뀐다.
+    /// · 팀마다 먼저 정한 길부터 시작점에서 한 칸씩 저절로 짓는다. 다 지은 칸은 바로 지형이 길로 바뀐다.
     /// · 지형이 바뀌면 길찾기·시야용 지형 사본을 다시 만든다. 이미 만든 흐름장은 다음 명령부터 새 길을 따른다.
     /// </summary>
     public sealed partial class Battlefield
@@ -56,7 +56,7 @@ namespace PJ1.Simulation
             return Afford(economy, EconomyRules.RoadCellPrice(road) * cells.Count);
         }
 
-        /// <summary>길 자리를 정한다: 칸당 비용을 내고, 일꾼이 반경 안에 있는 칸부터 지어진다.</summary>
+        /// <summary>길 자리를 정한다: 칸당 비용을 내고, 시작점부터 한 칸씩 지어진다.</summary>
         public PlaceResult PlaceRoad(byte team, TerrainType road, float2 from, float2 to, out RoadSite site)
         {
             site = null;
@@ -185,54 +185,24 @@ namespace PJ1.Simulation
             return false;
         }
 
+        /// <summary>팀마다 먼저 정한 길 하나를 시작점부터 한 칸씩 짓는다 (건물의 동시 건설 수에는 들지 않는다, 13-18).</summary>
         void UpdateRoads(float elapsed)
         {
             if (_roadSites.Count == 0) return;
-            var workers = Workers();
-
-            // 일꾼마다 반경 안에서 가장 가까운 미완성 칸 하나를 고른다 (같은 칸을 고른 일꾼 수만큼 빨라짐)
-            var counts = new Dictionary<(int Site, int Cell), int>();
-            float reach = EconomyRules.BuildReach + Terrain.CellSize * 0.5f;
-            foreach (var w in workers)
-            {
-                (int Site, int Cell) best = (-1, -1);
-                float bestDistance = reach;
-                for (int s = 0; s < _roadSites.Count; s++)
-                {
-                    var site = _roadSites[s];
-                    if (site.Team != w.Team || site.Complete) continue;
-                    for (int i = 0; i < site.Cells.Count; i++)
-                    {
-                        if (site.Progress[i] >= 1f) continue;
-                        float d = math.distance(Terrain.CenterOf(site.Cells[i].x, site.Cells[i].y), w.Position);
-                        if (d <= bestDistance)
-                        {
-                            bestDistance = d;
-                            best = (s, i);
-                        }
-                    }
-                }
-                if (best.Site < 0) continue;
-                counts.TryGetValue(best, out int n);
-                counts[best] = n + 1;
-            }
-            if (counts.Count == 0) return;
-
             bool terrainChanged = false;
-            foreach (var kv in counts)
+            var busy = new HashSet<byte>();
+            foreach (var site in _roadSites)
             {
-                var site = _roadSites[kv.Key.Site];
-                int i = kv.Key.Cell;
-                float speed = 1f + EconomyRules.ExtraWorkerSpeed * (math.min(kv.Value, EconomyRules.MaxCountedWorkers) - 1);
-                site.Progress[i] = math.min(1f, site.Progress[i] + elapsed / EconomyRules.RoadCellCost(site.Road).Seconds * speed);
+                if (site.Complete || !busy.Add(site.Team)) continue;
+                int i = 0;
+                while (site.Progress[i] >= 1f) i++;
+                site.Progress[i] = math.min(1f, site.Progress[i] + elapsed / EconomyRules.RoadCellCost(site.Road).Seconds);
                 if (site.Progress[i] < 1f) continue;
                 site.BuiltCells++;
                 var c = site.Cells[i];
-                if (EconomyRules.RoadNeeded(Terrain[c.x, c.y], site.Road))
-                {
-                    Terrain[c.x, c.y] = site.Road;
-                    terrainChanged = true;
-                }
+                if (!EconomyRules.RoadNeeded(Terrain[c.x, c.y], site.Road)) continue;
+                Terrain[c.x, c.y] = site.Road;
+                terrainChanged = true;
             }
             _roadSites.RemoveAll(s => s.Complete);
             if (terrainChanged) RefreshTerrain();

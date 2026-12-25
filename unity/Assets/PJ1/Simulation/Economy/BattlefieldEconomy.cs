@@ -10,9 +10,9 @@ namespace PJ1.Simulation
     /// <summary>
     /// 자원·건물 1차 (사용자 결정 2026-12-16, docs/game-design.md 10장):
     /// · 식량만. 팀마다 <see cref="TeamEconomy"/> (경제를 시작한 팀만 — 시작하지 않은 팀은 보급 영향도 없다).
-    /// · 건물은 탐색한 곳 어디든 자리를 정하면(비용 선불) 그 자리 반경 안에 같은 팀 일꾼이 있는 동안 저절로 지어진다.
+    /// · 건물은 탐색한 곳 어디든 자리를 정하면(비용 선불) 저절로 지어진다. 동시에 짓는 수는 완성된 일꾼 숙소 수 (13-18).
     /// · 밭은 지어 두면 저절로 식량이 쌓이고, 사령부·저장소가 최대 보유량을 정한다.
-    /// · 사령부는 일꾼, 병영은 전투 병종을 식량을 내고 만든다.
+    /// · 벌목장·채석장은 지어 두면 저절로 나무·돌이 쌓인다. 병영은 전투 병종을 비용을 내고 만든다.
     /// · 보급: 사령부·저장소 반경 밖이고 주둔한 요충지도 아닌 유닛은 식량을 쓴다. 팀 식량이 모자라면 그 유닛들은 굶주려
     ///   이동 속도·공격력이 줄어든다.
     /// · 건물은 공격받는다: 근처에 적 유닛이 없으면 유닛이 적 건물을 노린다 (중장갑, 둔기에 약함). 체력이 0 이 되면 부서진다
@@ -23,7 +23,7 @@ namespace PJ1.Simulation
     {
         readonly Dictionary<byte, TeamEconomy> _economies = new Dictionary<byte, TeamEconomy>();
         readonly Dictionary<Entity, Queue<int>> _trainQueues = new Dictionary<Entity, Queue<int>>();
-        EntityQuery _buildingQuery, _supplyQuery, _workerQuery;
+        EntityQuery _buildingQuery, _supplyQuery, _unitQuery;
         bool _economyQueries;
         int _nextBuildingId;
 
@@ -50,7 +50,7 @@ namespace PJ1.Simulation
             var em = EntityManager;
             _buildingQuery = em.CreateEntityQuery(typeof(Building), typeof(Position), typeof(Team), typeof(Health));
             _supplyQuery = em.CreateEntityQuery(typeof(Position), typeof(Team), typeof(UnitStrategy), typeof(UnitCore), typeof(Health), typeof(UnitCombat));
-            _workerQuery = em.CreateEntityQuery(typeof(Position), typeof(Team), typeof(UnitCore));
+            _unitQuery = em.CreateEntityQuery(typeof(Position), typeof(Team), typeof(UnitCore));
             _economyQueries = true;
         }
 
@@ -79,7 +79,7 @@ namespace PJ1.Simulation
             var entity = em.CreateEntity(typeof(Building), typeof(Position), typeof(TickStart), typeof(Team), typeof(Health), typeof(IncomingDamage));
             em.SetComponentData(entity, new Building
             {
-                Kind = kind, Progress = complete ? 1f : 0f, Complete = complete, Radius = type.Radius, Level = 1, Training = -1, Id = _nextBuildingId++,
+                Kind = kind, Progress = complete ? 1f : 0f, Complete = complete, Radius = type.Radius, Level = 1, Training = -1, Id = _nextBuildingId, BuildOrder = _nextBuildingId++,
             });
             em.SetComponentData(entity, new Position { Value = position });
             em.SetComponentData(entity, new TickStart { Value = position });   // 건물은 움직이지 않으니 한 번만
@@ -114,7 +114,58 @@ namespace PJ1.Simulation
             var type = BuildingCatalog.Of(kind);
             var site = CheckSite(team, type, position, type.Radius, Entity.Null);
             if (site != PlaceResult.Ok) return site;
+            if (type.MaxPerTeam > 0 && CountBuildings(team, kind) >= type.MaxPerTeam) return PlaceResult.TooMany;
+            if (type.Needs is ResourceKind need && !ResourceNear(need, position, type.Radius + EconomyRules.ResourceReach)) return PlaceResult.NoResourceNear;
             return Afford(economy, type.Cost);
+        }
+
+        /// <summary>팀의 이 종류 건물 수 (짓는 중 포함, completeOnly 면 완성된 것만).</summary>
+        public int CountBuildings(byte team, BuildingKind kind, bool completeOnly = false)
+        {
+            int n = 0;
+            foreach (var b in AllBuildings())
+                if (b.Team == team && b.Building.Kind == kind && (b.Building.Complete || !completeOnly)) n++;
+            return n;
+        }
+
+        /// <summary>팀이 동시에 지을 수 있는 건물 수 (13-18).</summary>
+        public int BuildSlotsOf(byte team) => EconomyRules.BuildSlots(CountBuildings(team, BuildingKind.Lodge, completeOnly: true));
+
+        /// <summary>지금 지어지는 중인 건물 (팀마다 정한 순서대로 동시 건설 수만큼). 나머지 미완성 건물은 차례를 기다린다.</summary>
+        static HashSet<Entity> ActiveSites(List<BuildingInfo> buildings)
+        {
+            var active = new HashSet<Entity>();
+            var used = new int[256];
+            var orders = new HashSet<(byte, int)>();   // 같은 순서 번호(한 다리의 칸들)는 공사 하나: 한 칸씩
+            foreach (var b in buildings.Where(b => !b.Building.Complete || b.Building.Upgrading).OrderBy(b => b.Building.BuildOrder))
+            {
+                if (!orders.Add((b.Team, b.Building.BuildOrder))) continue;
+                int lodges = buildings.Count(o => o.Team == b.Team && o.Building.Kind == BuildingKind.Lodge && o.Building.Complete);
+                if (used[b.Team] >= EconomyRules.BuildSlots(lodges)) continue;
+                used[b.Team]++;
+                active.Add(b.Entity);
+            }
+            return active;
+        }
+
+        /// <summary>짓기·증설이 지금 진행되는지 (false 면 앞 건물이 끝나기를 기다리는 중이거나 지을 것이 없음).</summary>
+        public bool IsBeingBuilt(Entity building) => ActiveSites(AllBuildings()).Contains(building);
+
+        /// <summary>팀의 초당 인컴 (완성된 밭·벌목장·채석장의 합, 보유 한도는 보지 않음).</summary>
+        public Cost IncomeOf(byte team)
+        {
+            float food = 0f, wood = 0f, stone = 0f;
+            var buildings = AllBuildings();
+            var forts = buildings.Where(f => f.Building.Kind == BuildingKind.PlainFort && f.Building.Complete).ToList();
+            foreach (var b in buildings)
+            {
+                if (b.Team != team || !b.Building.Complete) continue;
+                var type = BuildingCatalog.Of(b.Building.Kind);
+                food += type.FoodPerSecond * (type.FoodPerSecond > 0f && InPlainFort(b, forts) ? EconomyRules.PlainFortFarmBonus : 1f);
+                wood += type.WoodPerSecond;
+                stone += type.StonePerSecond;
+            }
+            return new Cost(food, wood, stone);
         }
 
         /// <summary>비용이 모자라면 모자란 자원의 결과 (식량 → 나무 → 돌), 아니면 Ok.</summary>
@@ -227,7 +278,7 @@ namespace PJ1.Simulation
             return Afford(economy, next.UpgradeCost);
         }
 
-        /// <summary>산성 증설을 시작한다: 비용을 내고, 반경 안 일꾼이 있는 동안 저절로 진행된다. 그동안은 지금 단계로 지킨다.</summary>
+        /// <summary>산성 증설을 시작한다: 비용을 내고, 차례가 되면 저절로 진행된다 (동시 건설 수에 든다). 그동안은 지금 단계로 지킨다.</summary>
         public PlaceResult Upgrade(Entity building)
         {
             var result = CanUpgrade(building);
@@ -235,6 +286,7 @@ namespace PJ1.Simulation
             var b = BuildingOf(building);
             EconomyOf(TeamOf(building)).Pay(EconomyRules.Fortress(b.Level + 1).UpgradeCost);
             b.Upgrading = true;
+            b.BuildOrder = _nextBuildingId++;
             b.Progress = 0f;
             EntityManager.SetComponentData(building, b);
             Changed();
@@ -269,8 +321,8 @@ namespace PJ1.Simulation
             foreach (var c in cells) Terrain.Block(c.x, c.y, true);
             var blocked = new HashSet<int2>(cells);
             var em = EntityManager;
-            using var units = _workerQuery.ToEntityArray(Allocator.Temp);
-            using var positions = _workerQuery.ToComponentDataArray<Position>(Allocator.Temp);
+            using var units = _unitQuery.ToEntityArray(Allocator.Temp);
+            using var positions = _unitQuery.ToComponentDataArray<Position>(Allocator.Temp);
             for (int i = 0; i < units.Length; i++)
             {
                 if (!blocked.Contains(Terrain.CellOf(positions[i].Value))) continue;
@@ -362,7 +414,7 @@ namespace PJ1.Simulation
             Changed();
         }
 
-        /// <summary>건물 자리를 정한다: 비용을 내고 짓기 시작 전 상태의 건물을 놓는다. 일꾼이 반경 안에 있어야 지어진다.</summary>
+        /// <summary>건물 자리를 정한다: 비용을 내고 짓기 시작 전 상태의 건물을 놓는다. 동시 건설 수 안이면 바로, 아니면 차례가 되면 지어진다.</summary>
         public PlaceResult PlaceBuilding(byte team, BuildingKind kind, float2 position, out Entity building)
         {
             building = Entity.Null;
@@ -465,6 +517,7 @@ namespace PJ1.Simulation
             var economy = EconomyOf(EntityManager.GetComponentData<Team>(building).Value);
             var cost = EconomyRules.BatchPrice(type);
             if (economy == null) return TrainResult.NotEnoughFood;
+            if (type.Stats.IsScout && !HasSpecialRoom(TeamOf(building), type.Id, type.Id)) return TrainResult.SpecialFull;
             switch (economy.Lacks(cost))
             {
                 case Shortage.Food: return TrainResult.NotEnoughFood;
@@ -563,7 +616,6 @@ namespace PJ1.Simulation
             {
                 UpdateBuildings(SimTime.TickSeconds * EconomyRules.UpdateIntervalTicks);
                 UpdateRoads(SimTime.TickSeconds * EconomyRules.UpdateIntervalTicks);
-                UpdateGathering(SimTime.TickSeconds * EconomyRules.UpdateIntervalTicks);
             }
             // 부대 정리·정찰 팀 정리·보급 판정은 같은 0.5초 주기지만 서로 다른 틱에 돌려 한 틱에 몰려 튀지 않게 한다
             // (테스트 세션 측정 2026-12-23: 한 틱에 모으면 4팀×2,000기에서 +4.3~5.9ms). 다른 주기 일(경제 0·6·12·18·24, 시야 1·11·21,
@@ -584,16 +636,7 @@ namespace PJ1.Simulation
             if (buildings.Count == 0) return;
             var em = EntityManager;
 
-            // 짓는 중인 건물이 있을 때만 일꾼 위치를 모은다
-            var workers = buildings.Any(b => !b.Building.Complete || b.Building.Upgrading) ? Workers() : null;
-            int WorkersNear(BuildingInfo info, float reach)
-            {
-                int count = 0;
-                foreach (var w in workers)
-                    if (w.Team == info.Team && math.distance(w.Position, info.Position) <= reach) count++;
-                return count;
-            }
-            float Speed(int n) => 1f + EconomyRules.ExtraWorkerSpeed * (math.min(n, EconomyRules.MaxCountedWorkers) - 1);
+            var active = ActiveSites(buildings);
 
             bool completed = false, bridged = false;
             var walled = new List<BuildingInfo>();
@@ -606,10 +649,8 @@ namespace PJ1.Simulation
                 var economy = EconomyOf(info.Team);
                 if (!b.Complete)
                 {
-                    // 반경 안 같은 팀 일꾼 수만큼 빨라진다 (최대 5기)
-                    int n = WorkersNear(info, b.Radius + EconomyRules.BuildReach);
-                    if (n == 0) continue;
-                    b.Progress = math.min(1f, b.Progress + elapsed / type.BuildSeconds * Speed(n));
+                    if (!active.Contains(info.Entity)) continue;   // 차례를 기다린다
+                    b.Progress = math.min(1f, b.Progress + elapsed / type.BuildSeconds);
                     if (b.Progress >= 1f)
                     {
                         b.Complete = true;
@@ -620,11 +661,10 @@ namespace PJ1.Simulation
                 }
                 else if (b.Upgrading)
                 {
-                    // 산성 증설: 짓기와 같이 반경 안 일꾼이 있는 동안 진행, 다 되면 단계·반경이 오르고 목책을 넓게 다시 친다
-                    int n = WorkersNear(info, b.Radius + EconomyRules.BuildReach);
-                    if (n > 0)
+                    // 산성 증설: 짓기와 같이 차례가 되면 진행, 다 되면 단계·반경이 오르고 목책을 넓게 다시 친다
+                    if (active.Contains(info.Entity))
                     {
-                        b.Progress = math.min(1f, b.Progress + elapsed / EconomyRules.UpgradeSecondsOf(b.Kind, b.Level + 1) * Speed(n));
+                        b.Progress = math.min(1f, b.Progress + elapsed / EconomyRules.UpgradeSecondsOf(b.Kind, b.Level + 1));
                         if (b.Progress >= 1f)
                         {
                             b.Level++;
@@ -644,6 +684,8 @@ namespace PJ1.Simulation
                         economy.Food += add;
                         economy.Produced += add;
                     }
+                    economy.Wood += type.WoodPerSecond * elapsed;
+                    economy.Stone += type.StonePerSecond * elapsed;
                     Train(info, ref b, elapsed);
                 }
                 em.SetComponentData(info.Entity, b);
@@ -673,18 +715,6 @@ namespace PJ1.Simulation
             return InPlainFort(info, AllBuildings().Where(f => f.Building.Kind == BuildingKind.PlainFort && f.Building.Complete).ToList());
         }
 
-        /// <summary>살아 있는 일꾼의 위치와 팀.</summary>
-        List<(float2 Position, byte Team)> Workers()
-        {
-            var workers = new List<(float2, byte)>();
-            using var positions = _workerQuery.ToComponentDataArray<Position>(Allocator.Temp);
-            using var teams = _workerQuery.ToComponentDataArray<Team>(Allocator.Temp);
-            using var cores = _workerQuery.ToComponentDataArray<UnitCore>(Allocator.Temp);
-            for (int i = 0; i < cores.Length; i++)
-                if (cores[i].TypeId == UnitCatalog.Worker.Id) workers.Add((positions[i].Value, teams[i].Value));
-            return workers;
-        }
-
         /// <summary>대기열 맨 앞 병력을 훈련하고, 시간이 차면 건물 앞에 만든다.</summary>
         void Train(in BuildingInfo info, ref Building b, float elapsed)
         {
@@ -700,13 +730,6 @@ namespace PJ1.Simulation
             {
                 if (IsTroopResearch(b.Training)) CompleteTroopResearch(info.Team, (FormationRole)(b.Training - TroopResearchId));   // 병영 연구 (13-6 B)
                 else ScoutsOf(info.Team).TrainingLevel++;   // 정찰 훈련: 팀당 인원 상한이 오른다 (진영 전체, 사령부가 부서져도 남음)
-                b.Training = -1;
-                b.TrainElapsed = 0f;
-                return;
-            }
-            if (b.Training == SupplyCartRules.QueueId)
-            {
-                SpawnSupplyCart(info.Team, info.Position + new float2(0f, -(b.Radius + 2f)));
                 b.Training = -1;
                 b.TrainElapsed = 0f;
                 return;
@@ -767,7 +790,7 @@ namespace PJ1.Simulation
         /// 보급 판정 (<see cref="EconomyRules.SupplyIntervalTicks"/> 마다):
         /// · 부대에 든 유닛: 보급 범위(사령부까지 이어진 보급망의 사령부·저장소·성, 주둔한 요충지) 밖이면 부대 식량을 쓰고, 부대 식량이 떨어지면 굶주린다.
         ///   부대원 절반 이상이 보급 범위 안이면 팀 식량으로, 자기 산성 목책 밖 <see cref="SquadRules.FortressReach"/> 안이면 산성 창고로 부대 식량을 채운다.
-        /// · 부대 밖 유닛(일꾼·미지정): 전처럼 보급 범위 밖이면 팀 식량을 쓰고, 팀 식량이 떨어지면 굶주린다.
+        /// · 부대 밖 유닛(특수 병종·미지정): 전처럼 보급 범위 밖이면 팀 식량을 쓰고, 팀 식량이 떨어지면 굶주린다.
         /// · 산성 창고는 포위(목책 밖 <see cref="SquadRules.SiegeReach"/> 안에 적)되지 않았으면 팀 식량에서 조금씩 채운다.
         /// </summary>
         void UpdateSupply(float elapsed)
@@ -878,6 +901,7 @@ namespace PJ1.Simulation
             {
                 var st = squadStats[state];
                 var economy = _economies[team];
+                squad.BeyondSupply = st.InSupply * 2 < st.Members && !(st.Fort >= 0 && st.AtFort * 2 >= st.Members);
                 float need = st.Out * EconomyRules.SupplyFoodPerSecond * elapsed;
                 float paid = math.min(need, squad.Food);
                 squad.Food -= paid;

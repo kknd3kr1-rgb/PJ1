@@ -90,8 +90,8 @@ namespace PJ1.Presentation
                 if (!Center(squad.Units, -1, out var c, out bool selected)) continue;
                 Add(new Banner { Team = me, Index = i, Mine = true, Selected = selected, Starving = squad.Starving, Starvation = squad.StarvationStage, Target = c });
             }
-            // 우리 정찰대
-            foreach (var team in field.ScoutsOf(me).Teams)
+            // 우리 특수 병종 (정찰대·공성 병기)
+            foreach (var team in field.ScoutsOf(me).AllTeams)
                 if (Center(team.Units, -1, out var c, out bool selected))
                     Add(new Banner { Team = me, Index = team.Index, Scout = true, Mine = true, Selected = selected, Target = c });
             // 적 부대: 지금 보이는 부대원만으로 중심을 센다 (안 보이는 자리는 알리지 않음)

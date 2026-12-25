@@ -80,7 +80,6 @@ namespace PJ1.Presentation
 
             var forest = new GameObject("Forest").AddComponent<ForestRenderer>();
             forest.transform.SetParent(root.transform, false);
-            forest.WoodLeft = field.WoodLeftAt;   // 벤 만큼 나무가 듬성해진다
             forest.Build(terrain, cam);
             var props = new GameObject("Props").AddComponent<PropRenderer>();   // 지형 소품 (R8): 바위·덤불·풀·꽃 무리
             props.transform.SetParent(root.transform, false);

@@ -97,12 +97,12 @@ namespace PJ1.Tests
 
         static double Median(List<double> v) { var s = v.OrderBy(x => x).ToList(); return s.Count == 0 ? 0 : s[s.Count / 2]; }
 
+        const int MinSquad = 8;   // 이보다 작은 부대는 밖 부대로 세지 않는다
+
         static readonly string[] Columns = { "식량", "전투 병력", "일꾼", "저장소", "이어진 저장소", "성", "이어진 성", "보급원", "보급 밖 유닛", "굶주림",
             "보급 밖 전투 병력", "보급 밖 부대→보급 반경 끝 m", "전선 저장소 누적", "저장소 상한 도달(0~1)", "공격 이동 중 병력", "표적 있는 병력", "보급 수레",
-            "가운데는 보급 안인 부대의 밖 병력", "주둔 부대의 밖 병력", "나무", "돌", "수레 때 아껴 둔 나무", "수레 때 아껴 둔 돌", "AI 판단 횟수",
-            "수레: 필요 없음", "수레: 충분", "수레: 만드는 중", "수레: 식량 모자람", "수레: 나무 모자람", "수레: 돌 모자람", "수레: 만들 건물 없음",
-            "수레: 주문함", "수레: 보급원 없음", "수레: 거절됨",
-            "밖 부대 수(8기 이상)", "그중 수레 붙은 부대", "밖 부대 병력", "수레 붙은 밖 병력", "수레 붙은 부대의 굶주림", "밖 부대 식량", "밖 부대 식량 한도", "수레가 나른 식량 누적" };   // 수레 열은 누적, 순서 = TeamAi.CartStop
+            "가운데는 보급 안인 부대의 밖 병력", "주둔 부대의 밖 병력", "나무", "돌", "AI 판단 횟수",
+            "밖 부대 수(8기 이상)", "그중 수레 붙은 부대", "밖 부대 병력", "수레 붙은 밖 병력", "수레 붙은 부대의 굶주림", "밖 부대 식량", "밖 부대 식량 한도", "수레가 나른 식량 누적" };
 
         [UnityTest, Order(2), Timeout(4 * 60 * 60 * 1000)]
         public IEnumerator AI_경기_보급망()
@@ -226,7 +226,7 @@ namespace PJ1.Tests
                 if (squad.Units.Any(u => field.IsAlive(u) && field.StrategyOf(u).HeldPoint >= 0)) { heldOut += outs; continue; }
                 gapSum += gap * squad.Count;
                 gapCount += squad.Count;
-                if (squad.Count < TeamAi.CartMinSquad) continue;   // 수레를 붙이는 기준과 같게 (TeamAi.SquadsBeyondSupply)
+                if (squad.Count < MinSquad) continue;
                 outSquads++;
                 outUnits += squad.Count;
                 outFood += squad.Food;
@@ -239,8 +239,7 @@ namespace PJ1.Tests
             var row = new List<float> { e?.Food ?? 0, army, workers, store, storeLinked, forts, fortsLinked, sources.Count, e?.OutOfSupplyUnits ?? 0, starving,
                 armyOut, gapCount == 0 ? float.NaN : gapSum / gapCount, ai?.FrontStorehousesPlaced ?? 0,
                 storeAll >= TeamAi.MaxAllStorehouses ? 1 : 0, attackMove, targeting, field.SupplyCartsOf(team).Count,
-                insideOut, heldOut, e?.Wood ?? 0, e?.Stone ?? 0, ai?.LastCartWoodKept ?? 0, ai?.LastCartStoneKept ?? 0, ai?.Thinks ?? 0 };
-            for (int i = 0; i < Enum.GetValues(typeof(TeamAi.CartStop)).Length; i++) row.Add(ai?.CartStops[i] ?? 0);
+                insideOut, heldOut, e?.Wood ?? 0, e?.Stone ?? 0, ai?.Thinks ?? 0 };
             row.AddRange(new float[] { outSquads, cartedSquads, outUnits, cartedUnits, cartedStarving, outFood, outFoodCapacity, delivered });
             Assert.That(row.Count, Is.EqualTo(Columns.Length));
             return row.ToArray();

@@ -31,7 +31,6 @@ namespace PJ1.Simulation
             }
             if (alive.Count == 0) return;
             var all = alive.SelectMany(x => x).ToList();
-            CancelGather(all);
             Changed();
 
             target = Terrain.NearestPassable(target);

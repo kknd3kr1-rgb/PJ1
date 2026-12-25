@@ -100,7 +100,8 @@ namespace PJ1.Tests
 
             var middle = bridges.OrderBy(b => math.distance(field.PositionOf(b), center)).First();
             Assert.That(map.WaterAt(s.x, s.y), Is.EqualTo(WaterKind.Stream), "짓는 중에는 아직 물줄기");
-            field.Run(BuildingCatalog.Bridge.BuildSeconds + 2f);
+            Assert.That(bridges.Count(field.IsBeingBuilt), Is.EqualTo(1), "다리 하나 = 공사 하나, 칸은 차례로");
+            field.Run(BuildingCatalog.Bridge.BuildSeconds * bridges.Count + 2f);
             Assert.That(field.BuildingOf(middle).Complete, Is.True);
             Assert.That(map.WaterAt(s.x, s.y), Is.EqualTo(WaterKind.Bridge));
             Assert.That((map.InfoAt(s.x, s.y).InfantrySpeed, map.InfoAt(s.x, s.y).DamageTaken), Is.EqualTo((1f, 1f)));

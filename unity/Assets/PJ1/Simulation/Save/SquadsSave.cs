@@ -37,6 +37,10 @@ namespace PJ1.Simulation
                 w.Int(s.Veterancy);
                 w.Int(s.RetreatReadyTick);
                 w.Int(s.PeakCount);
+                w.Bool(s.BeyondSupply);
+                w.List(s.SupplyWaypoints, w.Float2);
+                w.Int(s.CartsOut);
+                w.Int(s.CartReadyTick);
             }
             w.Map(_squadOf, w.Ref, w.Int);
             w.Map(_keyOf, w.Ref, w.Text);
@@ -60,6 +64,10 @@ namespace PJ1.Simulation
                 s.Veterancy = r.Int();
                 s.RetreatReadyTick = r.Int();
                 s.PeakCount = r.Int();
+                s.BeyondSupply = r.Bool();
+                s.SupplyWaypoints.AddRange(r.List(r.Float2));
+                s.CartsOut = r.Int();
+                s.CartReadyTick = r.Int();
             }
             r.Map(roster._squadOf, r.Ref, r.Int);
             r.Map(roster._keyOf, r.Ref, r.Text);

@@ -33,8 +33,11 @@ namespace PJ1.Presentation
 
         public static HudTip ForBuilding(BuildingType b, string key)
         {
-            var t = new HudTip(b.Name, key).WithCost(b.Cost).Line($"짓는 시간 {b.BuildSeconds:0}초 (일꾼 1기)");
+            var t = new HudTip(b.Name, key).WithCost(b.Cost).Line($"짓는 시간 {b.BuildSeconds:0}초");
             if (b.FoodPerSecond > 0f) t.Line($"식량 생산 초당 {b.FoodPerSecond:0.##}");
+            if (b.WoodPerSecond > 0f) t.Line($"나무 생산 초당 {b.WoodPerSecond:0.##} · 숲 가까이에만");
+            if (b.StonePerSecond > 0f) t.Line($"돌 생산 초당 {b.StonePerSecond:0.##} · 산 가까이에만");
+            if (b.Kind == BuildingKind.Lodge) t.Line($"숙소 수만큼 건물을 동시에 지음 (최대 {EconomyRules.MaxLodges}개)");
             if (b.Capacity > 0f) t.Line($"식량 보유량 +{b.Capacity:0}");
             if (b.SupplyRadius > 0f) t.Line($"보급 범위 {b.SupplyRadius:0}m");
             if (b.MinMountainLevel > 0) t.Line($"고지(높이 {b.MinMountainLevel}단 이상)에만 지을 수 있음");

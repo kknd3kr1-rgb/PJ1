@@ -52,14 +52,21 @@ namespace PJ1.Simulation
             return Afford(economy, BuildingCatalog.Bridge.Cost * cells.Count);
         }
 
-        /// <summary>다리 자리를 정하고 칸당 비용을 낸다. 일꾼이 반경 안에 있는 칸부터 지어진다.</summary>
+        /// <summary>다리 자리를 정하고 칸당 비용을 낸다. 다리 하나가 공사 하나라 동시 건설 자리를 하나만 쓰고, 칸은 차례로 지어진다.</summary>
         public PlaceResult PlaceBridge(byte team, float2 from, float2 to, out List<Entity> bridges)
         {
             bridges = new List<Entity>();
             var result = CanPlaceBridge(team, from, to, out var cells);
             if (result != PlaceResult.Ok) return result;
             EconomyOf(team).Pay(BuildingCatalog.Bridge.Cost * cells.Count);
-            foreach (var c in cells) bridges.Add(SpawnBuilding(BuildingKind.Bridge, team, Terrain.CenterOf(c.x, c.y), complete: false));
+            foreach (var c in cells)
+            {
+                var cell = SpawnBuilding(BuildingKind.Bridge, team, Terrain.CenterOf(c.x, c.y), complete: false);
+                bridges.Add(cell);
+                var b = BuildingOf(cell);
+                b.BuildOrder = BuildingOf(bridges[0]).BuildOrder;
+                EntityManager.SetComponentData(cell, b);
+            }
             return PlaceResult.Ok;
         }
 

@@ -14,20 +14,6 @@ namespace PJ1.Tests
 
         static void Run(Battlefield field, float seconds) => ScoutHelpers.Run(field, seconds);
 
-        // ── 일꾼 ─────────────────────────────────────────────
-
-        [Test]
-        public void 일꾼은_가장_약하고_정찰병보다_느리다()
-        {
-            var worker = UnitCatalog.Worker.Stats;
-            foreach (var t in UnitCatalog.All.Where(t => t.Id != UnitCatalog.Worker.Id))
-            {
-                Assert.That(worker.MaxHp, Is.LessThan(t.Stats.MaxHp), t.Key);
-                Assert.That(worker.Damage, Is.LessThan(t.Stats.Damage), t.Key);
-            }
-            Assert.That(worker.MoveSpeed, Is.LessThan(UnitCatalog.Scout.Stats.MoveSpeed));
-        }
-
         // ── 자리 ─────────────────────────────────────────────
 
         [Test]
@@ -62,17 +48,12 @@ namespace PJ1.Tests
         // ── 건설 ─────────────────────────────────────────────
 
         [Test]
-        public void 반경_안에_일꾼이_없으면_지어지지_않고_있으면_시간이_지나_완성된다()
+        public void 건물은_일꾼_없이_시간이_지나면_완성된다()
         {
             using var field = Open();
-            field.Spawn(UnitCatalog.Swordsman, 0, new float2(5, -6));   // 자리를 보지만 일꾼이 아님
             field.StartEconomy(0);
-            field.PlaceBuilding(0, BuildingKind.Farm, new float2(10, 0), out var farm);
-
-            Run(field, 5f);
-            Assert.That(field.BuildingOf(farm).Progress, Is.EqualTo(0f));
-
-            field.Spawn(UnitCatalog.Worker, 0, new float2(10, 6));   // 반경 4 + 4m 안
+            var farm = field.SpawnBuilding(BuildingKind.Farm, 0, new float2(10, 0), complete: false);
+            Assert.That(field.IsBeingBuilt(farm), Is.True);
             Run(field, BuildingCatalog.Farm.BuildSeconds - 2f);
             Assert.That(field.BuildingOf(farm).Complete, Is.False);
             Run(field, 3f);
@@ -80,21 +61,64 @@ namespace PJ1.Tests
         }
 
         [Test]
-        public void 일꾼이_여럿이면_빨리_짓고_다른_팀_일꾼은_못_짓는다()
+        public void 숙소_수만큼만_동시에_짓고_나머지는_차례를_기다린다()
         {
             using var field = Open();
-            for (int i = 0; i < 3; i++) field.Spawn(UnitCatalog.Worker, 0, new float2(-2 + i * 2, 6));
             field.StartEconomy(0);
-            field.StartEconomy(1);
-            field.PlaceBuilding(0, BuildingKind.Farm, new float2(0, 0), out var fast);
-            // 팀 0 의 다른 자리 옆에는 팀 1 일꾼만 (근처에 팀 0 유닛이 없어 싸우지 않는다)
-            var lonely = field.SpawnBuilding(BuildingKind.Farm, 0, new float2(70, 70), complete: false);
-            field.Spawn(UnitCatalog.Worker, 1, new float2(70, 76));
+            Assert.That(field.BuildSlotsOf(0), Is.EqualTo(1), "숙소가 없어도 한 곳");
+            for (int i = 0; i < 2; i++) field.SpawnBuilding(BuildingKind.Lodge, 0, new float2(-60, i * 12));
+            Assert.That(field.BuildSlotsOf(0), Is.EqualTo(2));
+            var farms = Enumerable.Range(0, 3).Select(i => field.SpawnBuilding(BuildingKind.Farm, 0, new float2(i * 12, 0), complete: false)).ToList();
+            var other = field.SpawnBuilding(BuildingKind.Farm, 1, new float2(0, 40), complete: false);   // 다른 팀은 따로 센다
+            Assert.That(farms.Select(field.IsBeingBuilt), Is.EqualTo(new[] { true, true, false }));
+            Run(field, BuildingCatalog.Farm.BuildSeconds + 1f);
+            Assert.That(farms.Select(f => field.BuildingOf(f).Complete), Is.EqualTo(new[] { true, true, false }));
+            Assert.That(field.BuildingOf(other).Complete, Is.True);
+            Assert.That(field.IsBeingBuilt(farms[2]), Is.True, "앞이 끝나면 다음 차례");
+            Run(field, BuildingCatalog.Farm.BuildSeconds + 1f);
+            Assert.That(field.BuildingOf(farms[2]).Complete, Is.True);
+        }
 
-            // 일꾼 3기 = 2배 빠르기 → 12.5초
-            Run(field, BuildingCatalog.Farm.BuildSeconds / 2f + 1f);
-            Assert.That(field.BuildingOf(fast).Complete, Is.True);
-            Assert.That(field.BuildingOf(lonely).Progress, Is.EqualTo(0f));
+        [Test]
+        public void 일꾼_숙소는_3개까지()
+        {
+            using var field = Open();
+            field.StartEconomy(0, 5000f, 5000f, 5000f);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, float2.zero);
+            Run(field, 0.2f);
+            for (int i = 0; i < EconomyRules.MaxLodges; i++) field.SpawnBuilding(BuildingKind.Lodge, 0, new float2(-60, i * 12), complete: i < 2);
+            Assert.That(EconomyRules.MaxLodges, Is.EqualTo(3));
+            Assert.That(field.CanPlace(0, BuildingKind.Lodge, new float2(14, 0)), Is.EqualTo(PlaceResult.TooMany), "짓는 중인 것도 센다");
+        }
+
+        // ── 나무·돌 인컴 ──────────────────────────────────────
+
+        [Test]
+        public void 벌목장과_채석장은_숲과_산_가까이에만_짓고_저절로_나무와_돌이_쌓인다()
+        {
+            var map = new TerrainMap(100, 100, 2f);
+            map.Fill(58, 48, 62, 52, TerrainType.Forest);     // x 16~26m
+            map.Fill(36, 48, 40, 52, TerrainType.Mountain);   // x -28~-18m
+            using var field = new Battlefield(map);
+            var economy = field.StartEconomy(0, 1000f, 500f, 500f);
+            field.Spawn(UnitCatalog.Scout, 0, float2.zero);
+            Run(field, 0.2f);
+            var byForest = new float2(16f - BuildingCatalog.Of(BuildingKind.LumberCamp).Radius - 3f, 0);
+            var byRock = new float2(-18f + BuildingCatalog.Of(BuildingKind.Quarry).Radius + 3f, 0);
+            Assert.That(field.CanPlace(0, BuildingKind.LumberCamp, new float2(0, -20)), Is.EqualTo(PlaceResult.NoResourceNear));
+            Assert.That(field.CanPlace(0, BuildingKind.Quarry, new float2(0, -20)), Is.EqualTo(PlaceResult.NoResourceNear));
+            Assert.That(field.CanPlace(0, BuildingKind.LumberCamp, byForest), Is.EqualTo(PlaceResult.Ok));
+            Assert.That(field.CanPlace(0, BuildingKind.Quarry, byRock), Is.EqualTo(PlaceResult.Ok));
+
+            field.SpawnBuilding(BuildingKind.LumberCamp, 0, byForest);
+            field.SpawnBuilding(BuildingKind.Quarry, 0, byRock);
+            var income = field.IncomeOf(0);
+            Assert.That(income.Wood, Is.EqualTo(BuildingCatalog.Of(BuildingKind.LumberCamp).WoodPerSecond));
+            Assert.That(income.Stone, Is.EqualTo(BuildingCatalog.Of(BuildingKind.Quarry).StonePerSecond));
+            float wood = economy.Wood, stone = economy.Stone;
+            Run(field, 20f);
+            Assert.That(economy.Wood - wood, Is.EqualTo(income.Wood * 20f).Within(0.3f));
+            Assert.That(economy.Stone - stone, Is.EqualTo(income.Stone * 20f).Within(0.3f));
         }
 
         // ── 식량 ─────────────────────────────────────────────
@@ -152,13 +176,14 @@ namespace PJ1.Tests
 
             Assert.That(field.Train(center, UnitCatalog.Spearman), Is.EqualTo(TrainResult.WrongBuilding));
             Assert.That(field.Train(barracks, UnitCatalog.Worker), Is.EqualTo(TrainResult.WrongBuilding));
-            Assert.That(field.Train(center, UnitCatalog.Worker), Is.EqualTo(TrainResult.Ok));
+            Assert.That(field.Train(center, UnitCatalog.Worker), Is.EqualTo(TrainResult.WrongBuilding), "일꾼은 만들 수 없음");
             Assert.That(field.Train(unfinished, UnitCatalog.Spearman), Is.EqualTo(TrainResult.NotComplete));
             for (int i = 0; i < EconomyRules.MaxQueue; i++) Assert.That(field.Train(barracks, UnitCatalog.Dagger), Is.EqualTo(TrainResult.Ok));
             Assert.That(field.Train(barracks, UnitCatalog.Dagger), Is.EqualTo(TrainResult.QueueFull));
 
             field.StartEconomy(0, food: 10f);
-            Assert.That(field.Train(center, UnitCatalog.Worker), Is.EqualTo(TrainResult.NotEnoughFood));
+            var second = field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(0, 30));
+            Assert.That(field.Train(second, UnitCatalog.Dagger), Is.EqualTo(TrainResult.NotEnoughFood));
         }
 
         // ── 보급 ─────────────────────────────────────────────
@@ -278,25 +303,20 @@ namespace PJ1.Tests
         // ── 길 ───────────────────────────────────────────────
 
         [Test]
-        public void 흙길은_칸당_비용을_내고_일꾼_반경_안_칸부터_지어져_지형이_바뀐다()
+        public void 흙길은_칸당_비용을_내고_한_칸씩_지어져_지형이_바뀐다()
         {
             using var field = Open();
-            var worker = field.Spawn(UnitCatalog.Worker, 0, new float2(0, 1));
+            field.Spawn(UnitCatalog.Scout, 0, new float2(0, 1));   // 탐색한 곳
             var economy = field.StartEconomy(0);
             Assert.That(field.PlaceRoad(0, TerrainType.DirtRoad, new float2(-6, 0.5f), new float2(6, 0.5f), out var site), Is.EqualTo(PlaceResult.Ok));
             Assert.That(site.Cells.Count, Is.EqualTo(7));   // 칸 중심 x = -5 … 7
+            float seconds = EconomyRules.RoadCellCost(TerrainType.DirtRoad).Seconds;
             Assert.That(economy.Food, Is.EqualTo(EconomyRules.StartFood - 7 * EconomyRules.RoadCellCost(TerrainType.DirtRoad).Food));
 
-            // 일꾼 한 기가 반경(4m + 반 칸) 안 6칸을 한 칸씩: 6 × 3초
-            Run(field, 6 * EconomyRules.RoadCellCost(TerrainType.DirtRoad).Seconds + 2f);
+            Run(field, 6 * seconds + 1f);
             Assert.That(site.BuiltCells, Is.EqualTo(6));
             Assert.That(field.Terrain[field.Terrain.CellOf(new float2(-5, 1)).x, field.Terrain.CellOf(new float2(-5, 1)).y], Is.EqualTo(TerrainType.DirtRoad));
-            var last = field.Terrain.CellOf(new float2(7, 1));
-            Assert.That(field.Terrain[last.x, last.y], Is.EqualTo(TerrainType.Field));   // 7m 떨어진 칸은 아직
-
-            field.IssueMove(new[] { worker }, new float2(7, 3));
-            Run(field, 8f);
-            Assert.That(field.Terrain[last.x, last.y], Is.EqualTo(TerrainType.DirtRoad));
+            Run(field, seconds + 1f);
             Assert.That(site.Complete, Is.True);
             Assert.That(field.RoadSites, Is.Empty);
         }
@@ -359,13 +379,12 @@ namespace PJ1.Tests
         }
 
         [Test]
-        public void 경제가_있는_AI_는_병영을_짓고_나면_흙길을_정해_일꾼이_짓는다()
+        public void 경제가_있는_AI_는_병영을_짓고_나면_흙길을_정해_짓는다()
         {
             using var field = Open();
             field.StartEconomy(0, food: 3000, wood: 2000f, stone: 500f);
             var center = field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-40, -40));
             field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(-60, -40));
-            for (int i = 0; i < 4; i++) field.Spawn(UnitCatalog.Worker, 0, new float2(-44 + i * 2, -50));
             field.Spawn(UnitCatalog.ScoutCavalry, 0, new float2(-20, -20));   // 맵 가운데 쪽을 탐색해 둔다
             var ai = new TeamAi(field, 0);
             int built = 0;
@@ -379,7 +398,7 @@ namespace PJ1.Tests
                         if (cells[x, y] == TerrainType.DirtRoad) built++;
             }
             Assert.That(ai.RoadsPlaced, Is.GreaterThanOrEqualTo(1), "AI 가 길을 정함");
-            Assert.That(built, Is.GreaterThan(0), "일꾼이 길 칸을 지음");
+            Assert.That(built, Is.GreaterThan(0), "길 칸이 지어짐");
         }
 
         [Test]
@@ -387,9 +406,9 @@ namespace PJ1.Tests
         {
             using var field = Open();
             field.StartEconomy(0, food: 1000);
-            for (int i = 0; i < 5; i++) field.Spawn(UnitCatalog.Worker, 0, new float2(-8 + i * 4, 4));
+            field.Spawn(UnitCatalog.Scout, 0, new float2(0, 6));   // 탐색한 곳
             field.PlaceRoad(0, TerrainType.PavedRoad, new float2(-10, 0.5f), new float2(10, 0.5f), out var site);
-            Run(field, 40f);
+            Run(field, site.Cells.Count * EconomyRules.RoadCellCost(TerrainType.PavedRoad).Seconds + 2f);
             Assert.That(site.Complete, Is.True);
 
             var onRoad = field.Spawn(UnitCatalog.Swordsman, 0, new float2(-9, 1));
@@ -509,20 +528,16 @@ namespace PJ1.Tests
         // ── 한 판 시작 ───────────────────────────────────────
 
         [Test]
-        public void 판_시작_때_식량_사령부_일꾼을_준비한다()
+        public void 판_시작_때_식량_사령부_일꾼_숙소를_준비한다()
         {
             using var field = Open();
             var center = EconomySetup.StartTeam(field, 0, new float2(-40, 0), new float2(1, 0));
             Assert.That(field.EconomyOf(0).Food, Is.EqualTo(EconomyRules.StartFood));
             Assert.That(field.EconomyOf(0).Capacity, Is.EqualTo(BuildingCatalog.CommandCenter.Capacity));
             Assert.That(field.BuildingOf(center).Complete, Is.True);
-            var workers = field.UnitsOf(0);
-            Assert.That(workers.Count, Is.EqualTo(EconomySetup.StartWorkers));
-            foreach (var w in workers)
-            {
-                Assert.That(field.TypeOf(w).Id, Is.EqualTo(UnitCatalog.Worker.Id));
-                Assert.That(field.PositionOf(w).x, Is.GreaterThan(-40f));   // 앞쪽(+x)에
-            }
+            Assert.That(field.UnitsOf(0), Is.Empty, "일꾼은 없다");
+            Assert.That(field.CountBuildings(0, BuildingKind.Lodge, completeOnly: true), Is.EqualTo(EconomySetup.StartLodges));
+            Assert.That(field.BuildSlotsOf(0), Is.EqualTo(1));
         }
 
         [Test]
@@ -539,13 +554,12 @@ namespace PJ1.Tests
         // ── AI ───────────────────────────────────────────────
 
         [Test]
-        public void 경제가_있는_AI_는_일꾼을_채우고_밭과_병영을_지어_병력을_만든다()
+        public void 경제가_있는_AI_는_밭과_병영을_지어_병력을_만든다()
         {
             using var field = Open();
             field.StartEconomy(0, food: 1000, wood: 1000f);   // 숲이 없는 들판이라 나무를 넉넉히
             field.SpawnBuilding(BuildingKind.CommandCenter, 0, float2.zero);
             // 둘레 탐색은 사령부 시야(20m)와 새로 지은 건물 시야로
-            for (int i = 0; i < 2; i++) field.Spawn(UnitCatalog.Worker, 0, new float2(-1 + i * 2, -9));
             var ai = new TeamAi(field, 0);
             for (int s = 0; s < 180; s++)
             {
@@ -557,10 +571,61 @@ namespace PJ1.Tests
             Assert.That(kinds.Count(b => b.Kind == BuildingKind.Farm && b.Complete), Is.GreaterThanOrEqualTo(2));
             Assert.That(kinds.Count(b => b.Kind == BuildingKind.Barracks && b.Complete), Is.GreaterThanOrEqualTo(1));
             var units = field.UnitsOf(0);
-            Assert.That(units.Count(u => field.TypeOf(u)?.Id == UnitCatalog.Worker.Id), Is.EqualTo(TeamAi.TargetWorkers));
+            Assert.That(units.Any(u => field.TypeOf(u)?.Id == UnitCatalog.Worker.Id), Is.False);
             Assert.That(ai.UnitsTrained, Is.GreaterThan(0));
-            // 훈련을 맡긴 묶음 − 아직 병영에서 훈련 중인 것 (병영마다 하나), 묶음마다 1~4기
-            Assert.That(units.Count(u => field.TypeOf(u) is UnitType t && t.Id != UnitCatalog.Worker.Id), Is.InRange(ai.UnitsTrained - TeamAi.MaxBarracks, ai.UnitsTrained * EconomyRules.BatchSize));
+            // 훈련을 맡긴 묶음 − 아직 병영에서 훈련 중인 것 (병영·기마병영마다 하나), 묶음마다 1~4기
+            Assert.That(units.Count(u => field.TypeOf(u) is UnitType t && t.Id != UnitCatalog.Worker.Id), Is.InRange(ai.UnitsTrained - TeamAi.MaxBarracks - TeamAi.MaxStables, ai.UnitsTrained * EconomyRules.BatchSize));
+        }
+
+        [Test]
+        public void AI_는_숲과_산_곁에_벌목장과_채석장을_짓고_숙소를_늘린다()
+        {
+            var map = new TerrainMap(100, 100, 2f);
+            map.Fill(58, 44, 64, 50, TerrainType.Forest);
+            map.Fill(36, 44, 41, 50, TerrainType.Mountain);
+            using var field = new Battlefield(map);
+            var economy = field.StartEconomy(0, food: 2000, wood: 400f, stone: 100f);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, float2.zero);
+            field.SpawnBuilding(BuildingKind.Lodge, 0, new float2(0, 14));
+            field.Stop(new[] { field.Spawn(UnitCatalog.Scout, 0, new float2(0, -10)) });   // 둘레 탐색
+            var ai = new TeamAi(field, 0);
+            for (int s = 0; s < 300; s++)
+            {
+                Run(field, 1f);
+                ai.Think();
+            }
+            Assert.That(field.CountBuildings(0, BuildingKind.LumberCamp, completeOnly: true), Is.GreaterThanOrEqualTo(1));
+            Assert.That(field.CountBuildings(0, BuildingKind.Quarry, completeOnly: true), Is.GreaterThanOrEqualTo(1));
+            Assert.That(field.BuildSlotsOf(0), Is.GreaterThanOrEqualTo(2));
+            var income = field.IncomeOf(0);
+            Assert.That(income.Wood * income.Stone * income.Food, Is.GreaterThan(0f));
+        }
+
+        [Test]
+        public void AI_는_병영이_둘이면_기마병영을_짓고_기병을_뽑는다([Values(1, 2)] int barracks)   // 사용자 결정 2026-12-24
+        {
+            using var field = Open();
+            field.StartEconomy(0, food: 2000, wood: 1000, stone: 1000);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-60, -60));
+            for (int i = 0; i < barracks; i++) field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(-40, -60 + i * 16));
+            for (int i = 0; i < 2; i++) field.SpawnBuilding(BuildingKind.Storehouse, 0, new float2(-60 + i * 12, -40));
+            for (int i = 0; i < 2; i++) field.SpawnBuilding(BuildingKind.Farm, 0, new float2(-60 + i * 10, -80));
+            for (int i = 0; i < 2; i++) field.SpawnBuilding(BuildingKind.Lodge, 0, new float2(-80, -60 + i * 12));   // 숲·산이 없는 들판: 숙소 2 다음 차례
+            var ai = new TeamAi(field, 0) { Difficulty = AiDifficulty.Easy };   // 쉬움도 짓는다 (병영 상한 2)
+
+            ai.Think();
+            Assert.That(field.CountBuildings(0, BuildingKind.Stable), Is.EqualTo(barracks >= TeamAi.BarracksBeforeStable ? 1 : 0));
+            if (barracks < TeamAi.BarracksBeforeStable) return;
+
+            for (int s = 0; s < BuildingCatalog.Stable.BuildSeconds + 2 * EconomyRules.UnitCost(UnitCatalog.SwordCavalry).Seconds + 6; s++)
+            {
+                Run(field, 1f);
+                ai.Think();
+            }
+            Assert.That(field.CountBuildings(0, BuildingKind.Stable), Is.EqualTo(TeamAi.MaxStables));
+            var types = field.UnitsOf(0).Select(u => field.TypeOf(u)).ToList();
+            Assert.That(types.Count(t => t.Stats.Mounted), Is.GreaterThanOrEqualTo(EconomyRules.BatchSize), "기병이 나온다");
+            Assert.That(types.Any(t => !t.Stats.Mounted), Is.True, "병영도 쉬지 않는다");
         }
 
         [Test]
@@ -572,7 +637,8 @@ namespace PJ1.Tests
             field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(-40, -60));
             for (int i = 0; i < 2; i++) field.SpawnBuilding(BuildingKind.Storehouse, 0, new float2(-60 + i * 12, -40));   // 저장소는 다 지음
             for (int i = 0; i < 5; i++) field.SpawnBuilding(BuildingKind.Farm, 0, new float2(-60 + i * 10, -80));       // 병영 1 이면 밭 5 → 다음은 병영
-            for (int i = 0; i < TeamAi.TargetWorkers; i++) field.Spawn(UnitCatalog.Worker, 0, new float2(-50 + i * 1.5f, -50));
+            field.SpawnBuilding(BuildingKind.Lodge, 0, new float2(-80, -60));
+            field.SpawnBuilding(BuildingKind.Lodge, 0, new float2(-80, -48));   // 숲·산이 없는 들판: 숙소 2 다음은 병영
             var ai = new TeamAi(field, 0);
 
             for (int i = 0; i < 4; i++) ai.Think();   // 판단마다 병영에 한 병종씩 시도 (나무 드는 창병은 건너뛰고 다음 차례)
@@ -853,9 +919,7 @@ namespace PJ1.Tests
             Assert.That(field.CanUpgrade(fort), Is.EqualTo(PlaceResult.NothingToBuild), "증설 중에는 또 못 함");
 
             Run(field, 5f);
-            Assert.That(field.BuildingOf(fort).Progress, Is.EqualTo(0f), "일꾼이 없으면 진행 안 됨");
-            var worker = field.Spawn(UnitCatalog.Worker, 0, new float2(4, 1));
-            field.Stop(new[] { worker });
+            Assert.That(field.BuildingOf(fort).Progress, Is.GreaterThan(0f), "일꾼 없이 저절로 진행 (13-18)");
             Run(field, EconomyRules.Fortress(2).UpgradeSeconds + 1f);
 
             var b = field.BuildingOf(fort);

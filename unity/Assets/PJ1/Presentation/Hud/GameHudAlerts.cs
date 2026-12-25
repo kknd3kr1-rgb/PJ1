@@ -33,7 +33,7 @@ namespace PJ1.Presentation
             var a = Alerts.Recent[0];
             // 사령부 없음 경고(DrawVictory)가 바로 위 줄을 쓴다
             GUI.Label(new Rect(ScreenWidth * 0.5f - 260f * Scale, TopRect.height + 32f * Scale, 520f * Scale, 26f * Scale),
-                $"<color={(a.IsDanger ? "#ff9060" : "#a0e0a0")}>{a.Text}</color>  <color=#b0b0b0>(Space: 그 자리로)</color>", _label);
+                $"<color={(a.IsDanger ? "#ff9060" : "#a0e0a0")}>{a.Text}</color>  <color=#b0b0b0>(Space: 그 자리로)</color>", _lineCenter);
         }
 
         /// <summary>요충지 점령 승리 (13-1 C): 지키는 수, 누가 절반 넘게 지키면 이기기까지 남은 시간.</summary>

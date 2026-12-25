@@ -72,7 +72,8 @@ namespace PJ1.Presentation
         InstanceBatch _siteFrames, _siteFills;
         NativeArray<InstanceData> _siteFrameData, _siteFillData;
         readonly List<(int2 Cell, bool Ok)> _siteCells = new();
-        InstanceBatch _rings, _dots;
+        InstanceBatch _rings, _dots, _route;
+        NativeArray<InstanceData> _routeData;
         Mesh _dotMesh;
         Material _dotMaterial;
         MaterialPropertyBlock _measureProps;
@@ -95,6 +96,8 @@ namespace PJ1.Presentation
             _dotMesh = BuildDotMesh();
             _dotMaterial = dotMat;
             _dots = new InstanceBatch(_dotMesh, dotMat);
+            _route = new InstanceBatch(_dotMesh, dotMat);
+            _routeData = new NativeArray<InstanceData>(MaxRouteDots, Allocator.Persistent);
             _ringData = new NativeArray<InstanceData>(MaxRings * 2, Allocator.Persistent);
             float cs = game != null && game.Battlefield != null ? game.Battlefield.Terrain.CellSize : 2f;
             _siteFrames = new InstanceBatch(BuildSiteFrameMesh(cs), ringMat);
@@ -123,7 +126,7 @@ namespace PJ1.Presentation
             {
                 if (!em.Exists(e) || !em.HasComponent<UnitOrder>(e) || !em.HasComponent<UnitCore>(e)) continue;
                 var order = em.GetComponentData<UnitOrder>(e);
-                if (order.Kind == OrderKind.None) continue;   // 명령을 받지 않은 유닛 (일꾼 캐기 등)
+                if (order.Kind == OrderKind.None) continue;   // 명령을 받지 않은 유닛 (서 있는 유닛)
                 var core = em.GetComponentData<UnitCore>(e);
                 Color role = Formation.RoleOf(core.Stats, core.TypeId) switch
                 {
@@ -196,9 +199,59 @@ namespace PJ1.Presentation
             float now = Now, zoom = ZoomScale();
             DrawRings(now, zoom);
             DrawDots(now, zoom);
+            DrawSupplyRoutes(zoom);
             var hud = GameHud.Instance;
             if (hud != null && hud.PlacingKind is BuildingKind kind && hud.PlacingGround is { } ground) ShowBuildSite(kind, ground);
             else _siteCells.Clear();
+        }
+
+        /// <summary>보급 경로 점의 간격 (m)과 한 번에 그리는 최대 수.</summary>
+        const float RouteDotEvery = 4f;
+        const int MaxRouteDots = 2048;
+        static readonly Color RouteColor = new(1f, 0.78f, 0.25f), WaypointColor = new(0.4f, 0.85f, 1f);
+
+        /// <summary>지난 프레임에 그린 보급 경로 점 수 (시험용).</summary>
+        public int RouteDotCount { get; private set; }
+
+        void DrawSupplyRoutes(float zoom)
+        {
+            RouteDotCount = 0;
+            var hud = GameHud.Instance;
+            if (hud != null && _game != null && _game.Battlefield != null) ShowSupplyRoutes(hud.SelectedSquads, zoom);
+        }
+
+        /// <summary>고른 부대의 보급 경로를 금색 점선으로, 플레이어가 찍은 경유지를 큰 하늘색 점으로 그린다 (13-18).</summary>
+        public void ShowSupplyRoutes(IReadOnlyList<Squad> squads, float zoom)
+        {
+            var field = _game.Battlefield;
+            int n = 0;
+            float2 lo = float.MaxValue, hi = float.MinValue;
+            void Dot(float2 p, Color color, float radius)
+            {
+                if (n >= MaxRouteDots) return;
+                var c = color.linear;
+                _routeData[n++] = new InstanceData
+                {
+                    PosYaw = new float4(p.x, HeightAt(p) + 0.1f, p.y, 0f), Color = new float4(c.r, c.g, c.b, radius), Anim = new float4(0f, 1f, 0f, 0f),
+                };
+                lo = math.min(lo, p); hi = math.max(hi, p);
+            }
+            foreach (var s in squads)
+            {
+                if (field.SupplyRouteOf(_game.PlayerTeam, s.Index) is { } route)
+                    for (int i = 0; i + 1 < route.Path.Count; i++)
+                    {
+                        float2 a = route.Path[i], b = route.Path[i + 1];
+                        int steps = math.max(1, (int)(math.distance(a, b) / RouteDotEvery));
+                        for (int k = 0; k < steps; k++) Dot(math.lerp(a, b, k / (float)steps), RouteColor, 0.3f * zoom);
+                    }
+                foreach (var p in s.SupplyWaypoints) Dot(p, WaypointColor, 0.6f * zoom);
+            }
+            RouteDotCount = n;
+            if (n == 0) return;
+            _route.Upload(_routeData, n);
+            var center = (lo + hi) * 0.5f;
+            _route.Draw(new Bounds(new Vector3(center.x, 0, center.y), new Vector3(hi.x - lo.x + 6f, 400f, hi.y - lo.y + 6f)));
         }
 
         /// <summary>이 자리에 이 건물을 놓을 때의 칸을 다시 세고 그린다 (미리보기·시험은 직접 부른다).</summary>
@@ -306,6 +359,8 @@ namespace PJ1.Presentation
             if (Current == this) Current = null;
             _rings?.Dispose();
             _dots?.Dispose();
+            _route?.Dispose();
+            if (_routeData.IsCreated) _routeData.Dispose();
             if (_ringData.IsCreated) _ringData.Dispose();
             if (_dotData.IsCreated) { _dotData.Dispose(); _dotShow.Dispose(); }
             _siteFrames?.Dispose();

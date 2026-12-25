@@ -14,7 +14,7 @@ namespace PJ1.Simulation
     {
         public const int DefaultMapCells = 512;          // 512칸 × 2m = 1024m
         /// <summary>
-        /// 본 게임은 시작 군대 없이 사령부·일꾼·정찰대 2팀으로 시작한다 (사용자 결정 2026-12-17 "키워 가는 RTS").
+        /// 본 게임은 시작 군대 없이 사령부·일꾼 숙소·정찰대 2팀으로 시작한다 (사용자 결정 2026-12-17 "키워 가는 RTS").
         /// 0 보다 크면 그만큼 혼성 부대 군대를 더 놓는다 (테스트·전투 연습용).
         /// </summary>
         public const int DefaultUnitsPerTeam = 0;
@@ -54,7 +54,7 @@ namespace PJ1.Simulation
 
             public AiDifficulty DifficultyOf(int team) => Difficulties != null && team < Difficulties.Length ? Difficulties[team] : AiDifficulty.Normal;
 
-            /// <summary>자원·건물: 팀마다 식량·사령부·일꾼으로 시작하고 AI 가 짓고 훈련한다 (<see cref="EconomySetup"/>).</summary>
+            /// <summary>자원·건물: 팀마다 식량·사령부·일꾼 숙소로 시작하고 AI 가 짓고 훈련한다 (<see cref="EconomySetup"/>).</summary>
             public bool Economy = true;
 
             /// <summary>

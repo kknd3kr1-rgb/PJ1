@@ -13,7 +13,7 @@ namespace PJ1.Presentation
     /// <summary>
     /// 전투·작업 효과 (사용자 요청 2026-12-19 "병종 확인하고 한번에 적용 · 지형지물·건물도", 절제판): pixelfx 로 뽑은 그림 묶음을 카메라를 보는 판에 그린다.
     /// - 맞음 (<see cref="Battlefield.HitsThisTick"/>): 때린 병종에 따라 칼 궤적·창 선(때린 자리) + 흙먼지·핏방울(맞은 자리), 건물이 맞으면 나무 부스러기 (<see cref="FxRules"/>)
-    /// - 일꾼이 캐는 중: 나무 부스러기 / 돌 조각 · 짓는 중인 건물: 먼지 · 무너진 건물: 먼지 덩이·연기·불씨 · 달리는 말: 발밑 흙먼지
+    /// - 벌목장·채석장: 나무 부스러기 / 돌 조각 · 짓는 중인 건물: 먼지 · 무너진 건물: 먼지 덩이·연기·불씨 · 달리는 말: 발밑 흙먼지
     /// - (2026-12-20 "pixelfx 게임 전반에") 다 지어진·올려 지은 건물: 둥글게 밀려나는 먼지 · 쓰러진 병사: 바닥 흙먼지 · 뛰는 보병: 작은 발밑 먼지
     /// 시뮬레이션은 읽기만 한다. 종류마다 그리기 호출 1번(최대 9번), 적은 지금 보이는 곳만, 한 프레임에 새로 띄우는 수·동시에 그리는 수에 상한.
     /// </summary>
@@ -53,7 +53,6 @@ namespace PJ1.Presentation
         Sheet[] _sheets;
         SoftParticles _soft;
         readonly List<Live> _live = new();
-        readonly List<(Entity Unit, ResourceKind Kind, float2 Spot)> _workers = new();
         readonly Dictionary<Entity, float> _nextChip = new();
         readonly Dictionary<Entity, float> _buildProgress = new();
         readonly Dictionary<Entity, float> _nextBuild = new();
@@ -249,7 +248,7 @@ namespace PJ1.Presentation
             foreach (var e in _gone) map.Remove(e);
         }
 
-        /// <summary>시간을 흘리며 일꾼·짓기·말 먼지를 띄운다 (미리보기·시험은 직접 부른다).</summary>
+        /// <summary>시간을 흘리며 벌목·채석·짓기·말 먼지를 띄운다 (미리보기·시험은 직접 부른다).</summary>
         public void Advance(float dt)
         {
             _time += dt;
@@ -258,20 +257,11 @@ namespace PJ1.Presentation
             if (_source == null) return;
             var field = _source;
             var em = field.EntityManager;
-            // 5초마다 죽은 일꾼·부서진 건물 항목을 지운다 (안 지우면 사전이 계속 커짐)
+            // 5초마다 부서진 건물 항목을 지운다 (안 지우면 사전이 계속 커짐)
             if (_time >= _nextPrune)
             {
                 _nextPrune = _time + 5f;
                 Prune(_nextChip, em); Prune(_buildProgress, em); Prune(_nextBuild, em);
-            }
-            // 일꾼이 캐는 중: 칸 가운데쪽에 부스러기
-            field.WorkingGatherers(_workers);
-            foreach (var (unit, kind, spot) in _workers)
-            {
-                if (_nextChip.TryGetValue(unit, out float next) && next > _time) continue;
-                _nextChip[unit] = _time + ChipEvery * (0.8f + 0.4f * Hash01(unit.Index));
-                var at = math.lerp(field.PositionOf(unit), spot, 0.5f);
-                if (Seen(at)) Spawn(FxRules.Chips(kind), at, Hash01(unit.Index + 7) > 0.5f);
             }
             // 짓는 중인 건물: 진척이 오르면 둘레에 먼지
             foreach (var e in field.AllBuildingEntities())
@@ -281,6 +271,13 @@ namespace PJ1.Presentation
                 {
                     // 짓던(올리던) 건물이 방금 끝남: 둥글게 밀려나는 먼지
                     if (_buildProgress.Remove(e) && Seen(field.PositionOf(e))) Spawn(FxKind.Done, field.PositionOf(e), false, math.clamp(b.Radius / 4f, 1f, 2.2f));
+                    // 벌목장·채석장이 일하는 중: 마당에 나무 부스러기·돌 조각
+                    if (BuildingCatalog.Of(b.Kind).Needs is ResourceKind kind && (!_nextChip.TryGetValue(e, out float next) || next <= _time))
+                    {
+                        _nextChip[e] = _time + ChipEvery * (0.8f + 0.4f * Hash01(e.Index));
+                        var chip = field.PositionOf(e) + Jitter((int)(_time * 10f) + e.Index, b.Radius * 0.6f);
+                        if (Seen(chip)) Spawn(FxRules.Chips(kind), chip, Hash01(e.Index + 7) > 0.5f);
+                    }
                     continue;
                 }
                 bool rising = _buildProgress.TryGetValue(e, out float last) && b.Progress > last;

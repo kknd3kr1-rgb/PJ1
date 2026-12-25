@@ -69,7 +69,6 @@ namespace PJ1.EditorTools
             var buildingField = typeof(GameHud).GetField("_building", BindingFlags.NonPublic | BindingFlags.Instance);
             var onGui = typeof(GameHud).GetMethod("OnGUI", BindingFlags.NonPublic | BindingFlags.Instance);
             var mine = field.UnitsOf(game.PlayerTeam);
-            var workers = mine.Where(e => field.TypeOf(e)?.Id == UnitCatalog.Worker.Id).ToList();
 
             float scale = Mathf.Clamp(H / 1080f, 0.75f, 1.6f);
             Vector2 Cell(int i) => hud.PanelCell(i).center;
@@ -107,10 +106,10 @@ namespace PJ1.EditorTools
                 return;
             }
 
-            // ① 일꾼 고름: 병영 단추(2번째 줄 가운데) ② 돌길 단추
-            game.Selection.SetSelection(workers);
-            Shot("1_workers_barracks", Cell(3));
-            Shot("2_workers_road", Cell(9));
+            // ① 건설 판(아무것도 고르지 않음): 병영 단추 ② 돌길 단추
+            game.Selection.ClearSelection();
+            Shot("1_build_barracks", Cell(4));
+            Shot("2_build_road", Cell(11));
             // ③ 병영 고름: 궁병 훈련 단추
             game.Selection.ClearSelection();
             buildingField.SetValue(hud, barracks);
@@ -418,7 +417,7 @@ namespace PJ1.EditorTools
             var sq = roster.Squads;
             var killer = field.UnitsOf((byte)(1 - game.PlayerTeam)).First();
             void Kill(IEnumerable<Entity> list) { foreach (var e in list) field.AddDamage(killer, e, 1e6f); }
-            Kill(roster.Unassigned.Where(e => field.TypeOf(e)?.Id != UnitCatalog.Worker.Id).ToList());   // 대기 병사가 빈자리를 채우지 않게
+            Kill(roster.Unassigned.ToList());   // 대기 병사가 빈자리를 채우지 않게
             for (int t = 0; t < 100; t++) game.Session.Tick();
             Kill(sq[5].Units.Where((_, i) => i % 2 == 0).ToList());
             Kill(sq[8].Units.ToList());
