@@ -587,9 +587,11 @@ namespace PJ1.Tests
             var economy = field.StartEconomy(0, food: 2000, wood: 400f, stone: 100f);
             field.SpawnBuilding(BuildingKind.CommandCenter, 0, float2.zero);
             field.SpawnBuilding(BuildingKind.Lodge, 0, new float2(0, 14));
-            field.Stop(new[] { field.Spawn(UnitCatalog.Scout, 0, new float2(0, -10)) });   // 둘레 탐색
+            // 둘레 탐색: 사령부 남쪽과 북쪽. 한쪽만 보이면 숙소 차례가 오기 전에 탐색한 땅이 건물로 다 찬다 (2026-12-26)
+            field.Stop(new[] { field.Spawn(UnitCatalog.Scout, 0, new float2(0, -10)), field.Spawn(UnitCatalog.Scout, 0, new float2(0, 30)) });
             var ai = new TeamAi(field, 0);
-            for (int s = 0; s < 300; s++)
+            // 처음 짓는 차례(2026-12-25)에서 채석장은 병영·밭 뒤, 둘째 숙소는 그 뒤라 동시 건설 1 로 300초 안에 오지 않는다 (진단: 270초에 밭 5/5)
+            for (int s = 0; s < 480; s++)
             {
                 Run(field, 1f);
                 ai.Think();
@@ -1077,6 +1079,23 @@ namespace PJ1.Tests
             int inside = field.UnitsOf(0).Count(u => field.TypeOf(u)?.Id == UnitCatalog.Spearman.Id && math.distance(field.PositionOf(u), field.PositionOf(fort)) < r);
             Assert.That(inside, Is.GreaterThanOrEqualTo(TeamAi.FortressGarrison - 2), "목책 안에 지키는 병력");
             Assert.That(field.GateOpen(fort), Is.False, "지키는 병력이 있어 성문이 닫힘");
+        }
+
+        [Test]
+        public void AI_는_성_안에_주둔_수만_남기고_나머지는_공격에_쓴다()   // 2026-12-25: 전에는 성 안에 선 본대가 통째로 묶였다
+        {
+            using var field = new Battlefield(Hill());
+            var fort = field.SpawnBuilding(BuildingKind.Fortress, 0, new float2(1, 1));
+            field.SpawnBuilding(BuildingKind.CommandCenter, 1, new float2(75, 0));   // 공격할 목표
+            var army = Enumerable.Range(0, 25).Select(i => field.Spawn(UnitCatalog.Spearman, 0, new float2(-2f + i % 5 * 1.5f, -2f + i / 5 * 1.5f))).ToList();
+            field.Stop(army);
+            Run(field, 0.2f);
+            float r = field.BuildingOf(fort).Radius - 1f;
+            Assert.That(army.All(u => math.distance(field.PositionOf(u), field.PositionOf(fort)) <= r), Is.True, "모두 성 안에서 시작");
+
+            new TeamAi(field, 0).Think();
+            Assert.That(army.Count(u => field.OrderOf(u).Kind == OrderKind.None), Is.EqualTo(TeamAi.FortressGarrison), "지키는 병력");
+            Assert.That(army.Count(u => field.OrderOf(u).Kind != OrderKind.None), Is.EqualTo(25 - TeamAi.FortressGarrison), "나머지는 공격");
         }
 
         [Test]

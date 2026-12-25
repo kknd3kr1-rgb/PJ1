@@ -67,6 +67,9 @@ namespace PJ1.Simulation
         public float2 Front;
         public bool HasFront;
 
+        /// <summary>같은 부대원 가운데 싸우는 유닛이 있는지 (<see cref="SquadRules.AlertSightScale"/>, 0.5초마다 갱신). 부대 밖이면 거짓.</summary>
+        public bool SquadFighting;
+
         /// <summary>부대 숙련 단계 0~3 (부대 밖이면 0): 공격 ×<see cref="CombatRules.VeterancyAttack"/>, 받는 피해 ×<see cref="CombatRules.VeterancyTaken"/>.</summary>
         public byte Veterancy;
 

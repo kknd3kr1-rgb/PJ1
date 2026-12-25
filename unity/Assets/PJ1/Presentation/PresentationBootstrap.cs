@@ -24,6 +24,26 @@ namespace PJ1.Presentation
             else MainMenu.Show(cam);
         }
 
+        /// <summary>
+        /// 결과 화면 "첫 화면으로" (13-19): 장면을 다시 열어 판·화면 묶음을 모두 지우고 (PlayGame.OnDestroy 가 판을 정리), HUD 와 첫 화면 메뉴를 새로 띄운다.
+        /// RuntimeInitializeOnLoadMethod 는 처음 한 번만 불리므로 다시 연 장면에서는 여기서 직접 차린다.
+        /// </summary>
+        public static void ReturnToMenu()
+        {
+            Time.timeScale = 1f;
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded += AfterReload;
+            UnityEngine.SceneManagement.SceneManager.LoadScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene().buildIndex);
+        }
+
+        private static void AfterReload(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
+        {
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded -= AfterReload;
+            var cam = Camera.main;
+            if (cam == null) { Debug.LogWarning("[화면] 첫 화면으로: Main Camera 가 없음"); return; }
+            if (GameHud.Instance == null) new GameObject("PJ1 Hud").AddComponent<GameHud>();
+            MainMenu.Show(cam);
+        }
+
         /// <summary>명령줄에 게임 설정(-pj1-seed=·-pj1-teams=·-pj1-units=·-pj1-real=) 이나 -pj1-skip-menu 가 있으면 메뉴를 건너뛴다.</summary>
         private static bool SkipMenu()
         {

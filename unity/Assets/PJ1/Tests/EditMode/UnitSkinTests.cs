@@ -91,6 +91,47 @@ namespace PJ1.Tests
             Debug.Log(log.ToString());
         }
 
+        /// <summary>G2 (2026-12-25): 새 머리·모자·옷자락을 넣은 뒤에도 고치기 전 가장 무거운 조합보다 무거워지지 않는다 (LOD 마다).</summary>
+        [Test]
+        public void 삼각형_수가_LOD마다_한도_안이다()
+        {
+            int[] limit = { 11400, 2450, 800 };
+            var most = new int[UnitMeshes.LodCount];
+            for (int i = 0; i < UnitCatalog.All.Count; i++)
+                for (int n = 0; n < 6; n++)
+                    for (int lod = 0; lod < UnitMeshes.LodCount; lod++)
+                    {
+                        var mesh = UnitMeshes.Build(UnitCatalog.All[i], UnitSkinCatalog.ByType[i].Variant(n), lod);
+                        most[lod] = Math.Max(most[lod], (int)mesh.GetIndexCount(0) / 3);
+                        UnityEngine.Object.DestroyImmediate(mesh);
+                    }
+            Debug.Log($"[G2 삼각형] 가장 무거운 조합 {string.Join("/", most)}");
+            for (int lod = 0; lod < limit.Length; lod++) Assert.LessOrEqual(most[lod], limit[lod], $"L{lod}");
+        }
+
+        /// <summary>G2: 병종마다 기본 모자가 위에서 본 윤곽으로 갈린다. 머리 뼈에 붙은 정점이 퍼진 너비를 잰다 (삿갓 > 장궁병의 챙 두건 > 궁병의 두건).</summary>
+        [Test]
+        public void 모자_너비가_병종마다_다르다()
+        {
+            float scout = HatWidth(UnitCatalog.Scout), longbow = HatWidth(UnitCatalog.Longbowman), archer = HatWidth(UnitCatalog.Archer);
+            Assert.Greater(scout, longbow + 0.05f, "정찰병 삿갓이 가장 넓음");
+            Assert.Greater(longbow, archer + 0.1f, "장궁병은 챙이 있어 궁병보다 넓음");
+        }
+
+        private static float HatWidth(UnitType type)
+        {
+            var mesh = UnitMeshes.Build(type, UnitSkinCatalog.ByType[type.Id].Default, 0);
+            var bones = new System.Collections.Generic.List<Vector4>();
+            mesh.GetUVs(1, bones);
+            var v = mesh.vertices;
+            int head = UnitModelData.Shared.Bone("head");
+            float most = 0f;
+            for (int k = 0; k < v.Length; k++)
+                if (Mathf.RoundToInt(bones[k].x) == head && bones[k].z > 0.99f) most = Mathf.Max(most, Mathf.Abs(v[k].x));
+            UnityEngine.Object.DestroyImmediate(mesh);
+            return most;
+        }
+
         /// <summary>R10 ②: 카메라 쪽에 높은 칸이 있는 유닛만 실루엣 후보가 된다.</summary>
         [Test]
         public void 앞에_높은_것이_있을_때만_실루엣_후보()

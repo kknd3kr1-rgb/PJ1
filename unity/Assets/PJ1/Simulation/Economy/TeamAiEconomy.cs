@@ -71,6 +71,19 @@ namespace PJ1.Simulation
             UnitCatalog.SwordCavalry, UnitCatalog.HorseArcher, UnitCatalog.Lancer, UnitCatalog.HeavyCavalry,
         };
 
+        /// <summary>정찰 병종이 이보다 적으면 기마병영에서 정찰병을 먼저 채운다 (2026-12-25, 정찰을 다 잃으면 적을 못 찾아 병력 400기로도 공격하지 못했다).</summary>
+        public const int MinScouts = 2;
+
+        /// <summary>
+        /// 처음 짓는 차례 (2026-12-25): 나무가 가장 모자라므로 값이 싼 벌목장 셋을 먼저 지어 병영과 밭을 앞당긴다.
+        /// 같은 종류가 n 번째 나오면 그 건물이 n 채보다 적을 때 짓는다. 둘 자리가 없는 벌목장·채석장은 건너뛴다. 숙소 하나는 시작할 때 있다.
+        /// </summary>
+        static readonly BuildingKind[] Opening =
+        {
+            BuildingKind.Farm, BuildingKind.LumberCamp, BuildingKind.LumberCamp, BuildingKind.Farm, BuildingKind.LumberCamp, BuildingKind.Barracks,
+            BuildingKind.Farm, BuildingKind.Farm, BuildingKind.Quarry, BuildingKind.Farm, BuildingKind.LumberCamp, BuildingKind.Lodge, BuildingKind.Lodge,
+        };
+
         int _trainIndex, _stableIndex;
         readonly Dictionary<Entity, float2> _knownBuildings = new Dictionary<Entity, float2>();
 
@@ -191,9 +204,18 @@ namespace PJ1.Simulation
             // ③-4 공성 병기 (13-11, TeamAiSiege.cs)
             TrySiege(buildings, economy, woodKept, stoneKept);
 
-            // ④ 기마병영·병영마다 대기열이 비면 하나씩 (식량을 조금 남긴다). 기병은 비싸서 뒤에 두면 병영이 식량을 다 쓰므로 먼저 산다
+            // ④ 정찰을 잃었으면 정찰병부터 (비싸지 않다). 기마병영·병영마다 대기열이 비면 하나씩 (식량을 조금 남긴다). 기병은 비싸서 뒤에 두면 병영이 식량을 다 쓰므로 먼저 산다
+            TrainScouts(buildings);
             if (TrainAt(BuildingKind.Stable, StableOrder, ref _stableIndex, buildings, economy, woodKept, stoneKept))
                 TrainAt(BuildingKind.Barracks, TrainOrder, ref _trainIndex, buildings, economy, woodKept, stoneKept);
+        }
+
+        /// <summary>정찰 병종이 <see cref="MinScouts"/> 기보다 적으면 (훈련 중인 것 포함) 쉬는 기마병영에 정찰병 하나를 맡긴다.</summary>
+        void TrainScouts(List<(Entity Entity, Building Info)> buildings)
+        {
+            var stable = buildings.Where(b => b.Info.Kind == BuildingKind.Stable && b.Info.Complete && _world.QueueLength(b.Entity) == 0).Select(b => b.Entity).FirstOrDefault();
+            if (stable == Entity.Null || _world.UnitsOf(Team).Count(_world.IsScoutUnit) >= MinScouts) return;
+            if (_world.Train(stable, UnitCatalog.Scout) == TrainResult.Ok) UnitsTrained++;
         }
 
         /// <summary>한 종류 건물마다 대기열이 비면 병종을 차례대로 하나씩 훈련한다. 식량이 모자라 기다려야 하면 false (다른 건물도 쓰지 않고 모은다).</summary>
@@ -260,13 +282,18 @@ namespace PJ1.Simulation
             int Count(BuildingKind k) => buildings.Count(b => b.Info.Kind == k);
             int farms = Count(BuildingKind.Farm), barracks = Count(BuildingKind.Barracks), stores = Count(BuildingKind.Storehouse);
             int lumber = Count(BuildingKind.LumberCamp), quarries = Count(BuildingKind.Quarry), lodges = Count(BuildingKind.Lodge);
-            bool Site(BuildingKind k) => FindResourceSite(k, home) != null;
-            if (farms < 1) return BuildingKind.Farm;
-            if (lumber < 1 && Site(BuildingKind.LumberCamp)) return BuildingKind.LumberCamp;
-            if (farms < 2) return BuildingKind.Farm;
-            if (barracks == 0) return BuildingKind.Barracks;
-            if (quarries < 1 && Site(BuildingKind.Quarry)) return BuildingKind.Quarry;
-            if (lumber < 2 && Site(BuildingKind.LumberCamp)) return BuildingKind.LumberCamp;
+            bool? lumberSite = null, quarrySite = null;   // 자리 찾기가 비싸 한 판단에 종류마다 한 번만
+            bool Site(BuildingKind k) => k == BuildingKind.Quarry
+                ? quarrySite ??= FindResourceSite(k, home) != null
+                : lumberSite ??= FindResourceSite(k, home) != null;
+            if (barracks < BarracksBeforeStable)   // 병영이 둘이면 초반은 끝났다
+                for (int i = 0; i < Opening.Length; i++)
+                {
+                    var k = Opening[i];
+                    int turn = 1;
+                    for (int j = 0; j < i; j++) if (Opening[j] == k) turn++;
+                    if (Count(k) < turn && (BuildingCatalog.Of(k).Needs == null || Site(k))) return k;
+                }
             if (lodges < 2) return BuildingKind.Lodge;
             if (economy.Food >= economy.Capacity * 0.9f && stores < MaxStorehouses) return BuildingKind.Storehouse;
             if (barracks >= BarracksBeforeStable && Count(BuildingKind.Stable) < MaxStables) return BuildingKind.Stable;
@@ -298,18 +325,25 @@ namespace PJ1.Simulation
             return null;
         }
 
-        /// <summary>사령부 둘레를 안쪽 고리부터 돌며 처음 지을 수 있는 자리 (식량 확인 전 기준).</summary>
+        /// <summary>
+        /// 사령부 둘레를 안쪽 고리부터 돌며 처음 지을 수 있는 자리 (식량 확인 전 기준).
+        /// 숲·산 곁은 벌목장·채석장 몫으로 비워 두고(밭 둘이 산 곁을 차지해 채석장을 못 짓던 것, 2026-12-26), 다른 자리가 없을 때만 쓴다.
+        /// </summary>
         float2? FindSpot(BuildingKind kind, float2 home)
         {
             if (BuildingCatalog.Of(kind).Needs != null) return FindResourceSite(kind, home);
+            float keep = BuildingCatalog.Of(kind).Radius + BuildingCatalog.Quarry.Radius + EconomyRules.ResourceReach;
+            float2? beside = null;
             for (float r = 14f; r <= 44f; r += 6f)
                 for (int i = 0; i < 16; i++)
                 {
                     float a = i * math.PI * 2f / 16f + r * 0.1f;
                     var p = home + new float2(math.cos(a), math.sin(a)) * r;
-                    if (_world.CanPlace(Team, kind, p) == PlaceResult.Ok) return p;
+                    if (_world.CanPlace(Team, kind, p) != PlaceResult.Ok) continue;
+                    if (!_world.ResourceNear(ResourceKind.Wood, p, keep) && !_world.ResourceNear(ResourceKind.Stone, p, keep)) return p;
+                    beside ??= p;
                 }
-            return null;
+            return beside;
         }
 
         /// <summary>
@@ -367,7 +401,7 @@ namespace PJ1.Simulation
 
         /// <summary>
         /// 산성·평야 성채 지키기·점령 (판단마다, 대기 유닛에서 뽑아 idle 에서 뺀다):
-        /// 자기 완성된 산성 안에는 전투 병력 <see cref="FortressGarrison"/> 기를 남기고 모자라면 가까운 대기 유닛을 보낸다.
+        /// 자기 완성된 산성 안에는 전투 병력 <see cref="FortressGarrison"/> 기만 한가운데에서 가까운 순으로 남기고(넘는 병력은 공격에 쓴다, 2026-12-25) 모자라면 가까운 대기 유닛을 보낸다.
         /// 성문이 열린 아는 적 산성에는 <see cref="CaptureSquad"/> 기를 목책 안 한가운데로 이동시켜 점령한다.
         /// </summary>
         void ManageFortresses(List<UnitView> idle, IReadOnlyList<UnitView> units)
@@ -389,14 +423,11 @@ namespace PJ1.Simulation
                 else if ((Vision == null || Vision.IsVisible(pos)) && _world.GateOpen(f)) target = CaptureSquad;
                 else continue;
 
-                // 안에 있는 우리 전투 병력 (대기 중이면 그 자리에 남긴다)
-                int inside = 0;
-                foreach (var u in units)
-                {
-                    if (!Fighter(u) || math.distancesq(u.Position, pos) > r2) continue;
-                    inside++;
-                    idleSet.Remove(u.Entity);
-                }
+                // 안에 있는 우리 전투 병력: 우리 성이면 target 기까지만 그 자리에 남기고 나머지는 대기 목록에 둔다. 점령 중인 적 성이면 모두 남긴다
+                var insiders = units.Where(u => Fighter(u) && math.distancesq(u.Position, pos) <= r2)
+                    .OrderBy(u => math.distancesq(u.Position, pos)).ThenBy(u => u.Id).ToList();
+                int inside = insiders.Count;
+                foreach (var u in mine ? insiders.Take(target) : insiders) idleSet.Remove(u.Entity);
                 if (!_fortressOrders.TryGetValue(f, out var sent)) _fortressOrders[f] = sent = new List<Entity>();
                 sent.RemoveAll(id => !_world.IsAlive(id) || _world.OrderOf(id).Kind == OrderKind.None
                                      || math.distancesq(_world.PositionOf(id), pos) <= r2);

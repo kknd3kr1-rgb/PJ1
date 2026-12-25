@@ -284,9 +284,10 @@ namespace PJ1.Simulation
                 case "dagger": return 0.80f;
                 case "hammer": return 0.85f;
                 case "scout": return 0.35f;
-                case "archer": return 0.62f;
-                case "longbow": return 0.60f;
-                case "crossbow": return 0.56f;
+                // 활 병종: 2026-12-25 같은 비용 측정 효율 1.22~1.30 → 비용 올림 (A안, 효율 1.01/0.98/1.00, docs/balance-log.md)
+                case "archer": return 0.75f;
+                case "longbow": return 0.80f;
+                case "crossbow": return 0.70f;
                 case "sword_cav": return 1.15f;
                 case "lancer": return 0.91f;
                 case "horse_archer": return 0.65f;

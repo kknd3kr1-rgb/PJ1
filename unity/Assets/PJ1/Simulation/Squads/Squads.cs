@@ -133,6 +133,12 @@ namespace PJ1.Simulation
         public static int NextVeterancyKills(int level, int members)
             => level >= MaxVeterancy ? 0 : (int)Math.Ceiling(Math.Max(1, members) * VeterancyKillsPerMember[level]);
 
+        /// <summary>
+        /// 함께 싸우기 (사용자 결정 2026-12-24): 부대원 하나라도 싸우면, 명령 없이 서 있는 같은 부대원은 시야의 이 배수 안에서 적을 찾는다.
+        /// 요충지 주둔 병력, 자기 성 안의 병력(성을 비우지 않게), 숨은 정찰대, 이동 명령 중인 유닛은 그대로.
+        /// </summary>
+        public const float AlertSightScale = 2f;
+
         /// <summary>1° 보다 작은 차이는 돌리지 않는다.</summary>
         public const float FrontTurnDeadZoneRadians = 0.0175f;
 
@@ -360,7 +366,8 @@ namespace PJ1.Simulation
             _squadOf[unit] = squad.Index;
             _keyOf[unit] = unitKey;
             squad.Food = Math.Min(squad.FoodCapacity, squad.Food + SquadRules.FoodPerMember);   // 새 부대원은 제 몫을 지니고 온다
-            _field.SetFrontOfMember(unit, squad.Front ?? _field.DefaultSquadFront(Team), squad.Formation, (byte)squad.Veterancy);   // 후방 공격 판정: 부대 앞 방향을 물려받는다
+            squad.Front ??= _field.DefaultSquadFront(Team);   // 부대에도 적어 두어야 명령받은 적 없는 부대도 교전 중 앞을 돌린다 (UpdateSquadFronts)
+            _field.SetFrontOfMember(unit, squad.Front, squad.Formation, (byte)squad.Veterancy);   // 후방 공격 판정: 부대 앞 방향을 물려받는다
         }
 
         void Remove(Squad squad, Entity unit)

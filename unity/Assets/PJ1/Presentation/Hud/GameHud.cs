@@ -219,11 +219,20 @@ namespace PJ1.Presentation
             ExpandSelectionToSquads();
             if (Selection != null && Selection.Selected.Count > 0) _building = Entity.Null;
 
-            if (Mouse.current != null) Takes(Mouse.current.position.ReadValue());   // 이번 프레임 판정을 먼저 정해 둔다 (선택 쪽과 같은 답)
-            HandleKeys();
-            HandleSquadKeys();
-            HandleMouse();
-            UpdateCursorHint();
+            if (Field.GameOver)   // 판이 끝나면 명령 불가 (결과 화면 13-19): 고르던 것·자리 고르기를 지운다
+            {
+                _pending = Pending.None;
+                _building = Entity.Null;
+                _cursorHint = null;
+            }
+            else
+            {
+                if (Mouse.current != null) Takes(Mouse.current.position.ReadValue());   // 이번 프레임 판정을 먼저 정해 둔다 (선택 쪽과 같은 답)
+                HandleKeys();
+                HandleSquadKeys();
+                HandleMouse();
+                UpdateCursorHint();
+            }
 
             _minimapTimer -= Time.unscaledDeltaTime;
             if (_minimapTimer <= 0f)
@@ -701,7 +710,7 @@ namespace PJ1.Presentation
 
         // ── 그리기 ───────────────────────────────────────────
 
-        private GUIStyle _label, _button, _buttonCaption, _small, _smallRight, _tiny, _tinyWrap, _labelRight;
+        private GUIStyle _label, _button, _buttonCaption, _small, _smallRight, _tiny, _tinyWrap, _tinyLine, _labelRight;
 
         private GUIStyle _line, _lineCenter;
 
@@ -718,6 +727,7 @@ namespace PJ1.Presentation
             _smallRight = new GUIStyle(_small) { alignment = TextAnchor.UpperRight };
             _labelRight = new GUIStyle(_label) { alignment = TextAnchor.LowerRight };
             _tiny = new GUIStyle(_label) { fontSize = Mathf.RoundToInt(13 * Scale) };
+            _tinyLine = new GUIStyle(_tiny) { wordWrap = false, padding = new RectOffset(1, 0, 0, 0), clipping = TextClipping.Overflow };
             _tinyWrap = new GUIStyle(_tiny) { wordWrap = true };
             _buttonCaption = new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter, fontSize = Mathf.RoundToInt(13 * Scale), clipping = TextClipping.Clip };
             _button = HudArt.Button(new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(14 * Scale), wordWrap = true, alignment = TextAnchor.MiddleCenter, richText = true });   // 청동 테두리 나무 버튼
@@ -785,6 +795,7 @@ namespace PJ1.Presentation
             _tip = null;
             DrawTop();
             DrawMinimap();
+            if (Field.GameOver) { DrawVictory(); return; }   // 결과 화면 (13-19): 명령 판·부대 줄은 그리지 않는다
             DrawSquadBar();
             DrawInfo();
             DrawPanel();
@@ -802,9 +813,12 @@ namespace PJ1.Presentation
             }
         }
 
+        /// <summary>결과 화면 상태 (판이 끝난 뒤 결과 창 / 둘러보기, 13-19).</summary>
+        public ResultScreen Result { get; } = new ResultScreen();
+
         /// <summary>
         /// 승리·패배 (사용자 결정 2026-12-22, docs/game-design.md 13-1 B): 사령부를 잃으면 패배까지 남은 시간을 경고하고,
-        /// 판이 끝나면 가운데에 결과(시간, 팀별 만든·잃은 병력, 모은 식량)를 띄운다.
+        /// 판이 끝나면 결과 화면(13-19, <see cref="ResultScreen"/>)을 띄운다. "계속 보기" 뒤에는 위쪽 "결과 보기" 로 다시 연다.
         /// </summary>
         private void DrawVictory()
         {
@@ -814,30 +828,17 @@ namespace PJ1.Presentation
             if (!f.GameOver && f.DefeatCountdown(me) is float left)
                 GUI.Label(new Rect(r.width * 0.5f - 260f * Scale, r.height + 6f * Scale, 520f * Scale, 26f * Scale),
                     $"<color=#ff7060>사령부가 없습니다: {Mathf.CeilToInt(Mathf.Max(0f, left))}초 안에 새 사령부를 짓기 시작하지 않으면 패배</color>", _lineCenter);
-            if (!f.GameOver) return;
-
-            float w = 520f * Scale, rowH = 26f * Scale;
-            var teams = Enumerable.Range(0, _game.Session.Teams).Where(t => f.EconomyOf((byte)t) != null).ToList();
-            float h = rowH * (4 + teams.Count) + 24f * Scale;
-            var box = new Rect((ScreenWidth - w) * 0.5f, (ScreenHeight - h) * 0.4f, w, h);
-            var old = GUI.color;
-            GUI.color = new Color(0f, 0f, 0f, 0.78f);
-            GUI.DrawTexture(box, _white);
-            GUI.color = old;
-            string title = f.Winner < 0 ? "무승부" : f.Winner == me ? "<color=#ffd060>승리</color>" : "<color=#ff7060>패배</color>";
-            int secs = (int)f.GameOverTime;
-            float x = box.x + 18f * Scale, y = box.y + 12f * Scale;
-            GUI.Label(new Rect(x, y, w, rowH * 1.4f), $"<size={Mathf.RoundToInt(26 * Scale)}>{title}</size>", _label);
-            y += rowH * 1.6f;
-            GUI.Label(new Rect(x, y, w, rowH), $"게임 시간 {secs / 60:00}:{secs % 60:00}", _label);
-            y += rowH * 1.2f;
-            GUI.Label(new Rect(x, y, w, rowH), "팀              만든 병력    잃은 병력    모은 식량", _label);
-            foreach (int t in teams)
+            switch (Result.ViewFor(f.GameOver))
             {
-                y += rowH;
-                var e = f.EconomyOf((byte)t);
-                string name = $"팀 {t + 1}{(t == me ? " (나)" : "")}{(f.IsDefeated((byte)t) ? " · 패배" : t == f.Winner ? " · 승리" : "")}";
-                GUI.Label(new Rect(x, y, w, rowH), $"{name,-14}  {e.UnitsTrained,8}    {e.UnitsLost,8}    {e.Produced,9:0}", _label);
+                case ResultScreen.View.Open:
+                    if (OptionsMenu.IsOpen) return;   // ESC 옵션창이 위에 있으면 그쪽 먼저
+                    int action = Result.Draw(_game.Session, me, Scale, ScreenWidth, ScreenHeight);
+                    if (action == 1) PresentationBootstrap.ReturnToMenu();
+                    else if (action == 2) Result.Dismiss();
+                    break;
+                case ResultScreen.View.Watching:
+                    if (Result.DrawReopen(Scale, ScreenWidth, r.height + 6f * Scale)) Result.Reopen();
+                    break;
             }
         }
 
@@ -865,13 +866,13 @@ namespace PJ1.Presentation
                 (HudIcons.Wood, e == null ? "-" : $"{e.Wood:0} <color=#9be08a>{Income(_guiIncome.Wood)}</color>", 160f),
                 (HudIcons.Stone, e == null ? "-" : $"{e.Stone:0} <color=#9be08a>{Income(_guiIncome.Stone)}</color>", 160f),
             };
-            float icon = top.height - 6f * Scale, x = top.width - 10f * Scale;
+            float icon = top.height - 8f * Scale, x = top.width - 10f * Scale;
             for (int i = items.Length - 1; i >= 0; i--)
             {
                 float w = items[i].Width * Scale;
                 x -= w;
-                GUI.DrawTexture(new Rect(x, top.y + 3f * Scale, icon, icon), items[i].Icon);
-                GUI.Label(new Rect(x + icon + 4f * Scale, top.y + 4f * Scale, w - icon - 4f * Scale, top.height), items[i].Text, _label);
+                GUI.DrawTexture(new Rect(x, top.y + 2f * Scale, icon, icon), items[i].Icon);
+                GUI.Label(new Rect(x + icon + 4f * Scale, top.y, w - icon - 4f * Scale, top.height - 4f * Scale), items[i].Text, _line);   // 왼쪽 글과 같은 높이 (아래 테두리에 닿지 않게)
             }
         }
 
@@ -1144,7 +1145,10 @@ namespace PJ1.Presentation
                 bool on = team != null && team.Units.All(u => !Field.IsAlive(u) || selected.Contains(u));
                 Fill(slot, on ? new Color(0.98f, 0.78f, 0.3f, 0.35f) : new Color(0f, 0f, 0f, team != null ? 0.45f : 0.2f));
                 string color = team == null ? "#606060" : !team.IsScout ? "#e0a070" : team.Mounted ? "#e8c860" : "#e8e8e0";
-                GUI.Label(slot, team == null ? $"<color={color}>{i + 1}</color>" : $"<color={color}><b>{i + 1}</b>{SpecialShort(team)}{team.Count}</color>", _tiny);
+                GUI.Label(slot, team == null ? $"<color={color}>{i + 1}</color>" : $"<size={Mathf.RoundToInt(9 * Scale)}><color={color}>{i + 1}</color></size>", _tinyLine);
+                // 칸이 좁아 번호는 위에 작게, 병종과 인원은 아래 줄에 (한 줄이면 인원이 밀려 잘렸다, 2026-12-25)
+                if (team != null)
+                    GUI.Label(new Rect(slot.x, slot.y + 11f * Scale, slot.width + 2f * Scale, slot.height - 11f * Scale), $"<size={Mathf.RoundToInt(12 * Scale)}><color={color}><b>{SpecialShort(team)}{team.Count}</b></color></size>", _tinyLine);
                 if (team == null) continue;
                 Hover(slot, SquadBarRect, new HudTip(team.Name).Line($"{team.TypeName} {team.Count} / {scouts.CapOf(team.TypeId)}")
                     .Line($"누르면 이 부대만 선택 (` 다음 {i + 1})"));
@@ -1276,7 +1280,8 @@ namespace PJ1.Presentation
                 if (icon == null)
                 {
                     if (GUI.Button(cell, GUIContent.none, _button)) action();
-                    HudTip.FitLabel(new Rect(cell.x + 2f * Scale, cell.y, cell.width - 4f * Scale, cell.height), name, _buttonCaption);
+                    float top = string.IsNullOrEmpty(key) ? 0f : 14f * Scale;   // 단축키가 있으면 이름은 그 아래 줄에
+                    HudTip.FitLabel(new Rect(cell.x + 2f * Scale, cell.y + top, cell.width - 4f * Scale, cell.height - top), name, _buttonCaption);
                 }
                 else
                 {

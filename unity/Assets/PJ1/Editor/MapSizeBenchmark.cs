@@ -98,14 +98,32 @@ namespace PJ1.EditorTools
                 for (byte t = 0; t < 4; t++)
                     field.IssueAttackMove(field.SquadsOf(t).Squads.SelectMany(s => s.Units).ToList(), float2.zero);
                 var ticks = new List<(int Tick, double Total, int Gc, double[] Ms)>();
+                // AI·정찰 쪽: 팀마다 걸린 시간과 그 틱에 한 일 (PlaySession.Tick 과 같은 순서로 부른다)
+                var outside = new List<(int Tick, double Ms, string Parts, string Did)>();
+                var part = new Stopwatch();
+                var counters = typeof(TeamAi).GetProperties().Where(x => x.PropertyType == typeof(int)).OrderBy(x => x.Name).ToArray();
+                var headers = typeof(Battlefield).GetField("_flowHeaders", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                int Slots() => ((Unity.Collections.NativeArray<FlowFieldHeader>)headers.GetValue(field)).Length;
                 var watch = new Stopwatch();
                 for (int i = 0; i < (int)(seconds / SimTime.TickSeconds); i++)
                 {
                     field.Profile = new TickPhaseProfile(Battlefield.ProfileNames.Length);
                     int gc = GC.CollectionCount(0);
                     watch.Restart();
-                    session.Tick();
+                    int builds = field.FlowBuilds, slots = Slots();
+                    var before = session.Ais.Select(a => counters.Select(c => (int)c.GetValue(a)).ToArray()).ToArray();
+                    var each = new List<(string Name, double Ms)>();
+                    watch.Restart();
+                    foreach (var ai in session.Ais) { part.Restart(); ai.Update(SimTime.TickSeconds); each.Add(($"AI {ai.Team}", part.Elapsed.TotalMilliseconds)); }
+                    foreach (var e in session.Explorers) { part.Restart(); e.Update(SimTime.TickSeconds); each.Add(($"탐색 {e.Team}", part.Elapsed.TotalMilliseconds)); }
+                    double aiMs = watch.Elapsed.TotalMilliseconds;
+                    int aiBuilds = field.FlowBuilds - builds, aiSlots = Slots();
+                    field.Tick();
                     double total = watch.Elapsed.TotalMilliseconds;
+                    if (aiMs > 20)
+                        outside.Add((field.TickNumber, aiMs, string.Join(", ", each.OrderByDescending(x => x.Ms).Take(3).Select(x => $"{x.Name} {F(x.Ms)}")),
+                            $"흐름장 +{aiBuilds}" + (aiSlots != slots ? $", 흐름장 칸 {slots}→{aiSlots}" : "") + string.Concat(session.Ais.SelectMany((a, k) => counters
+                                .Select((c, j) => (c.Name, D: (int)c.GetValue(a) - before[k][j])).Where(x => x.D != 0).Select(x => $", {a.Team}:{x.Name} {x.D:+0;-0}")))));
                     ticks.Add((field.TickNumber, total, GC.CollectionCount(0) - gc, field.Profile.Ms.Append(math.max(0.0, total - field.Profile.Ms.Sum())).ToArray()));
                 }
                 md.Append($"\n## {cells}칸: 틱 평균 {F(ticks.Average(x => x.Total))}ms, 최대 {F(ticks.Max(x => x.Total))}ms\n\n| 단계 | 틱 평균 ms | 최대 ms | 50ms 넘은 틱에서 가장 큰 단계였던 횟수 |\n|---|---|---|---|\n");
@@ -116,6 +134,8 @@ namespace PJ1.EditorTools
                 md.Append("\n가장 느린 틱 15개:\n\n| 틱 | 게임 시간 (초) | 전체 ms | 쓰레기 모으기 | 오래 걸린 단계 |\n|---|---|---|---|---|\n");
                 foreach (var x in ticks.OrderByDescending(x => x.Total).Take(15))
                     md.Append($"| {x.Tick} | {F(x.Tick * SimTime.TickSeconds)} | {F(x.Total)} | {x.Gc} | {string.Join(", ", Enumerable.Range(0, n).OrderByDescending(k => x.Ms[k]).Take(3).Select(k => $"{names[k]} {F(x.Ms[k])}"))} |\n");
+                md.Append($"\nAI·정찰이 20ms 넘은 틱 {outside.Count}개 중 느린 20개 (끝날 때 흐름장 칸 {Slots()}개):\n\n| 틱 | ms | 오래 걸린 팀 | 그 틱에 한 일 |\n|---|---|---|---|\n");
+                foreach (var x in outside.OrderByDescending(x => x.Ms).Take(20)) md.Append($"| {x.Tick} | {F(x.Ms)} | {x.Parts} | {x.Did} |\n");
                 Debug.Log($"[MapSize] 느린 틱 나누기 {cells}칸 끝");
             }
             var path = Path.GetFullPath(Path.Combine(UnityEngine.Application.dataPath, "..", "Logs", "tick-spikes.md"));

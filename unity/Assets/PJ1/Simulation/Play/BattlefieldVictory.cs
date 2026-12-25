@@ -54,6 +54,7 @@ namespace PJ1.Simulation
             if (_economies.Count == 0) return;
             foreach (var d in _deadThisTick)
                 if (_economies.TryGetValue(d.Team, out var e)) e.UnitsLost++;
+            UpdateStats();   // 결과 화면 통계: 죽인 수, 30초마다 전투 병력 (13-19)
             if (!VictoryRulesOn || GameOver || _economies.Count < 2 || TickNumber % VictoryIntervalTicks != 5) return;
 
             float dt = SimTime.TickSeconds * VictoryIntervalTicks;
@@ -77,6 +78,7 @@ namespace PJ1.Simulation
 
         void EndGame(int winner)
         {
+            SampleArmies(final: true);   // 그래프 마지막 점 (13-19)
             GameOver = true;
             Winner = winner;
             GameOverTime = TickNumber * SimTime.TickSeconds;

@@ -306,6 +306,7 @@ namespace PJ1.Presentation
         private void Update()
         {
             if (Field == null || Camera == null) return;
+            if (Field.GameOver) { PendingAttackMove = false; return; }   // 판이 끝나면 고르기·명령 불가 (결과 화면 "계속 보기", 13-19)
             PruneDead();
             var mouse = Mouse.current;
             var kb = Keyboard.current;

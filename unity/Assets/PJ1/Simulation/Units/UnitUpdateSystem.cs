@@ -259,6 +259,17 @@ namespace PJ1.Simulation
             float Sight(Entity self, in UnitStats stats, float2 start)
                 => CombatRules.UnitSight(stats, Terrain.InfoAt(start), Strategies[self].SightBonus);
 
+            /// <summary>함께 싸우기: 부대원이 싸우는 동안 명령 없이 서 있는 유닛이 적을 찾는 거리 배수 (<see cref="SquadRules.AlertSightScale"/>).</summary>
+            float AlertScale(Entity self, in UnitOrder order, byte myTeam, float2 start)
+            {
+                if (order.Kind != OrderKind.None) return 1f;
+                var me = Strategies[self];
+                if (!me.SquadFighting || me.HasGarrison) return 1f;
+                for (int i = 0; i < Forts.Length; i++)
+                    if (Forts[i].Team == myTeam && math.distance(start, Forts[i].Position) <= Forts[i].Radius) return 1f;   // 성을 비우고 나가지 않는다
+                return SquadRules.AlertSightScale;
+            }
+
             /// <summary>공격 대상을 정리하고 돌려준다. 없으면 새로 찾고, 자동 대상이면 더 가까운 적으로 바꾼다.</summary>
             Entity CurrentTarget(Entity self, ref UnitCombat combat, in UnitOrder order, in UnitCore core, byte myTeam, float2 start)
             {
@@ -279,7 +290,7 @@ namespace PJ1.Simulation
                     // 공격 이동 중이면 시야 안만, 이미 싸운 유닛은 남은 적이 어디 있든 찾아간다
                     // 요충지 주둔 병력은 시야 안만 (멀리 쫓아가 요충지를 비우지 않게)
                     float range = order.Kind != OrderKind.AttackMove && combat.HasEngaged && !Strategies[self].HasGarrison
-                        ? float.MaxValue : Sight(self, core.Stats, start);
+                        ? float.MaxValue : Sight(self, core.Stats, start) * AlertScale(self, order, myTeam, start);
                     target = FindNearestEnemy(combat, core.Stats, myTeam, start, range);
                     if (target != Entity.Null) UnitCombatRules.SetAutoTarget(ref combat, target);
                     else

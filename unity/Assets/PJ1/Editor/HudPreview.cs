@@ -164,18 +164,30 @@ namespace PJ1.EditorTools
                 backdrop.SetValue(menu, picture);
                 typeof(MainMenu).GetField("_white", I).SetValue(menu, Texture2D.whiteTexture);
                 var page = typeof(MainMenu).GetField("_page", I);
-                page.SetValue(menu, System.Enum.Parse(page.FieldType, "Presets"));
                 var onGui = typeof(MainMenu).GetMethod("OnGUI", I);
-                RenderTexture.active = target;
-                GL.Clear(true, true, Color.black);
-                foreach (var type in new[] { EventType.Layout, EventType.Repaint })
-                    WithGui(hud, new Vector2(-100, -100), type, () => onGui.Invoke(menu, null));
-                var tex = new Texture2D(target.width, target.height, TextureFormat.RGBA32, false);
-                tex.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
-                tex.Apply();
-                RenderTexture.active = null;
-                File.WriteAllBytes(Path.Combine(dir, "hud_presets_menu.png"), tex.EncodeToPNG());
-                Object.DestroyImmediate(tex);
+                void MenuShot(string pageName, string file, System.Action over = null)
+                {
+                    page.SetValue(menu, System.Enum.Parse(page.FieldType, pageName));
+                    RenderTexture.active = target;
+                    GL.Clear(true, true, Color.black);
+                    foreach (var type in new[] { EventType.Layout, EventType.Repaint })
+                        WithGui(hud, new Vector2(-100, -100), type, () => { onGui.Invoke(menu, null); over?.Invoke(); });
+                    var tex = new Texture2D(target.width, target.height, TextureFormat.RGBA32, false);
+                    tex.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
+                    tex.Apply();
+                    RenderTexture.active = null;
+                    File.WriteAllBytes(Path.Combine(dir, file), tex.EncodeToPNG());
+                    Object.DestroyImmediate(tex);
+                }
+                MenuShot("Presets", "hud_presets_menu.png");
+                MenuShot("Title", "menu_title.png");
+                MenuShot("Credits", "menu_credits.png");
+                var options = new GameObject("미리보기 옵션").AddComponent<OptionsMenu>();   // 게임 중 그래픽 탭 (화면·해상도 줄)
+                typeof(OptionsMenu).GetField("_open", I).SetValue(options, true);
+                typeof(OptionsMenu).GetField("_tab", I).SetValue(options, 1);
+                var optionsGui = typeof(OptionsMenu).GetMethod("OnGUI", I);
+                MenuShot("Title", "menu_options.png", () => optionsGui.Invoke(options, null));
+                Object.DestroyImmediate(options.gameObject);
             }
             finally
             {

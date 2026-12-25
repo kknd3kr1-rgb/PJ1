@@ -48,7 +48,7 @@ namespace PJ1.Tests
         public void 궁병은_나무가_들고_상위_병종_검병은_돌이_들고_단검병은_식량만_든다()
         {
             using var field = Open();
-            var economy = field.StartEconomy(0, food: 1000f, wood: 35f, stone: 0f);   // 궁병 묶음(4기) = 나무 30
+            var economy = field.StartEconomy(0, food: 1000f, wood: 45f, stone: 0f);   // 궁병 묶음(4기) = 나무 40
             var barracks = field.SpawnBuilding(BuildingKind.Barracks, 0, float2.zero);
             Assert.That(field.Train(barracks, UnitCatalog.Archer), Is.EqualTo(TrainResult.Ok));
             Assert.That(economy.Wood, Is.EqualTo(5f));
@@ -56,7 +56,7 @@ namespace PJ1.Tests
             Assert.That(field.Train(barracks, UnitCatalog.Swordsman), Is.EqualTo(TrainResult.NotEnoughStone));
             Assert.That(field.Train(barracks, UnitCatalog.Dagger), Is.EqualTo(TrainResult.Ok));
             Assert.That(economy.Wood, Is.EqualTo(5f));
-            Assert.That(EconomyRules.UnitPrice(UnitCatalog.Archer).ToString(), Is.EqualTo("식량 45 · 나무 15"));
+            Assert.That(EconomyRules.UnitPrice(UnitCatalog.Archer).ToString(), Is.EqualTo("식량 55 · 나무 20"));
             Assert.That(EconomyRules.UnitPrice(UnitCatalog.Swordsman).ToString(), Is.EqualTo("식량 80 · 돌 20"));
         }
 

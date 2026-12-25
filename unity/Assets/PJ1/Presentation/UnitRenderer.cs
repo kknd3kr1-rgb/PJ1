@@ -35,8 +35,8 @@ namespace PJ1.Presentation
         /// <summary>고를 수 있는 팀 색 (sRGB, 게임 설정 13-13).</summary>
         public static readonly (string Name, Color Color)[] Palette =
         {
-            ("파랑", new(0.12f, 0.28f, 0.85f)), ("빨강", new(0.8f, 0.15f, 0.15f)), ("노랑", new(0.85f, 0.72f, 0.1f)), ("보라", new(0.55f, 0.2f, 0.75f)),
-            ("하늘", new(0.15f, 0.7f, 0.8f)), ("주황", new(0.9f, 0.42f, 0.08f)), ("분홍", new(0.9f, 0.4f, 0.62f)), ("흰색", new(0.85f, 0.85f, 0.85f)),
+            ("파랑", new(0.17f, 0.31f, 0.72f)), ("빨강", new(0.72f, 0.2f, 0.18f)), ("노랑", new(0.8f, 0.68f, 0.2f)), ("보라", new(0.56f, 0.24f, 0.62f)),   // 형광처럼 튀지 않게 채도를 낮춤 (G3 2026-12-25)
+            ("하늘", new(0.22f, 0.62f, 0.7f)), ("주황", new(0.84f, 0.44f, 0.16f)), ("분홍", new(0.84f, 0.45f, 0.62f)), ("흰색", new(0.82f, 0.82f, 0.82f)),
         };
 
         /// <summary>팀 색을 정한다 (화면을 차리기 전에). null 이면 기본 순서.</summary>
@@ -49,7 +49,7 @@ namespace PJ1.Presentation
         /// <summary>지금 판의 팀 색 (sRGB): 기본은 파랑(플레이어), 빨강, 노랑, 보라.</summary>
         public static readonly Color[] TeamColors =
         {
-            new(0.12f, 0.28f, 0.85f), new(0.8f, 0.15f, 0.15f), new(0.85f, 0.72f, 0.1f), new(0.55f, 0.2f, 0.75f),
+            Palette[0].Color, Palette[1].Color, Palette[2].Color, Palette[3].Color,
         };
 
         /// <summary>그릴 전장. null 이면 아무것도 그리지 않는다.</summary>

@@ -20,7 +20,7 @@ namespace PJ1.Presentation
         public const string Subtitle = "대규모 전투 실시간 전략";
         public const string Version = "개발판 0.1";
 
-        private enum Page { Boot, Title, Setup, Skins, Presets, Loading }
+        private enum Page { Boot, Title, Setup, Skins, Presets, Credits, Loading }
 
         private Page _page = Page.Boot;
         private Camera _cam;
@@ -158,7 +158,8 @@ namespace PJ1.Presentation
             _fade = Mathf.Max(0f, _fade - Time.unscaledDeltaTime * 3f);
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
             {
-                if (_page is Page.Setup or Page.Skins) Go(Page.Title);
+                if (_page == Page.Title && OptionsMenu.IsOpen) OptionsMenu.Toggle();
+                else if (_page is Page.Setup or Page.Skins or Page.Credits) Go(Page.Title);
                 else if (_page == Page.Presets) Go(Page.Setup);
             }
             if (_page is Page.Title or Page.Setup) RenderLineup();
@@ -305,10 +306,15 @@ namespace PJ1.Presentation
             switch (_page)
             {
                 case Page.Boot: DrawBoot(w, h); break;
-                case Page.Title: DrawTitle(w, h, true); break;
+                case Page.Title:
+                    GUI.enabled = !OptionsMenu.IsOpen;   // 옵션창 뒤의 단추가 눌리지 않게
+                    DrawTitle(w, h, true);
+                    GUI.enabled = true;
+                    break;
                 case Page.Setup: DrawTitle(w, h, false); DrawSetup(w, h); break;
                 case Page.Skins: DrawSkins(w, h); break;
                 case Page.Presets: DrawPresets(w, h); break;
+                case Page.Credits: DrawCredits(w, h); break;
                 case Page.Loading: DrawLoading(w, h); break;
             }
             if (_fade > 0f) Fill(new Rect(0, 0, w, h), new Color(0, 0, 0, _fade));
@@ -368,7 +374,36 @@ namespace PJ1.Presentation
             by += bh + gap;
             if (GUI.Button(new Rect(x, by, bw, bh), "게임 시작", _button)) Go(Page.Setup);
             if (GUI.Button(new Rect(x, by + (bh + gap), bw, bh), "병종 스킨", _button)) Go(Page.Skins);
-            if (GUI.Button(new Rect(x, by + 2 * (bh + gap), bw, bh), "종료", _button)) Quit();
+            float half = (bw - gap) / 2f;
+            if (GUI.Button(new Rect(x, by + 2 * (bh + gap), half, bh), "옵션", _button)) OptionsMenu.Toggle();
+            if (GUI.Button(new Rect(x + half + gap, by + 2 * (bh + gap), half, bh), "만든 이", _button)) Go(Page.Credits);
+            if (GUI.Button(new Rect(x, by + 3 * (bh + gap), bw, bh), "종료", _button)) Quit();
+        }
+
+
+        /// <summary>만든 이·라이선스 (<see cref="Credits"/>): 휠로 넘겨 읽는다.</summary>
+        private void DrawCredits(float w, float h)
+        {
+            var r = new Rect(90 * S, 60 * S, Mathf.Min(1500 * S, w - 180 * S), h - 120 * S);
+            Panel(r);
+            float x = r.x + 30 * S;
+            GUI.Label(new Rect(x, r.y + 16 * S, r.width, 44 * S), "만든 이·라이선스", new GUIStyle(_big) { alignment = TextAnchor.MiddleLeft });
+            var head = new GUIStyle(_label) { fontStyle = FontStyle.Bold, wordWrap = true };
+            head.normal.textColor = new Color(1f, 0.85f, 0.5f);
+            var text = new GUIStyle(_small) { wordWrap = true, alignment = TextAnchor.UpperLeft };
+            // 스크롤 없이 두 단: 왼쪽 = 그림 자료, 오른쪽 = 꼭 보여야 하는 출처·MIT 문구
+            float gap = 40 * S, cw = (r.width - 60 * S - gap) * 0.5f, top = r.y + 84 * S, y = top;
+            for (int i = 0; i < Credits.Sections.Length; i++)
+            {
+                var (title, words) = Credits.Sections[i];
+                if (i == Credits.RightColumn) { x += cw + gap; y = top; }
+                float hh = head.CalcHeight(new GUIContent(title), cw), th = text.CalcHeight(new GUIContent(words), cw);
+                GUI.Label(new Rect(x, y, cw, hh), title, head);
+                GUI.Label(new Rect(x, y + hh + 4 * S, cw, th), words, text);
+                y += hh + th + 28 * S;
+            }
+            x = r.x + 30 * S;
+            if (GUI.Button(new Rect(x, r.yMax - 78 * S, 240 * S, 58 * S), "뒤로", _button)) Go(Page.Title);
         }
 
         private static void Quit()

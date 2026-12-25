@@ -136,6 +136,19 @@ namespace PJ1.Tests
             Assert.That(ai2.ForwardScoutsSent, Is.EqualTo(0), "멈춘 부대가 없으면 보내지 않는다");
         }
 
+        [TestCase(20, 1)]   // 공격 기준 12기를 빼면 8기 → 한 곳
+        [TestCase(40, 2)]
+        public void 수비대는_공격_기준을_채우고_남는_병력에서만_둔다(int armySize, int posts)
+        {
+            using var field = Setup(out var army, armySize: armySize);
+            foreach (float y in new[] { -40f, 40f }) field.SpawnBuilding(BuildingKind.Storehouse, 0, Home + new float2(60, y));
+            ScoutHelpers.Run(field, 0.5f);
+            new TeamAi(field, 0).Think();
+            var guards = army.Where(e => field.StrategyOf(e).HasGarrison).ToList();
+            Assert.That(guards.Select(e => field.StrategyOf(e).GarrisonPoint).Distinct().Count(), Is.EqualTo(posts));
+            Assert.That(guards.Count, Is.EqualTo(posts * 10), "10기 부대를 통째로");
+        }
+
         [Test]
         public void 본진_밖_저장소에_수비대_8기_이상을_부대째로_남긴다()
         {

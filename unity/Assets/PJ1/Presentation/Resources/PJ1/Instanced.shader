@@ -86,7 +86,8 @@ Shader "PJ1/Instanced"
                 Varyings o;
                 o.positionCS = TransformWorldToHClip(world);
                 float tint = fmod(v.part.y + 0.01, 2.0) > 0.5 ? 1.0 : 0.0;   // R9: uv0.y = 팀 색(0/1) + 2 × 건물 재질 번호 (MeshKit.MaterialOf). 재질 무늬는 다음 단계
-                o.color = float4(lerp(v.color.rgb, v.color.rgb * inst.color.rgb * 1.3, tint) * treeShade, 1);
+                float eave = v.part.y > 1.5 ? v.color.a : 1.0;   // 건물(재질 번호 있음)만: 처마 밑 그늘 (MeshKit.BakeEaves 가 정점 색 a 에 구움)
+                o.color = float4(lerp(v.color.rgb, v.color.rgb * inst.color.rgb * 1.3, tint) * treeShade, eave);
                 o.local = float4(p, floor((v.part.y + 0.01) * 0.5));   // R9 재질 번호 (0 = 무늬 없음: 유닛·나무·소품)
                 o.scorch = float4(world, inst.anim.w);   // 그을림은 픽셀마다 (지붕처럼 넓은 면에도 얼룩이 보이게)
                 o.fog = SoftFogLod(inst.posYaw.xz, 0);   // 개체 하나는 발밑 안개 하나로 (반쯤 잘려 보이지 않게)
@@ -96,9 +97,10 @@ Shader "PJ1/Instanced"
             half4 frag(Varyings i) : SV_Target
             {
                 // 빛 (그래픽 2단계): 나무·건물도 지형·유닛과 같은 햇빛·그늘 (면 법선)
-                float3 c = i.color.rgb * SunShade(FaceNormal(i.scorch.xyz, -GetViewForwardDir()));
+                float3 n = FaceNormal(i.scorch.xyz, -GetViewForwardDir());
                 // R9 건물 재질 (코드 건물 + 절차 무늬, docs/graphics-rebuild.md 결정 2·3): 텍스처 없이 로컬 위치로 그린다
                 int mat = (int)(i.local.w + 0.5);
+                float3 c = i.color.rgb * (mat > 0 ? FormShade(n) * i.color.a : SunShade(n));   // 건물은 대비가 큰 빛 + 처마 그늘 (G3)
                 if (mat > 0)
                 {
                     float3 lp = i.local.xyz;
@@ -123,7 +125,7 @@ Shader "PJ1/Instanced"
                     else if (mat == 5)   // 초가: 아래로 흐르는 짚 결
                         k = 0.86 + 0.2 * vnoise(float2((lp.x + lp.z) * 6.0, lp.y * 1.5));
                     // 접지 AO: 땅에 닿은 아랫부분 어둡게 (구운 AO 대신, 지붕 높이에선 영향 없음)
-                    k *= lerp(0.72, 1.0, saturate(lp.y / 1.2));
+                    if (mat != 6) k *= lerp(0.72, 1.0, saturate(lp.y / 1.2));   // 6 = 무늬 없는 건물 면 (깃발·밭·단청)
                     c *= k;
                 }
                 // 그을림 (건물 피해): 자리마다 다른 얼룩이 그을림 값만큼 번져 검게 타고, 가장자리는 갈색으로 눌는다

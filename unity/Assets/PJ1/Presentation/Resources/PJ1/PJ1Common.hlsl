@@ -34,6 +34,15 @@ float3 SunShade(float3 n, float sunVis)
 }
 float3 SunShade(float3 n) { return SunShade(n, 1.0); }
 
+/// 유닛·건물용 빛 (G3 2026-12-25): SunShade 와 같은 해·하늘빛에 그늘은 더 어둡게, 해 쪽은 더 밝게 해 입체가 또렷하다.
+/// 지형·나무·소품은 SunShade 그대로 (풀밭 명도 0.45~0.50 유지).
+float3 FormShade(float3 n)
+{
+    float ndl = saturate(dot(n, PJ1_SUN_DIR));
+    float3 hemi = lerp(PJ1_GROUND * 0.2, PJ1_SKY * 0.35, saturate(n.y * 0.5 + 0.5));
+    return lerp(PJ1_SHADE * 0.74, PJ1_SUN * 1.25, ndl) + hemi * 0.25;
+}
+
 /// 메시 법선 없이 면 법선 (화면 미분, 로우폴리 면마다 한 색). 보이는 면은 늘 카메라를 향하므로 그쪽으로 뒤집는다.
 float3 FaceNormal(float3 worldPos, float3 toCamera)
 {

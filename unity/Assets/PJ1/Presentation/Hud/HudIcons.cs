@@ -255,7 +255,22 @@ namespace PJ1.Presentation
             c.Shape(p => Sdf.Segment(p, new float2(x0 + inset, y + h), new float2(x1 - inset, y + h)) - 1.4f, new Color(0.22f, 0.22f, 0.25f), outline: false);   // 용마루
         }
 
-        /// <summary>건물 아이콘 (동아시아 목조·석축 양식, BuildingRenderer 와 같은 인상): 기와 지붕은 파란 팀 색.</summary>
+        /// <summary>팀 색 깃발: 깃대 x (아래 y0 ~ 위 y1), 오른쪽으로 len 만큼 나부끼는 제비꼬리 천.</summary>
+        private static void Flag(Canvas c, float x, float y0, float y1, float len, Color col)
+        {
+            c.Shape(p => Sdf.Segment(p, new float2(x, y0), new float2(x, y1)) - 1.2f, new Color(0.35f, 0.24f, 0.14f));
+            float2[] cloth = { new(x + 1, y1), new(x + len, y1 - 1), new(x + len * 0.75f, y1 - 5.5f), new(x + len, y1 - 10), new(x + 1, y1 - 11) };
+            c.Shape(p => Sdf.Polygon(p, cloth), col);
+        }
+
+        /// <summary>벽에 드리운 팀 색 천 (윗변 가운데 x, y).</summary>
+        private static void Cloth(Canvas c, float x, float y, float w, float h, Color col)
+        {
+            float2[] cloth = { new(x - w * 0.5f, y), new(x + w * 0.5f, y), new(x + w * 0.5f, y - h * 0.75f), new(x, y - h), new(x - w * 0.5f, y - h * 0.75f) };
+            c.Shape(p => Sdf.Polygon(p, cloth), col);
+        }
+
+        /// <summary>건물 아이콘 (동아시아 목조·석축 양식, BuildingRenderer 와 같은 인상): 기와는 먹회색, 깃발과 드리운 천이 파란 팀 색.</summary>
         private static Texture2D DrawBuilding(BuildingKind kind)
         {
             var c = new Canvas();
@@ -263,7 +278,9 @@ namespace PJ1.Presentation
             var plaster = new Color(0.92f, 0.88f, 0.76f);
             var lacquer = new Color(0.68f, 0.24f, 0.18f);
             var wood = new Color(0.55f, 0.38f, 0.22f);
-            var roof = new Color(0.25f, 0.42f, 0.88f);
+            var roof = new Color(0.45f, 0.47f, 0.52f);
+            var thatch = new Color(0.82f, 0.68f, 0.36f);
+            var team = new Color(0.25f, 0.42f, 0.88f);
             var door = new Color(0.35f, 0.24f, 0.14f);
             switch (kind)
             {
@@ -273,45 +290,56 @@ namespace PJ1.Presentation
                     foreach (float x in new[] { 17f, 27f, 37f, 47f }) c.Shape(p => Sdf.Segment(p, new float2(x, 15), new float2(x, 29)) - 1.3f, lacquer, outline: false);
                     TileRoof(c, 9, 55, 30, 8, roof);                                                               // 아래 처마
                     c.Shape(p => Sdf.Box(p, new float2(32, 41), new float2(10, 4)), plaster);                     // 2층
-                    TileRoof(c, 15, 49, 44, 13, roof);                                                             // 팔작지붕
+                    TileRoof(c, 15, 49, 44, 9, roof);                                                              // 팔작지붕
+                    foreach (float x in new[] { 22f, 42f }) Cloth(c, x, 27, 5, 12, team);
+                    Flag(c, 32, 50, 63, 16, team);
                     break;
                 case BuildingKind.Barracks:
                     c.Shape(p => Sdf.Box(p, new float2(32, 9), new float2(28, 4)), granite);
                     c.Shape(p => Sdf.Box(p, new float2(32, 21), new float2(24, 9)), plaster);
                     for (int i = 0; i < 6; i++) { float x = 9 + i * 9.2f; c.Shape(p => Sdf.Segment(p, new float2(x, 13), new float2(x, 30)) - 1.3f, lacquer, outline: false); }
                     c.Shape(p => Sdf.Box(p, new float2(32, 19), new float2(4, 6)), door);
-                    TileRoof(c, 2, 62, 30, 16, roof);
+                    foreach (float x in new[] { 18f, 46f }) Cloth(c, x, 28, 6, 13, team);
+                    TileRoof(c, 2, 62, 30, 14, roof);
+                    Flag(c, 32, 42, 62, 18, team);
                     break;
                 case BuildingKind.Stable:   // 앞이 트인 마구간 + 편자
                     c.Shape(p => Sdf.Box(p, new float2(32, 7), new float2(28, 3)), granite);
                     c.Shape(p => Sdf.Box(p, new float2(32, 21), new float2(25, 11)), door);
                     foreach (float x in new[] { 8f, 56f }) c.Shape(p => Sdf.Segment(p, new float2(x, 10), new float2(x, 32)) - 1.8f, wood);
                     c.Shape(p => math.max(math.abs(Sdf.Circle(p, new float2(32, 21), 8f)) - 2.2f, 14.5f - p.y), new Color(0.86f, 0.87f, 0.9f));
-                    TileRoof(c, 3, 61, 33, 13, roof);
+                    TileRoof(c, 3, 61, 33, 12, thatch);   // 초가 마구간 (병영과 다르게)
+                    Flag(c, 32, 43, 62, 18, team);
                     break;
                 case BuildingKind.Farm:
                     c.Shape(p => Sdf.Box(p, new float2(32, 18), new float2(27, 13)), new Color(0.5f, 0.36f, 0.22f));
-                    for (int i = 0; i < 5; i++) { float x = 10 + i * 11; c.Shape(p => Sdf.Segment(p, new float2(x, 8), new float2(x + 4, 28)) - 2f, new Color(0.9f, 0.76f, 0.34f)); }
-                    c.Shape(p => Sdf.Ellipse(p, new float2(47, 40), 0f, 12f, 8f), new Color(0.82f, 0.68f, 0.36f));   // 초가지붕
+                    for (int row = 0; row < 3; row++)   // 이랑마다 곡식 포기
+                        for (int i = 0; i < 5; i++)
+                        {
+                            float x = 11 + i * 10.5f, y = 24 - row * 7.5f;
+                            float2[] clump = { new(x - 2f, y - 3f), new(x + 2f, y - 3f), new(x + 3.6f, y + 2f), new(x, y + 6f), new(x - 3.6f, y + 2f) };
+                            c.Shape(p => Sdf.Polygon(p, clump), new Color(0.9f, 0.76f, 0.34f));
+                        }
+                    c.Shape(p => Sdf.Ellipse(p, new float2(47, 40), 0f, 12f, 8f), thatch);   // 초가지붕
                     c.Shape(p => Sdf.Box(p, new float2(47, 32), new float2(7, 4)), wood);
+                    Flag(c, 14, 28, 58, 17, team);
                     break;
                 case BuildingKind.Storehouse:
                     foreach (float x in new[] { 16f, 32f, 48f }) c.Shape(p => Sdf.Segment(p, new float2(x, 4), new float2(x, 18)) - 1.8f, wood);   // 높은 기둥
                     c.Shape(p => Sdf.Box(p, new float2(32, 27), new float2(20, 9)), wood);
                     for (int i = 0; i < 4; i++) { float x = 18 + i * 9.3f; c.Shape(p => Sdf.Segment(p, new float2(x, 19), new float2(x, 35)) - 0.6f, new Color(0.35f, 0.24f, 0.14f), outline: false); }
-                    TileRoof(c, 6, 58, 36, 16, roof);
+                    foreach (float x in new[] { 22f, 42f }) Cloth(c, x, 34, 6, 12, team);
+                    TileRoof(c, 6, 58, 36, 17, roof);
                     break;
                 case BuildingKind.Lodge:   // 초가 두 채 + 팀 색 깃발
                     foreach (float x in new[] { 19f, 43f })
                     {
                         c.Shape(p => Sdf.Box(p, new float2(x, 17), new float2(9, 9)), plaster);
                         c.Shape(p => Sdf.Box(p, new float2(x, 14), new float2(3, 6)), door);
-                        float2[] thatch = { new(x - 14, 25), new(x + 14, 25), new(x + 6, 41), new(x - 6, 41) };
-                        c.Shape(p => Sdf.Polygon(p, thatch), new Color(0.82f, 0.68f, 0.36f));
+                        float2[] straw = { new(x - 14, 25), new(x + 14, 25), new(x + 6, 41), new(x - 6, 41) };
+                        c.Shape(p => Sdf.Polygon(p, straw), thatch);
                     }
-                    c.Shape(p => Sdf.Segment(p, new float2(31, 8), new float2(31, 60)) - 1.3f, door);
-                    float2[] flag = { new(32, 60), new(32, 47), new(48, 53) };
-                    c.Shape(p => Sdf.Polygon(p, flag), roof);
+                    Flag(c, 31, 8, 61, 18, team);
                     break;
                 case BuildingKind.LumberCamp:   // 쌓은 통나무 + 도끼
                     foreach (var at in new[] { new float2(14, 14), new float2(32, 14), new float2(50, 14), new float2(23, 29), new float2(41, 29) })
@@ -336,29 +364,31 @@ namespace PJ1.Presentation
                     c.Shape(p => Sdf.Box(p, new float2(32, 26), new float2(29, 3.5f)), wood);   // 바닥
                     c.Shape(p => Sdf.Segment(p, new float2(4, 40), new float2(60, 40)) - 1.6f, door);   // 손잡이
                     break;
-                default:   // 산성·평야 성채: 석축 위 목책 + (산성) 누각 망루 / (평야 성채) 곡식 단
-                    c.Shape(p => Sdf.Box(p, new float2(32, 6), new float2(30, 4)), granite);
-                    for (int i = 0; i < 7; i++)
-                    {
-                        float x = 6 + i * 8.6f;
-                        c.Shape(p => Sdf.Segment(p, new float2(x, 10), new float2(x, 26)) - 3f, wood);
-                        float2[] tip = { new(x - 3.4f, 26), new(x + 3.4f, 26), new(x, 31) };
-                        c.Shape(p => Sdf.Polygon(p, tip), wood);
-                    }
+                default:   // 산성 = 여장 올린 석축 성벽, 평야 성채 = 통나무 울타리와 볏단. 둘 다 가운데 문루
                     if (kind == BuildingKind.Fortress)
                     {
-                        foreach (float x in new[] { 24f, 40f }) c.Shape(p => Sdf.Segment(p, new float2(x, 22), new float2(x, 48)) - 1.6f, lacquer);
-                        c.Shape(p => Sdf.Box(p, new float2(32, 46), new float2(11, 2.2f)), wood);
-                        TileRoof(c, 16, 48, 49, 12, roof);
+                        c.Shape(p => Sdf.Box(p, new float2(32, 15), new float2(30, 12)), granite);
+                        foreach (float x in new[] { 6f, 15f, 49f, 58f }) c.Shape(p => Sdf.Box(p, new float2(x, 30), new float2(3.2f, 3.5f)), granite);
                     }
                     else
                     {
-                        foreach (float x in new[] { 22f, 42f })
+                        foreach (float x in new[] { 8f, 56f })
                         {
-                            float2[] sheaf = { new(x - 7, 30), new(x + 7, 30), new(x + 3, 50), new(x - 3, 50) };
+                            float2[] sheaf = { new(x - 6, 26), new(x + 6, 26), new(x + 2.5f, 42), new(x - 2.5f, 42) };
                             c.Shape(p => Sdf.Polygon(p, sheaf), new Color(0.92f, 0.77f, 0.34f));
                         }
+                        foreach (float x in new[] { 5f, 11f, 17f, 47f, 53f, 59f })
+                        {
+                            float2[] log = { new(x - 3, 3), new(x + 3, 3), new(x + 3, 24), new(x, 30), new(x - 3, 24) };
+                            c.Shape(p => Sdf.Polygon(p, log), wood);
+                        }
+                        foreach (float x in new[] { 22f, 42f }) c.Shape(p => Sdf.Box(p, new float2(x, 15), new float2(3f, 12)), granite);
                     }
+                    c.Shape(p => Sdf.Box(p, new float2(32, 13), new float2(7, 11)), door);                       // 성문
+                    c.Shape(p => Sdf.Box(p, new float2(32, 32), new float2(13, 5)), plaster);                    // 문루
+                    foreach (float x in new[] { 20f, 28f, 36f, 44f }) c.Shape(p => Sdf.Segment(p, new float2(x, 27), new float2(x, 37)) - 1.3f, lacquer, outline: false);
+                    TileRoof(c, 14, 50, 37, 11, roof);
+                    Flag(c, 32, 46, 63, 17, team);
                     break;
             }
             return c.ToTexture("PJ1 Icon Building " + kind);

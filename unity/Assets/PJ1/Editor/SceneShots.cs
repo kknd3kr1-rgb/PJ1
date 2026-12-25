@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using PJ1.Presentation;
@@ -21,10 +22,17 @@ namespace PJ1.EditorTools
 
         public static void Run()
         {
-            int code = 0;
-            try { Render(); }
-            catch (System.Exception e) { Debug.LogException(e); code = 1; }
-            EditorApplication.Exit(code);
+            // 그리기 요청은 프레임이 끝나야 비워진다: 한 프레임에 여러 장을 찍으면 그림자 판이 장수만큼 겹쳐 새까매지므로 한 장마다 에디터 프레임을 넘긴다
+            var steps = Render();
+            void Step()
+            {
+                int code = 0;
+                try { if (steps.MoveNext()) return; }
+                catch (System.Exception e) { Debug.LogException(e); code = 1; }
+                EditorApplication.update -= Step;
+                EditorApplication.Exit(code);
+            }
+            EditorApplication.update += Step;
         }
 
         static string Arg(string name, string fallback)
@@ -74,7 +82,7 @@ namespace PJ1.EditorTools
             }
         }
 
-        static void Render()
+        static IEnumerator Render()
         {
             string dir = Arg("-out", "Temp/SceneShots");
             string before = Arg("-before", null);
@@ -177,11 +185,14 @@ namespace PJ1.EditorTools
             field.IssueAttackMove(a, c + new float2(0, 16f));
             field.IssueAttackMove(b, c);
             while (ticks * SimTime.TickSeconds < 5f) { game.Session.Tick(); ticks++; units.SendMessage("LateUpdate"); }
+            yield return null;   // 위에서 틱마다 쌓인 그리기 요청을 비운다
             rts.CenterOn(c + new float2(0, 8f));
             cam.orthographicSize = rts.DefaultSize;
             Shot("scene1_battle_default.png");
+            yield return null;
             cam.orthographicSize = 13f;
             Shot("scene2_battle_zoom.png");
+            yield return null;
 
             // ③ 숲 가장자리: 시작 지점에서 25칸 넘게 떨어진(④ 본진과 안 겹치게) 가장 가까운, 옆 칸이 숲이 아닌 숲 칸.
             // R6f: 해는 -x·+z 쪽(화면 왼쪽, PJ1_SUN_DIR)이라 나무 그림자는 +x·-z 로 떨어진다 → +x·-z 옆 칸이 둘 다 숲이 아닌 칸(풀밭 위 나무 그림자가 보이는 쪽)을 먼저 찾고, 없으면 옛 규칙(좌우 한쪽이 열림)
@@ -200,7 +211,7 @@ namespace PJ1.EditorTools
                                 : map[x - 1, y] != TerrainType.Forest || map[x + 1, y] != TerrainType.Forest;
                             if (open) { edge = new int2(x, y); break; }
                         }
-            if (edge is int2 e) { rts.CenterOn(map.CenterOf(e.x, e.y)); cam.orthographicSize = 20f; Shot("scene3_forest_edge.png"); }
+            if (edge is int2 e) { rts.CenterOn(map.CenterOf(e.x, e.y)); cam.orthographicSize = 20f; Shot("scene3_forest_edge.png"); yield return null; }
             else Debug.LogError("[SceneShots] 숲 가장자리 없음");
 
             // ④ 본진: 시작 사령부 옆에 병영·저장소·밭, 앞에 흙길
@@ -224,6 +235,7 @@ namespace PJ1.EditorTools
             rts.CenterOn(hq);
             cam.orthographicSize = 22f;
             Shot("scene4_base.png");
+            yield return null;
 
             // ⑤ 산·협곡: 협곡+산 칸이 5×5 안에 가장 많이 모인 자리 (맵 밖이 화면에 안 들게 가장자리 60칸 떼기)
             int best = -1; int2 at = default;
@@ -240,6 +252,7 @@ namespace PJ1.EditorTools
             rts.CenterOn(map.CenterOf(at.x, at.y));
             cam.orthographicSize = 30f;
             Shot("scene5_mountain_canyon.png");
+            yield return null;
 
             // ⑥ 물가 ⑦ 절벽 (graphics-rebuild.md R1): 물 = 셰이더 문턱대로 3×3 이 거의 다 계곡인 칸, 절벽 가장자리 = 옆에 절벽 아닌 칸이 있는 절벽 칸
             int mw = map.Width;
@@ -268,6 +281,7 @@ namespace PJ1.EditorTools
             rts.CenterOn(map.CenterOf(shore.x, shore.y));
             cam.orthographicSize = 20f;
             Shot("scene6_shore.png");
+            yield return null;
 
             var cliff = BestSpot(map, (x, y) =>
             {
@@ -280,6 +294,7 @@ namespace PJ1.EditorTools
             rts.CenterOn(map.CenterOf(cliff.x, cliff.y));
             cam.orthographicSize = 25f;
             Shot("scene7_cliff.png");
+            yield return null;
 
             if (before != null)
                 foreach (var name in shots)

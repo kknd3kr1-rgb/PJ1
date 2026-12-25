@@ -139,6 +139,62 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 명령받은_적_없는_부대도_교전하면_앞을_돌린다()
+        {
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            field.StartEconomy(0);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(0, -70f));
+            var member = field.Spawn(UnitCatalog.Swordsman, 0, float2.zero);
+            field.SquadsOf(0).EnlistNew(member, s => s.Index == 0);
+            Assert.That(field.StrategyOf(member).Front.y, Is.GreaterThan(0.99f), "기본 앞 = 사령부에서 맵 가운데 쪽");
+            var enemy = field.Spawn(UnitCatalog.Swordsman, 1, new float2(0, -3f));   // 사령부 쪽(뒤)에서 온 적
+            foreach (var u in new[] { member, enemy }) field.EntityManager.SetComponentData(u, new Health { Value = 100000f });   // 다 돌 때까지 죽지 않게
+            for (int i = 0; i < 12 * 60; i++) field.Tick();
+            Assert.That(field.StrategyOf(member).Front.y, Is.LessThan(-0.9f), "뒤에서 온 적을 마주본다");
+        }
+
+        /// <summary>오래 버티는 유닛 (시험 동안 죽지 않게).</summary>
+        static Unity.Entities.Entity Tough(Battlefield field, UnitType type, byte team, float2 at)
+        {
+            var u = field.Spawn(type, team, at);
+            field.EntityManager.SetComponentData(u, new Health { Value = 100000f });
+            return u;
+        }
+
+        [Test]
+        public void 부대원이_싸우면_시야_밖에_서_있던_부대원도_함께_싸운다()
+        {
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            var fighter = Tough(field, UnitCatalog.Swordsman, 0, float2.zero);
+            var mate = Tough(field, UnitCatalog.Swordsman, 0, new float2(20f, 0));       // 적까지 약 20m: 시야 14m 밖, 2배 안
+            var stranger = Tough(field, UnitCatalog.Swordsman, 0, new float2(-20f, 0));  // 같은 거리지만 부대 밖
+            var far = Tough(field, UnitCatalog.Swordsman, 0, new float2(0, 60f));        // 같은 부대지만 2배보다 멂
+            foreach (var u in new[] { fighter, mate, far }) field.SquadsOf(0).EnlistNew(u, s => s.Index == 0);
+            var enemy = Tough(field, UnitCatalog.Swordsman, 1, new float2(0, -2f));
+            for (int i = 0; i < 90; i++) field.Tick();
+            Assert.That(field.TargetOf(fighter), Is.EqualTo(enemy));
+            Assert.That(field.TargetOf(mate), Is.EqualTo(enemy), "같은 부대원은 함께 싸운다");
+            Assert.That(field.TargetOf(stranger), Is.EqualTo(Unity.Entities.Entity.Null), "부대 밖 유닛은 자기 시야만");
+            Assert.That(field.TargetOf(far), Is.EqualTo(Unity.Entities.Entity.Null), "너무 멀면 그대로 서 있는다");
+        }
+
+        [Test]
+        public void 성_안의_부대원은_성을_비우고_나가지_않는다()
+        {
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            field.SpawnBuilding(BuildingKind.PlainFort, 0, float2.zero);
+            var archer = Tough(field, UnitCatalog.Archer, 0, new float2(0, -8f));
+            var sword = Tough(field, UnitCatalog.Swordsman, 0, float2.zero);
+            foreach (var u in new[] { archer, sword }) field.SquadsOf(0).EnlistNew(u, s => s.Index == 0);
+            Tough(field, UnitCatalog.Swordsman, 1, new float2(0, -26f));
+            for (int i = 0; i < 180; i++) field.Tick();
+            Assert.That(field.TargetOf(archer), Is.Not.EqualTo(Unity.Entities.Entity.Null), "궁병은 싸우는 중");
+            Assert.That(field.StrategyOf(sword).SquadFighting, Is.True, "부대가 싸우는 줄은 안다");
+            Assert.That(field.TargetOf(sword), Is.EqualTo(Unity.Entities.Entity.Null));
+            Assert.That(math.length(field.PositionOf(sword)), Is.LessThan(3f), "제자리를 지킨다");
+        }
+
+        [Test]
         public void 이동_명령으로_행군_중인_부대는_앞을_돌리지_않는다()
         {
             using var field = new Battlefield(new TerrainMap(100, 100, 2f));

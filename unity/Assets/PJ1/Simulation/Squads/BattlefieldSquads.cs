@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Unity.Entities;
@@ -57,8 +58,9 @@ namespace PJ1.Simulation
         /// <summary>편입을 받을 수 있는 부대: 비어 있거나 부대원 평균 위치가 사령부 근처.</summary>
         bool SquadAtHome(byte team, Squad squad) => squad.Count == 0 || (SquadCenter(squad) is float2 c && NearHome(team, c));
 
-        /// <summary>새로 나온 병력을 부대에 넣고 그 부대로 뛰어가게 한다 (일꾼은 넣지 않는다). 넣은 부대, 없으면 null.</summary>
-        Squad EnlistNewUnit(Entity unit, Entity fromBuilding)
+        /// <summary>새로 나온 병력을 부대에 넣고 그 부대로 뛰어가게 한다 (일꾼은 넣지 않는다). 넣은 부대, 없으면 null.
+        /// atHome 을 주면 유닛이 집 근처인지는 부른 쪽이 이미 본 것이고, 부대가 집 근처인지도 그 답을 쓴다.</summary>
+        Squad EnlistNewUnit(Entity unit, Entity fromBuilding, Func<Squad, bool> atHome = null)
         {
             if (TypeOf(unit)?.Id == UnitCatalog.Worker.Id || IsSupplyCart(unit) || IsSiege(unit)) return null;
             byte team = EntityManager.GetComponentData<Team>(unit).Value;
@@ -68,8 +70,8 @@ namespace PJ1.Simulation
                 return null;
             }
             var roster = SquadsOf(team);
-            if (!NearHome(team, PositionOf(unit))) return null;
-            var squad = roster.EnlistNew(unit, s => SquadAtHome(team, s), fromBuilding != Entity.Null ? RallySquadOf(fromBuilding) : null);
+            if (atHome == null && !NearHome(team, PositionOf(unit))) return null;
+            var squad = roster.EnlistNew(unit, atHome ?? (s => SquadAtHome(team, s)), fromBuilding != Entity.Null ? RallySquadOf(fromBuilding) : null);
             if (squad == null) return null;
             // 다른 부대원이 있으면 그 평균 자리로 뛰어간다
             var sum = float2.zero;
@@ -128,7 +130,6 @@ namespace PJ1.Simulation
             foreach (var roster in _rosters.Values)
                 foreach (var squad in roster.Squads)
                 {
-                    if (!(squad.Front is float2 front)) continue;
                     int alive = 0, marching = 0, fighting = 0;
                     float2 selfSum = float2.zero, targetSum = float2.zero;
                     foreach (var u in squad.Units)
@@ -142,10 +143,25 @@ namespace PJ1.Simulation
                         selfSum += PositionOf(u);
                         targetSum += em.GetComponentData<Position>(target).Value;
                     }
-                    if (fighting == 0 || marching * 2 > alive) continue;
+                    MarkSquadFighting(squad, fighting > 0);
+                    if (!(squad.Front is float2 front) || fighting == 0 || marching * 2 > alive) continue;
                     var turned = SquadRules.TurnFront(front, (targetSum - selfSum) / fighting, maxTurn);
                     if (!math.all(turned == front)) SetSquadFront(squad.Units, turned);
                 }
+        }
+
+        /// <summary>부대가 싸우는 중인지 부대원에게 알린다 (<see cref="SquadRules.AlertSightScale"/>). 바뀐 유닛만 쓴다.</summary>
+        void MarkSquadFighting(Squad squad, bool fighting)
+        {
+            var em = EntityManager;
+            foreach (var u in squad.Units)
+            {
+                if (!IsAlive(u)) continue;
+                var s = em.GetComponentData<UnitStrategy>(u);
+                if (s.SquadFighting == fighting) continue;
+                s.SquadFighting = fighting;
+                em.SetComponentData(u, s);
+            }
         }
 
         /// <summary>죽은 부대원을 빼고, 사령부 근처 미지정 병력을 사령부 근처 부대에 넣는다 (보급 판정과 같은 주기).</summary>
@@ -160,8 +176,30 @@ namespace PJ1.Simulation
                     squad.PeakCount = squad.Count == 0 ? 0 : math.max(squad.PeakCount, squad.Count);
                 }
                 if (roster.Squads.All(s => s.Count >= SquadRoster.MaxSquadSize)) continue;   // 받을 자리가 없으면 미지정 병력을 훑지 않는다
+                // 사령부 자리와 "부대가 집 근처인지" 는 한 번만 계산한다. 유닛마다 다시 계산하면 (미지정 × 부대 9개 × 부대원 200명)
+                // 4팀×2,000기 전투에서 한 틱이 수백 ms 까지 튄다 (느린 틱 측정 2026-12-24)
+                var homes = AllBuildings().Where(b => b.Team == kv.Key && b.Building.Kind == BuildingKind.CommandCenter && b.Building.Complete)
+                    .Select(b => b.Position).ToList();
+                if (homes.Count == 0) continue;
+                bool InHome(float2 at)
+                {
+                    foreach (var h in homes)
+                        if (math.distancesq(h, at) <= SquadRules.HomeRadius * SquadRules.HomeRadius) return true;
+                    return false;
+                }
+                var known = new Dictionary<Squad, bool>();
+                bool AtHome(Squad s)
+                {
+                    if (!known.TryGetValue(s, out bool at))
+                        known[s] = at = s.Count == 0 || (SquadCenter(s) is float2 c && InHome(c));
+                    return at;
+                }
                 foreach (var unit in roster.Unassigned.ToList())
-                    if (TypeOf(unit)?.Id != UnitCatalog.Worker.Id && NearHome(kv.Key, PositionOf(unit))) EnlistNewUnit(unit, Entity.Null);
+                {
+                    if (TypeOf(unit)?.Id == UnitCatalog.Worker.Id || !InHome(PositionOf(unit))) continue;
+                    var joined = EnlistNewUnit(unit, Entity.Null, AtHome);
+                    if (joined != null) known.Remove(joined);   // 부대원이 늘어 중심이 바뀌었으니 다음에 다시 계산
+                }
             }
         }
     }

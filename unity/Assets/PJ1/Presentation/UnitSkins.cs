@@ -141,12 +141,12 @@ namespace PJ1.Presentation
 
         public static string Name(SkinHead v) => v switch
         {
-            SkinHead.Bare => "맨머리", SkinHead.Headband => "머리띠", SkinHead.Hood => "두건", SkinHead.StrawHat => "밀짚모자",
-            SkinHead.Cap => "원뿔 투구", SkinHead.Kettle => "챙 투구", SkinHead.Helm => "통투구", _ => "깃털 통투구",
+            SkinHead.Bare => "상투", SkinHead.Headband => "두건", SkinHead.Hood => "삿갓", SkinHead.StrawHat => "밀짚모자",
+            SkinHead.Cap => "술 투구", SkinHead.Kettle => "전립", SkinHead.Helm => "찰갑 투구", _ => "깃털 찰갑 투구",
         };
         public static string Name(SkinTop v) => v switch
         {
-            SkinTop.Tunic => "천옷", SkinTop.Leather => "가죽 조끼", SkinTop.Cloak => "망토", SkinTop.Chain => "사슬 갑옷",
+            SkinTop.Tunic => "천옷", SkinTop.Leather => "가죽 조끼", SkinTop.Cloak => "덧옷", SkinTop.Chain => "사슬 갑옷",
             SkinTop.Scale => "비늘 갑옷", SkinTop.Plate => "판금 갑옷", _ => "판금+겉옷",
         };
         public static string Name(SkinBottom v) => v switch

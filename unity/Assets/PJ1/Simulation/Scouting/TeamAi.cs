@@ -255,7 +255,7 @@ namespace PJ1.Simulation
                     if (!unit.Strategy.AutoExplore && IsIdle(unit))
                     {
                         foreach (var m in scoutTeam.Units)
-                            if (_world.IsAlive(m)) _world.SetAutoExplore(m, true);
+                            if (_world.IsAlive(m) && !_forwardScouts.ContainsKey(m)) _world.SetAutoExplore(m, true);
                         ScoutsSent++;
                     }
                 }
@@ -293,6 +293,9 @@ namespace PJ1.Simulation
             if (enemyCells.Count == 0) AddKnownBuildingTargets(enemyCells, CellOf);   // 아는 적 유닛이 없으면 본 적 있는 적 건물
             KnownEnemyGroups = enemyCells.Count;
 
+            // 본진 방어: 사령부 근처에 적이 오면 주둔보다 먼저 막는다 (TeamAiDefense.cs)
+            DefendHome(idle, units);
+
             // 산성: 자기 산성 지키기·성문 열린 적 산성 점령 (요충지보다 먼저, TeamAiEconomy.cs)
             ManageFortresses(idle, units);
 
@@ -300,9 +303,9 @@ namespace PJ1.Simulation
             // 단계 전진(13-17): 바깥 전선 저장소에도 수비대를 남긴다 (요충지 주둔과 같은 표시)
             var garrison = new Dictionary<Entity, float2>();
             if (SeizeStrategicPoints && _world.Strategic != null && hasArmy)
-                AssignGarrisons(_world.Strategic, idle, units, garrison);
+                AssignGarrisons(_world.Strategic, idle, units, garrison, GarrisonPosts(army));
             if (Advances && hasArmy)
-                GuardFrontStorehouses(idle, units, garrison);
+                GuardFrontStorehouses(idle, units, garrison, GuardPosts(army, garrison.Count));
             if (SeizeStrategicPoints || Advances)
                 foreach (var u in units)   // 본대가 줄면 주둔을 풀어 남은 적을 끝까지 찾게 한다
                     if (u.Team == Team) _world.SetGarrison(u.Entity, garrison.TryGetValue(u.Entity, out var point) ? point : (float2?)null);
@@ -404,10 +407,16 @@ namespace PJ1.Simulation
         }
 
         /// <summary>
+        /// 이번에 지킬 요충지 수: 경제가 있으면 공격에 쓸 병력(<see cref="ArmyToAttack"/>)을 먼저 남기고 <see cref="GarrisonSize"/> 기마다 한 곳
+        /// (2026-12-25, 전에는 병력 20기가 되는 순간 모두 한 곳에 묶였다).
+        /// </summary>
+        int GarrisonPosts(int army) => Economy == null ? MaxGarrisons : math.clamp((army - ArmyToAttack) / GarrisonSize, 0, MaxGarrisons);
+
+        /// <summary>
         /// 아는 요충지 중 확보할 곳을 고르고(자기 본대 중심에서 가까운 순, 고지는 단계만큼 우대), 모자란 주둔 병력을
         /// 가까운 대기 유닛으로 채운다. 이미 그 자리에 있는 대기 유닛은 주둔 병력으로 남기고 idle 에서 뺀다.
         /// </summary>
-        void AssignGarrisons(StrategicPoints strategic, List<UnitView> idle, IReadOnlyList<UnitView> units, Dictionary<Entity, float2> garrison)
+        void AssignGarrisons(StrategicPoints strategic, List<UnitView> idle, IReadOnlyList<UnitView> units, Dictionary<Entity, float2> garrison, int posts)
         {
             var own = units.Where(u => u.Team == Team).ToList();
             var armyUnits = own.Where(u => !u.Stats.IsScout).ToList();
@@ -420,7 +429,7 @@ namespace PJ1.Simulation
                 .Where(p => Vision == null || StrategicPoints.IsDiscovered(Vision, p))
                 .OrderBy(p => math.distance(center, p.Position) - (p.Kind == StrategicKind.HighGround ? p.Value * 20f : 40f))
                 .ThenBy(p => p.Index)
-                .Take(MaxGarrisons)
+                .Take(posts)
                 .ToList();
             float r2 = StrategicPoints.HoldRadius * StrategicPoints.HoldRadius;
             var idleSet = new HashSet<Entity>(idle.Select(u => u.Entity));
@@ -429,7 +438,7 @@ namespace PJ1.Simulation
             foreach (var p in known)
             {
                 // 이미 있는 병력과 가는 중인 병력
-                var here = own.Where(u => !u.Stats.IsScout && math.distancesq(u.Position, p.Position) <= r2).Take(GarrisonSize).ToList();
+                var here = own.Where(u => !u.Stats.IsScout && !_defending.Contains(u.Entity) && math.distancesq(u.Position, p.Position) <= r2).Take(GarrisonSize).ToList();
                 foreach (var u in here) garrison[u.Entity] = p.Position;
                 int present = here.Count;
                 if (!_garrisonOrders.TryGetValue(p.Index, out var sent)) _garrisonOrders[p.Index] = sent = new List<Entity>();

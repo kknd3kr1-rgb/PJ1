@@ -1,5 +1,7 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using PJ1.Presentation;
 using PJ1.Simulation;
 using Unity.Entities;
@@ -21,13 +23,20 @@ namespace PJ1.EditorTools
 
         public static void Run()
         {
-            int code = 0;
-            try { Render(); }
-            catch (System.Exception e) { Debug.LogException(e); code = 1; }
-            EditorApplication.Exit(code);
+            // 그리기 요청은 프레임이 끝나야 비워진다: 한 프레임에 여러 장을 찍으면 그림자 판이 장수만큼 겹쳐 새까매지므로 한 장마다 에디터 프레임을 넘긴다
+            var steps = Render();
+            void Step()
+            {
+                int code = 0;
+                try { if (steps.MoveNext()) return; }
+                catch (System.Exception e) { Debug.LogException(e); code = 1; }
+                EditorApplication.update -= Step;
+                EditorApplication.Exit(code);
+            }
+            EditorApplication.update += Step;
         }
 
-        static void Render()
+        static IEnumerator Render()
         {
             var args = System.Environment.GetCommandLineArgs();
             int ai = System.Array.IndexOf(args, "-out");
@@ -59,6 +68,16 @@ namespace PJ1.EditorTools
             var start = game.Session.StartOf(game.PlayerTeam);
 
             for (int t = 0; t < 60; t++) game.Session.Tick();   // 시야(탐색한 칸)가 채워지도록 1초
+            // 0) 인컴 건물 (13-18): 일꾼 숙소·벌목장·채석장. 한 프레임에 여러 장을 찍으면 발밑 그림자가 겹쳐 점점 검어지므로 맨 먼저, 나무에 안 가리는 자리에서
+            var camp = OpenGround(field.Terrain, start);
+            var income = new[] { (BuildingKind.Lodge, -13f), (BuildingKind.LumberCamp, 0f), (BuildingKind.Quarry, 13f) }
+                .Select(k => field.SpawnBuilding(k.Item1, game.PlayerTeam, camp + new float2(k.Item2, 0f))).ToList();
+            rts.CenterOn(camp);
+            cam.orthographicSize = 11f;
+            Shot(cam, target, root, units, buildings, Path.Combine(dir, "economy_income.png"));
+            yield return null;
+            foreach (var e in income) em.DestroyEntity(e);
+
             // 1) 짓는 중인 건물 셋 (기초 20%·뼈대 55%·거의 완성 85%) + 완성 하나, 그 앞에 짓는 중인 흙길
             var spot = start + new float2(-26f, -14f);
             var progress = new[] { 0.2f, 0.55f, 0.85f, 1f };
@@ -75,6 +94,7 @@ namespace PJ1.EditorTools
             rts.CenterOn(spot + new float2(19f, -3f));
             cam.orthographicSize = 16f;
             Shot(cam, target, root, units, buildings, Path.Combine(dir, "economy_build.png"));
+            yield return null;
 
             // 1-2) 평야 성채 (목책·성문·곡식 창고, 한가운데 밭)
             var fortAt = start + new float2(36f, 0f);
@@ -83,6 +103,7 @@ namespace PJ1.EditorTools
             rts.CenterOn(fortAt);
             cam.orthographicSize = 20f;
             Shot(cam, target, root, units, buildings, Path.Combine(dir, "economy_plainfort.png"));
+            yield return null;
 
             // 1-3) 건물 7종 나란히 (docs/building-design.md 5장: 줌 22·60 에서 윤곽만으로 구분되는지)
             var row = start + new float2(-20f, 40f);
@@ -97,28 +118,45 @@ namespace PJ1.EditorTools
             rts.CenterOn(row + new float2(20f, 0f));
             cam.orthographicSize = 22f;
             Shot(cam, target, root, units, buildings, Path.Combine(dir, "economy_lineup_22.png"));
+            yield return null;
             rts.CenterOn(row + new float2(40f, 0f));
+            cam.orthographicSize = 40f;   // G4 합격 기준: 건물 종류와 팀이 구분되는지
+            Shot(cam, target, root, units, buildings, Path.Combine(dir, "economy_lineup_40.png"));
+            yield return null;
+
             cam.orthographicSize = 60f;
             Shot(cam, target, root, units, buildings, Path.Combine(dir, "economy_lineup_60.png"));
+            yield return null;
             rts.CenterOn(row + new float2(56f, 0f));
             cam.orthographicSize = 12f;
             Shot(cam, target, root, units, buildings, Path.Combine(dir, "economy_fortress_12.png"));
+            yield return null;
             rts.CenterOn(row);
             Shot(cam, target, root, units, buildings, Path.Combine(dir, "economy_hq_12.png"));
-
-            // 2) 인컴 건물 (13-18): 일꾼 숙소·벌목장·채석장
-            var camp = start + new float2(-14f, -40f);
-            foreach (var (kind, x) in new[] { (BuildingKind.Lodge, 0f), (BuildingKind.LumberCamp, 14f), (BuildingKind.Quarry, 28f) })
-                field.SpawnBuilding(kind, game.PlayerTeam, camp + new float2(x, 0f));
-            rts.CenterOn(camp + new float2(14f, 0f));
-            cam.orthographicSize = 11f;
-            Shot(cam, target, root, units, buildings, Path.Combine(dir, "economy_income.png"));
+            yield return null;
 
             Object.DestroyImmediate(buildings.gameObject);
             Object.DestroyImmediate(root);
             Object.DestroyImmediate(game.gameObject);
             Object.DestroyImmediate(camObject);
             target.Release();
+        }
+
+        /// <summary>시작 자리 둘레에서 가로 48m·세로 36m 안에 숲·산·물이 없는 가장 가까운 곳 (없으면 시작 자리).</summary>
+        static float2 OpenGround(TerrainMap map, float2 start)
+        {
+            for (float r = 24f; r <= 160f; r += 8f)
+                for (int i = 0; i < 24; i++)
+                {
+                    float a = i * math.PI * 2f / 24f;
+                    var at = start + r * new float2(math.cos(a), math.sin(a));
+                    int2 lo = map.CellOf(at - new float2(24f, 18f)), hi = map.CellOf(at + new float2(24f, 18f));
+                    bool open = map.InBounds(lo.x, lo.y) && map.InBounds(hi.x, hi.y);
+                    for (int y = lo.y; open && y <= hi.y; y++)
+                        for (int x = lo.x; open && x <= hi.x; x++) open = EconomyRules.Buildable(map[x, y]);
+                    if (open) return at;
+                }
+            return start;
         }
 
         static void Shot(Camera cam, RenderTexture target, GameObject root, UnitRenderer units, BuildingRenderer buildings, string file)

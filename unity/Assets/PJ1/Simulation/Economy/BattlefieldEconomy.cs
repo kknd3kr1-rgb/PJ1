@@ -654,6 +654,7 @@ namespace PJ1.Simulation
                     if (b.Progress >= 1f)
                     {
                         b.Complete = true;
+                        CountBuilt(info.Team);   // 결과 화면 통계 (13-19, 코딩 세션)
                         completed = true;
                         if (type.Palisade) walled.Add(info);
                         if (b.Kind == BuildingKind.Bridge) { SetBridgeAt(info.Position, true); bridged = true; }
@@ -686,6 +687,7 @@ namespace PJ1.Simulation
                     }
                     economy.Wood += type.WoodPerSecond * elapsed;
                     economy.Stone += type.StonePerSecond * elapsed;
+                    AddGathered(info.Team, type.WoodPerSecond * elapsed, type.StonePerSecond * elapsed);   // 결과 화면 통계 (13-19, 코딩 세션)
                     Train(info, ref b, elapsed);
                 }
                 em.SetComponentData(info.Entity, b);

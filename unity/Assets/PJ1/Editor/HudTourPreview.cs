@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -23,10 +24,17 @@ namespace PJ1.EditorTools
 
         public static void Run()
         {
-            int code = 0;
-            try { Render(); }
-            catch (System.Exception e) { Debug.LogException(e); code = 1; }
-            EditorApplication.Exit(code);
+            // 그리기 요청은 프레임이 끝나야 비워진다: 한 프레임에 여러 장을 찍으면 그림자 판이 장수만큼 겹쳐 새까매지므로 한 장마다 에디터 프레임을 넘긴다
+            var steps = Render();
+            void Step()
+            {
+                int code = 0;
+                try { if (steps.MoveNext()) return; }
+                catch (System.Exception e) { Debug.LogException(e); code = 1; }
+                EditorApplication.update -= Step;
+                EditorApplication.Exit(code);
+            }
+            EditorApplication.update += Step;
         }
 
         static string Arg(string name, string fallback)
@@ -36,7 +44,7 @@ namespace PJ1.EditorTools
             return i >= 0 && i + 1 < args.Length ? args[i + 1] : fallback;
         }
 
-        static void Render()
+        static IEnumerator Render()
         {
             string dir = Arg("-out", "Temp/HudTour");
             Directory.CreateDirectory(dir);
@@ -116,9 +124,11 @@ namespace PJ1.EditorTools
             var guide = GuideOverlay.Attach(game);
             guis.Add(guide);
             Shot("1_guide", start, 40f);
+            yield return null;
             ((FirstGameGuide)typeof(GuideOverlay).GetField("_guide", I).GetValue(guide)).Skip();
             typeof(GuideOverlay).GetField("_flash", I).SetValue(guide, 1f);
             Shot("2_guide_done", start, 40f);
+            yield return null;
             guis.Remove(guide);
             Object.DestroyImmediate(guide.gameObject);
 
@@ -127,6 +137,7 @@ namespace PJ1.EditorTools
             hud.Alerts.Raise(AlertKind.BaseAttacked, start, "본진이 공격받고 있습니다");
             age.SetValue(hud, 0f);
             Shot("3_alert", start, 40f);
+            yield return null;
             age.SetValue(hud, 99f);
 
             // 4 보급 수레: 실은 것 두 대·빈 것 한 대
@@ -134,6 +145,7 @@ namespace PJ1.EditorTools
             Group(UnitCatalog.Swordsman, me, start + new float2(0f, -22f), 12);
             game.Selection.SetSelection(carts);
             Shot("4_cart", start + new float2(0f, -17f), 12f);
+            yield return null;
             game.Selection.ClearSelection();
 
             // 5 요충지 이름: 가장 가까운 고지에 우리 병력, 마우스를 깃발에 올림
@@ -144,6 +156,7 @@ namespace PJ1.EditorTools
             rts.CenterOn(point.Position);
             var flag = cam.WorldToScreenPoint(new Vector3(point.Position.x, terrain.HeightAt(point.Position) + 4.5f, point.Position.y));
             Shot("5_points", point.Position, 22f, new Vector2(flag.x, H - flag.y));
+            yield return null;
 
             // 6 적 목격: 정찰병이 적 무리를 보고 떠난 뒤
             var foeAt = field.Strategic.Points.Where(p => p.Index != point.Index).OrderBy(p => math.distance(p.Position, start)).First().Position;
@@ -164,6 +177,7 @@ namespace PJ1.EditorTools
             Debug.Log(lost is { } l ? $"[HudTour] 목격 기록: 적 {l.Count}기, {waited:0}초 기다림" : "[HudTour] 경고: 60초 동안 사라진 적 목격이 없음");
             Advance(5f);
             Shot("6_sighting", (Lost() ?? lost)?.Position ?? foeAt, 26f);
+            yield return null;
 
             GameHud.ScreenOverride = null;
             target.Release();

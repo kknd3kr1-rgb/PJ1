@@ -50,6 +50,7 @@ namespace PJ1.Simulation
             SaveScouting(w);
             SaveEconomy(w);
             SaveVictory(w);
+            SaveStats(w);   // 결과 화면 통계 (13-19)
             w.Map(_rosters, w.Byte, x => x.SaveState(w));
             w.Map(_rallySquads, w.Ref, w.Int);
             w.Map(_scoutRosters, w.Byte, x => x.SaveState(w));
@@ -72,6 +73,7 @@ namespace PJ1.Simulation
             LoadScouting(r);
             LoadEconomy(r);
             LoadVictory(r);
+            LoadStats(r);
             r.Map(_rosters, r.Byte, () => SquadRoster.LoadFrom(this, r));
             r.Map(_rallySquads, r.Ref, r.Int);
             r.Map(_scoutRosters, r.Byte, () => ScoutRoster.LoadFrom(this, r));

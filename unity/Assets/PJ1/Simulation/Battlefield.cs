@@ -434,6 +434,7 @@ namespace PJ1.Simulation
             if (!IsAlive(unit) || !em.HasComponent<UnitStrategy>(unit)) return;
             var s = em.GetComponentData<UnitStrategy>(unit);
             s.HasFront = front.HasValue;
+            s.SquadFighting = false;   // 편입·이탈 때 지우고, 싸우는 부대면 다음 갱신에 다시 켠다
             if (front is float2 f) s.Front = f;
             s.Formation = formation;
             s.Veterancy = veterancy;   // 부대 숙련 (부대를 떠나면 0)

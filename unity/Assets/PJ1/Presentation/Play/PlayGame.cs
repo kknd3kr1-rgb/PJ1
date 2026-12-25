@@ -77,6 +77,7 @@ namespace PJ1.Presentation
         private void Update()
         {
             if (Session == null) return;
+            if (ResultScreen.ShouldFreeze(Battlefield, Session.GameTime)) return;   // 판이 끝나면 멈춘다 (결과 화면 13-19, 진 팀이 사라지는 틱까지는 돌림)
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
             int ticks = Session.Advance(Time.deltaTime);
             double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;

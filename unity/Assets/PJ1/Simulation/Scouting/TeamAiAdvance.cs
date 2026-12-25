@@ -141,7 +141,8 @@ namespace PJ1.Simulation
 
         /// <summary>
         /// 앞 정찰: <see cref="_advanceAim"/> 이 있으면 <see cref="ForwardScouts"/> 기를 그 자리로 보내고, 없으면 풀어 자동 탐색으로 돌린다.
-        /// 자동 탐색 중이던 유닛을 먼저 쓴다 (새 유닛을 빼 오지 않음).
+        /// 정찰대 밖에서 자동 탐색 중이던 유닛을 먼저 쓰고 (새 유닛을 빼 오지 않음),
+        /// 없으면 탐색 중인 정찰대가 둘 이상일 때 가까운 한 팀을 팀째로 보낸다 (2026-12-25, 정찰병은 모두 정찰대라 전에는 한 번도 나가지 않았다).
         /// </summary>
         void ManageForwardScouts(IReadOnlyList<UnitView> units)
         {
@@ -161,6 +162,19 @@ namespace PJ1.Simulation
                     _forwardScouts[u.Entity] = new float2(float.MaxValue);
                     ForwardScoutsSent++;
                 }
+            if (_forwardScouts.Count == 0)
+            {
+                var teams = _world.ScoutsOf(Team).Teams
+                    .Where(t => t != null && t.IsScout && t.Count > 0 && t.Units.All(e => _world.IsAlive(e) && _world.StrategyOf(e).AutoExplore && !_huntTargetOf.ContainsKey(e)))
+                    .OrderBy(t => math.distancesq(_world.PositionOf(t.Units[0]), aim)).ThenBy(t => t.Index).ToList();
+                if (teams.Count >= 2)
+                    foreach (var e in teams[0].Units)
+                    {
+                        _world.SetAutoExplore(e, false);
+                        _forwardScouts[e] = new float2(float.MaxValue);
+                        ForwardScoutsSent++;
+                    }
+            }
             foreach (var e in _forwardScouts.Keys.ToList())
             {
                 bool idle = _world.OrderOf(e).Kind == OrderKind.None && _world.TargetOf(e) == Entity.Null;
@@ -172,10 +186,16 @@ namespace PJ1.Simulation
         }
 
         /// <summary>
+        /// 이번에 수비대를 둘 저장소 수: 공격 기준과 요충지에 쓴 병력을 뺀 나머지로 <see cref="FrontGuardSize"/> 기마다 한 곳
+        /// (기획·밸런스 결정 2026-12-25, 순서: 본진 방어 → 공격 기준 → 요충지 → 전선 수비대).
+        /// </summary>
+        int GuardPosts(int army, int garrisoned) => math.clamp((army - ArmyToAttack - garrisoned) / FrontGuardSize, 0, GuardedStorehouses);
+
+        /// <summary>
         /// 보급선 수비대: 본진에서 가장 먼 완성된 저장소 <see cref="GuardedStorehouses"/> 곳(본진 반경 밖)에 <see cref="FrontGuardSize"/> 기씩.
         /// 요충지 주둔(<see cref="AssignGarrisons"/>)과 같은 방식으로, 고른 유닛을 garrison 에 넣고 idle 에서 뺀다.
         /// </summary>
-        void GuardFrontStorehouses(List<UnitView> idle, IReadOnlyList<UnitView> units, Dictionary<Entity, float2> garrison)
+        void GuardFrontStorehouses(List<UnitView> idle, IReadOnlyList<UnitView> units, Dictionary<Entity, float2> garrison, int posts)
         {
             var buildings = _world.BuildingsOf(Team).Select(b => (Entity: b, Info: _world.BuildingOf(b))).ToList();
             var center = buildings.Where(b => b.Info.Kind == BuildingKind.CommandCenter && b.Info.Complete).Select(b => b.Entity).FirstOrDefault();
@@ -185,7 +205,7 @@ namespace PJ1.Simulation
                 .Select(b => (b.Entity, Position: _world.PositionOf(b.Entity)))
                 .Where(b => !_world.NearHome(Team, b.Position))
                 .OrderByDescending(b => math.distancesq(b.Position, home)).ThenBy(b => b.Position.x).ThenBy(b => b.Position.y)
-                .Take(GuardedStorehouses).ToList();
+                .Take(posts).ToList();
             foreach (var key in _guardOrders.Keys.Where(k => !stores.Any(s => s.Entity == k)).ToList()) _guardOrders.Remove(key);
 
             float r = BuildingCatalog.Storehouse.SupplyRadius;
@@ -194,7 +214,7 @@ namespace PJ1.Simulation
             foreach (var s in stores)
             {
                 var here = units.Where(u => u.Team == Team && !u.Stats.IsScout && !IsWorker(u) && !garrison.ContainsKey(u.Entity)
-                                            && !_forwardScouts.ContainsKey(u.Entity) && math.distancesq(u.Position, s.Position) <= r2)
+                                            && !_forwardScouts.ContainsKey(u.Entity) && !_defending.Contains(u.Entity) && math.distancesq(u.Position, s.Position) <= r2)
                                 .OrderBy(u => math.distancesq(u.Position, s.Position)).ThenBy(u => u.Id).Take(FrontGuardSize).ToList();
                 foreach (var u in here)
                 {

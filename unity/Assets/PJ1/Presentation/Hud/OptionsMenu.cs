@@ -3,7 +3,8 @@ using UnityEngine;
 namespace PJ1.Presentation
 {
     /// <summary>
-    /// ESC 옵션창 (사용자 요청 2026-12-20): [게임] 일시정지·계속·종료, [그래픽] 품질 3단계·그림자 켜기/끄기.
+    /// ESC 옵션창 (사용자 요청 2026-12-20): [게임] 일시정지·계속·종료, [그래픽] 화면·해상도·품질 3단계·그림자 켜기/끄기.
+    /// 첫 화면에서도 연다 (2026-12-25): 게임 중이 아니면 [게임] 탭 없이 그래픽·소리만.
     /// 일시정지는 Time.timeScale = 0 (시뮬레이션은 PlayGame 이 Time.deltaTime 으로 돈다). 창이 떠 있는 동안 HUD 가 클릭을 가져간다.
     /// </summary>
     public sealed class OptionsMenu : MonoBehaviour
@@ -33,22 +34,27 @@ namespace PJ1.Presentation
             if (Paused && !_open)   // 일시정지 중임을 화면 위에 알린다
             {
                 Styles();
-                GUI.Label(new Rect(0, 40f * S, Screen.width, 40f * S), "일시정지 — ESC 로 옵션", new GUIStyle(_title) { alignment = TextAnchor.MiddleCenter });
+                GUI.Label(new Rect(0, 40f * S, GameHud.ScreenWidth, 40f * S), "일시정지 — ESC 로 옵션", new GUIStyle(_title) { alignment = TextAnchor.MiddleCenter });
             }
             if (!_open) return;
             Styles();
             GUI.depth = -100;
             GUI.color = new Color(0, 0, 0, 0.45f);
-            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(0, 0, GameHud.ScreenWidth, GameHud.ScreenHeight), Texture2D.whiteTexture);
             GUI.color = Color.white;
-            float w = 460f * S, h = 390f * S;
-            var r = new Rect((Screen.width - w) / 2f, (Screen.height - h) / 2f, w, h);
+            float w = 460f * S, h = 494f * S;
+            var r = new Rect((GameHud.ScreenWidth - w) / 2f, (GameHud.ScreenHeight - h) / 2f, w, h);
             HudArt.Panel(r, S);
             float pad = 18f * S, x = r.x + pad, y = r.y + pad, cw = r.width - 2 * pad, rowH = 40f * S;
             GUI.Label(new Rect(x, y, cw, 36f * S), "옵션", _title);
             y += 46f * S;
             float tw = (cw - 16f * S) / 3f;
-            if (GUI.Button(new Rect(x, y, tw, rowH), "게임", _tab == 0 ? _on : _button)) _tab = 0;
+            if (PlayGame.Current == null)   // 첫 화면: 게임 탭 자리에 닫기
+            {
+                if (_tab == 0) _tab = 1;
+                if (GUI.Button(new Rect(x, y, tw, rowH), "닫기", _button)) _open = false;
+            }
+            else if (GUI.Button(new Rect(x, y, tw, rowH), "게임", _tab == 0 ? _on : _button)) _tab = 0;
             if (GUI.Button(new Rect(x + tw + 8f * S, y, tw, rowH), "그래픽", _tab == 1 ? _on : _button)) _tab = 1;
             if (GUI.Button(new Rect(x + 2f * (tw + 8f * S), y, tw, rowH), "소리", _tab == 2 ? _on : _button)) _tab = 2;
             y += rowH + 16f * S;
@@ -80,8 +86,19 @@ namespace PJ1.Presentation
             }
             else
             {
+                float left = x + 120f * S, bw = (cw - 120f * S - 8f * S) / 2f;
+                bool windowed = ScreenOptions.Windowed;
+                GUI.Label(new Rect(x, y, 120f * S, rowH), "화면", _label);
+                if (GUI.Button(new Rect(left, y, bw, rowH), "전체 화면", windowed ? _button : _on)) ScreenOptions.SetWindowed(false);
+                if (GUI.Button(new Rect(left + bw + 8f * S, y, bw, rowH), "창", windowed ? _on : _button)) ScreenOptions.SetWindowed(true);
+                y += rowH + 12f * S;
+                GUI.Label(new Rect(x, y, 120f * S, rowH), windowed ? "창 크기" : "해상도", _label);
+                if (GUI.Button(new Rect(left, y, rowH, rowH), "<", _button)) ScreenOptions.Step(-1);
+                if (GUI.Button(new Rect(x + cw - rowH, y, rowH, rowH), ">", _button)) ScreenOptions.Step(1);
+                GUI.Label(new Rect(left + rowH, y, cw - 120f * S - 2f * rowH, rowH), $"{ScreenOptions.Current.x} × {ScreenOptions.Current.y}", new GUIStyle(_label) { alignment = TextAnchor.MiddleCenter });
+                y += rowH + 12f * S;
                 GUI.Label(new Rect(x, y, 120f * S, rowH), "품질", _label);
-                float bw = (cw - 120f * S - 16f * S) / 3f;
+                bw = (cw - 120f * S - 16f * S) / 3f;
                 for (int q = 0; q < GraphicsOptions.QualityNames.Length; q++)
                     if (GUI.Button(new Rect(x + 120f * S + q * (bw + 8f * S), y, bw, rowH), GraphicsOptions.QualityNames[q], GraphicsOptions.Quality == q ? _on : _button))
                         GraphicsOptions.SetQuality(q);
@@ -109,7 +126,7 @@ namespace PJ1.Presentation
             return value;
         }
 
-        private static float S => Mathf.Clamp(Screen.height / 1080f, 0.75f, 1.6f);
+        private static float S => Mathf.Clamp(GameHud.ScreenHeight / 1080f, 0.75f, 1.6f);
 
         private void Styles()
         {

@@ -21,7 +21,7 @@ Shader "PJ1/UnitShadow"
             struct Inst { float4 posYaw; float4 color; float4 anim; };   // UnitRenderer InstanceData 와 같은 모양
             StructuredBuffer<Inst> _Instances;
             struct Attributes { float4 positionOS : POSITION; uint id : SV_InstanceID; };
-            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float fog : TEXCOORD1; };
+            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float fog : TEXCOORD1; float depth : TEXCOORD2; };
 
             Varyings vert(Attributes v)
             {
@@ -32,6 +32,7 @@ Shader "PJ1/UnitShadow"
                 Varyings o;
                 o.positionCS = TransformWorldToHClip(world);
                 o.uv = v.positionOS.xz;
+                o.depth = inst.color.a > 2.0 ? 0.8 : 0.6;   // 큰 판(건물)은 구운 건물 그림자와 겹치므로 옅게 (G3)
                 o.fog = SoftFogLod(inst.posYaw.xz, 0);
                 return o;
             }
@@ -39,7 +40,7 @@ Shader "PJ1/UnitShadow"
             half4 frag(Varyings i) : SV_Target
             {
                 float a = smoothstep(0.0, 1.0, saturate(1.0 - dot(i.uv, i.uv))) * saturate(i.fog * 2.0 - 1.0);
-                return half4(lerp(float3(1, 1, 1), PJ1_SHADE * 0.6, a), 1);   // 테스트: 0.75·×0.85 는 너무 옇음
+                return half4(lerp(float3(1, 1, 1), PJ1_SHADE * i.depth, a), 1);   // 테스트: 0.75·×0.85 는 너무 옇음
             }
             ENDHLSL
         }

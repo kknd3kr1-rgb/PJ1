@@ -188,11 +188,16 @@ namespace PJ1.Presentation
 
         /// <summary>
         /// 건물 가림 원기둥 (반경 m, 키 m). 건물 메시(Hud/BuildingRenderer)의 지붕 높이에 대충 맞춘 근사:
-        /// 반경 4~6m 건물(밭·저장소·병영·사령부)은 반경의 절반 크기·키 3~4.5m, 성(반경 8m 이상)은 목책 안이 비어 있으니 가운데 망루·창고만 (반경 2.5m·키 6.5m).
-        /// 목책 둘레는 넣지 않는다 (얇아 0.5m 픽셀에선 점선이 된다).
+        /// 사령부(6m) 2층 지붕, 병영·기마병영(5m) 긴 지붕, 저장소(4m) 높은 창고, 작은 작업장(3m) 헛간. 성(반경 8m 이상)은 안이 비어 있으니 가운데 망루만.
+        /// 목록에 반경만 있어 반경이 같은 건물은 같은 키다: 4m 는 높은 저장소(지붕 5.6m)와 낮은 밭·숙소 사이 값으로 둔다.
+        /// 성벽 둘레는 넣지 않는다 (조각마다 땅 높이가 달라 원기둥 하나로 나타낼 수 없다).
         /// </summary>
         private static float2 BuildingBlock(float radius)
-            => radius >= 8f ? new float2(2.5f, 6.5f) : new float2(radius * 0.5f, math.clamp(radius * 0.75f, 2.5f, 4.5f));
+            => radius >= 8f ? new float2(2.5f, 7.5f)
+            : radius >= 6f ? new float2(3f, 6f)
+            : radius >= 5f ? new float2(2.5f, 3.8f)
+            : radius >= 4f ? new float2(2f, 4f)
+            : new float2(1.5f, 2.4f);
 
         /// <summary>area(칸) 근처 건물 → (x, z, 원기둥 반경, 꼭대기 세계 높이). 바닥은 SplatJob 이 땅 속 깊이 잡는다.</summary>
         private NativeArray<float4> GatherBuildings(RectInt area, NativeArray<float> corner)
