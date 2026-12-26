@@ -229,7 +229,7 @@ namespace PJ1.Presentation
             {
                 HandleSpeedKeys();
                 var kb = Keyboard.current;
-                if (kb != null && kb.escapeKey.wasPressedThisFrame) OptionsMenu.Toggle();
+                if (kb != null && !KeyBindings.Capturing && kb.escapeKey.wasPressedThisFrame) OptionsMenu.Toggle();
                 _cursorHint = null;
             }
             else
@@ -271,10 +271,9 @@ namespace PJ1.Presentation
         private void HandleSpeedKeys()
         {
             var kb = Keyboard.current;
-            if (kb == null || OptionsMenu.IsOpen) return;
+            if (kb == null || OptionsMenu.IsOpen) return;   // 새 키를 기다리는 동안은 옵션창이 열려 있다
             if (kb.pauseKey.wasPressedThisFrame) OptionsMenu.SetPaused(!OptionsMenu.Paused);
-            bool faster = kb.equalsKey.wasPressedThisFrame || kb.numpadPlusKey.wasPressedThisFrame;
-            bool slower = kb.minusKey.wasPressedThisFrame || kb.numpadMinusKey.wasPressedThisFrame;
+            bool faster = KeyBindings.Pressed(GameKey.Faster), slower = KeyBindings.Pressed(GameKey.Slower);
             if (!faster && !slower) return;
             var speed = _game.Speed;
             if (!speed.Allowed) { Notice("이 판에서는 속도를 바꿀 수 없음"); return; }
@@ -288,7 +287,7 @@ namespace PJ1.Presentation
         private void HandleKeys()
         {
             var kb = Keyboard.current;
-            if (kb == null) return;
+            if (kb == null || KeyBindings.Capturing) return;   // 조작 탭에서 새 키를 기다리는 중
             if (kb.escapeKey.wasPressedThisFrame)   // 고르던 명령이 있으면 취소, 없으면 옵션창 (사용자 요청 2026-12-20)
             {
                 if (_pending != Pending.None || (Selection != null && Selection.PendingAttackMove)) CancelPending();
@@ -298,9 +297,8 @@ namespace PJ1.Presentation
             if (HasUnits)
             {
                 var skills = SkillSlots;
-                var skillKeys = new[] { kb.qKey, kb.wKey, kb.eKey, kb.rKey };
                 for (int i = 0; i < UnitSkills.SlotCount; i++)
-                    if (skillKeys[i].wasPressedThisFrame && skills[i].Kind != SkillKind.None) PressSkill(i);
+                    if (KeyBindings.Pressed(GameKey.Skill1 + i) && skills[i].Kind != SkillKind.None) PressSkill(i);
                 if (kb.oKey.wasPressedThisFrame) BeginSupplyRoute();
                 // A·S 는 SelectionController 가 처리한다
             }
@@ -326,20 +324,19 @@ namespace PJ1.Presentation
             }
             else if (Field.EconomyOf(_game.PlayerTeam) != null)   // 건설 판
             {
-                foreach (var (kind, key) in BuildKeys)
-                    if (kb[key].wasPressedThisFrame) BeginBuild(kind);
-                if (kb.rKey.wasPressedThisFrame) BeginRoad(TerrainType.DirtRoad);
-                if (kb.tKey.wasPressedThisFrame) BeginRoad(TerrainType.PavedRoad);
-                if (kb.nKey.wasPressedThisFrame) Begin(Pending.Bridge);
+                foreach (var kind in BuildKinds)
+                    if (KeyBindings.BuildKey(kind) is { } key && KeyBindings.Pressed(key)) BeginBuild(kind);
+                if (KeyBindings.Pressed(GameKey.DirtRoad)) BeginRoad(TerrainType.DirtRoad);
+                if (KeyBindings.Pressed(GameKey.PavedRoad)) BeginRoad(TerrainType.PavedRoad);
+                if (KeyBindings.Pressed(GameKey.Bridge)) Begin(Pending.Bridge);
             }
         }
 
-        /// <summary>건설 판의 건물과 단축키 (놓인 차례대로).</summary>
-        private static readonly (BuildingKind Kind, Key Key)[] BuildKeys =
+        /// <summary>건설 판의 건물 (놓인 차례대로, 단축키는 <see cref="KeyBindings.BuildKey"/>).</summary>
+        private static readonly BuildingKind[] BuildKinds =
         {
-            (BuildingKind.Farm, Key.F), (BuildingKind.LumberCamp, Key.J), (BuildingKind.Quarry, Key.K), (BuildingKind.Lodge, Key.L),
-            (BuildingKind.Barracks, Key.B), (BuildingKind.Stable, Key.M), (BuildingKind.Storehouse, Key.V), (BuildingKind.CommandCenter, Key.C),
-            (BuildingKind.Fortress, Key.G), (BuildingKind.PlainFort, Key.H),
+            BuildingKind.Farm, BuildingKind.LumberCamp, BuildingKind.Quarry, BuildingKind.Lodge, BuildingKind.Barracks, BuildingKind.Stable,
+            BuildingKind.Storehouse, BuildingKind.CommandCenter, BuildingKind.Fortress, BuildingKind.PlainFort,
         };
 
         private void HandleMouse()
@@ -816,7 +813,7 @@ namespace PJ1.Presentation
                 .OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}");
             var roster = Roster;
             var squadNames = Selection.Selected.Select(u => roster.SquadOf(u)).Where(s => s.HasValue).Select(s => s.Value).Distinct().OrderBy(s => s)
-                .Select(s => { var q = roster.Squads[s]; return $"F{s + 1} 식량 {(q.FoodCapacity > 0f ? q.Food / q.FoodCapacity * 100f : 0f):0}%{(q.Starving ? " <color=#ff7060>굶주림</color>" : "")}"; });
+                .Select(s => { var q = roster.Squads[s]; return $"{KeyBindings.SquadName(s)} 식량 {(q.FoodCapacity > 0f ? q.Food / q.FoodCapacity * 100f : 0f):0}%{(q.Starving ? " <color=#ff7060>굶주림</color>" : "")}"; });
             _guiInfo = $"<b>선택 {Selection.Selected.Count}기</b>   {string.Join("  ", squadNames)}\n" + string.Join("   ", groups);
         }
 
@@ -995,12 +992,11 @@ namespace PJ1.Presentation
                     queue += $"\n성채 목책 안: 생산 ×{EconomyRules.PlainFortFarmBonus:0.#}";
                 GUI.Label(inner, $"<b>{title}</b>   {state}{queue}", _label);
             }
-            else GUI.Label(inner, "오른쪽 판에서 건물을 골라 바로 지으세요. 부대는 끌거나 F1~F9, 내 건물은 클릭해 고릅니다.", _small);
+            else GUI.Label(inner, "오른쪽 판에서 건물을 골라 바로 지으세요. 부대는 끌거나 부대 카드(" + KeyBindings.SquadName(0) + "…)로, 내 건물은 클릭해 고릅니다.", _small);
         }
 
         // ── 부대 (부대 단위 운용, 사용자 결정 2026-12-16) ───────────
 
-        private static readonly Key[] SquadKeys = { Key.F1, Key.F2, Key.F3, Key.F4, Key.F5, Key.F6, Key.F7, Key.F8, Key.F9 };
         private int _selectionVersion = -1;
         private int _lastSquadKey = -1;
         private float _lastSquadKeyTime;
@@ -1082,14 +1078,14 @@ namespace PJ1.Presentation
         private void HandleSquadKeys()
         {
             var kb = Keyboard.current;
-            if (kb == null) return;
+            if (kb == null || KeyBindings.Capturing) return;
             HandlePresetKey();
-            for (int i = 0; i < SquadKeys.Length; i++)
-                if (kb[SquadKeys[i]].wasPressedThisFrame) SelectSquad(i, kb.shiftKey.isPressed);
+            for (int i = 0; i < SquadRoster.DefaultSquadCount; i++)
+                if (KeyBindings.Pressed(GameKey.Squad1 + i)) SelectSquad(i, kb.shiftKey.isPressed);
             if (kb.backquoteKey.wasPressedThisFrame) PickScoutSlot();
             else if (ScoutPicking)
                 for (int i = 0; i < ScoutRules.MaxTeams; i++)
-                    if (kb[Key.Digit1 + i].wasPressedThisFrame)
+                    if (KeyBindings.Pressed(GameKey.Scout1 + i))
                     {
                         SelectScoutTeam(i, kb.shiftKey.isPressed);
                         _scoutPickUntil = -1f;
@@ -1138,7 +1134,7 @@ namespace PJ1.Presentation
                 var (health, combat, all) = squad.Count > 0 ? _cardCache.Get(em, i, squad.Units, selected) : (0f, false, false);
                 var card = new SquadCard
                 {
-                    Title = $"F{i + 1}" + new string('★', squad.Veterancy),   // 부대 숙련 별 (13-6 A)
+                    Title = KeyBindings.SquadName(i) + new string('★', squad.Veterancy),   // 부대 숙련 별 (13-6 A)
                     Name = squad.Preset?.Name,
                     Lead = SquadCardMath.Lead(squad.CountsByType),
                     Count = squad.Count,
@@ -1244,7 +1240,7 @@ namespace PJ1.Presentation
             if (_formationFrame == Time.frameCount) return;
             _formationFrame = Time.frameCount;
             var (squads, rest) = Field.SplitBySquad(_game.PlayerTeam, Selection.Selected);
-            if (squads.Count == 1 && rest.Count == 0) { _formationTitle = $"F{squads[0].Index + 1} 부대 진형"; _formationNow = squads[0].Formation; }
+            if (squads.Count == 1 && rest.Count == 0) { _formationTitle = $"{KeyBindings.SquadName(squads[0].Index)} 부대 진형"; _formationNow = squads[0].Formation; }
             else if (squads.Count >= 2) { _formationTitle = $"전군 진형 (부대 {squads.Count}개)"; _formationNow = Roster.ArmyFormation; }
             else { _formationTitle = "진형 (고른 무리)"; _formationNow = null; }
         }
@@ -1291,7 +1287,7 @@ namespace PJ1.Presentation
             Field.SetRallySquad(_building, next);
         }
 
-        private static string RallyText(int? squad) => squad is int s ? $"F{s + 1}" : "자동";
+        private static string RallyText(int? squad) => squad is int s ? KeyBindings.SquadName(s) : "자동";
 
         private void DrawPanel()
         {
@@ -1325,8 +1321,8 @@ namespace PJ1.Presentation
                     GUI.DrawTexture(new Rect(cell.center.x - size / 2f, cell.y + 3f * Scale, size, size), icon, ScaleMode.ScaleToFit);
                     HudTip.FitLabel(new Rect(cell.x + 2f * Scale, cell.yMax - 17f * Scale, cell.width - 4f * Scale, 16f * Scale), name, _buttonCaption);
                 }
-                if (!string.IsNullOrEmpty(key) && key.Length <= 2)
-                    GUI.Label(new Rect(cell.x + 3f * Scale, cell.y + 1f * Scale, 20f * Scale, 18f * Scale), $"<b>{key}</b>", _small);
+                if (!string.IsNullOrEmpty(key))   // 바꾼 키는 "숫자판 1" 처럼 길 수 있어 칸 너비에 맞춘다
+                    HudTip.FitLabel(new Rect(cell.x + 3f * Scale, cell.y + 1f * Scale, cell.width - 6f * Scale, 18f * Scale), key.Length <= 2 ? $"<b>{key}</b>" : key, _small);
                 GUI.backgroundColor = old;
                 Hover(cell, r, tip);
             }
@@ -1344,9 +1340,10 @@ namespace PJ1.Presentation
             {
                 var cell = new Rect(r.x + pad + i * w, r.y + pad, w - pad, r.height - 2f * pad);
                 var skill = skills[i];
+                string slotKey = KeyBindings.Label(GameKey.Skill1 + i);
                 if (skill.Kind == SkillKind.None)
                 {
-                    GUI.Label(cell, $"<color=#707070>{UnitSkills.SlotKeys[i]}</color>", _small);
+                    GUI.Label(cell, $"<color=#707070>{slotKey}</color>", _small);
                     continue;
                 }
                 bool auto = skill.HasAuto && Field.IsSkillAuto(Selection.Selected, skill.Kind);
@@ -1360,11 +1357,11 @@ namespace PJ1.Presentation
                 if (_pending == Pending.Skill && _skill.Kind == skill.Kind) GUI.backgroundColor = new Color(0.4f, 1f, 0.4f);
                 else if (auto) GUI.backgroundColor = new Color(0.5f, 0.85f, 1f);
                 if (GUI.Button(cell, GUIContent.none, _button)) PressSkill(i);
-                Hover(cell, r, new HudTip(skill.Name, UnitSkills.SlotKeys[i].ToString()).Line(skill.HasAuto ? "오른쪽 클릭: 자동 사용 켜기/끄기" + (auto ? " (<color=#80d0ff>켜짐</color>)" : "") : null));
+                Hover(cell, r, new HudTip(skill.Name, slotKey).Line(skill.HasAuto ? "오른쪽 클릭: 자동 사용 켜기/끄기" + (auto ? " (<color=#80d0ff>켜짐</color>)" : "") : null));
                 GUI.backgroundColor = old;
                 float icon = Mathf.Min(cell.width, cell.height) - 8f * Scale;
                 GUI.DrawTexture(new Rect(cell.center.x - icon / 2f, cell.center.y - icon / 2f, icon, icon), HudIcons.Skill(skill.Kind));
-                GUI.Label(new Rect(cell.x + 3f * Scale, cell.y + 1f * Scale, 20f * Scale, 18f * Scale), $"<b>{UnitSkills.SlotKeys[i]}</b>", _small);
+                HudTip.FitLabel(new Rect(cell.x + 3f * Scale, cell.y + 1f * Scale, cell.width - 6f * Scale, 18f * Scale), slotKey.Length <= 2 ? $"<b>{slotKey}</b>" : slotKey, _small);
                 if (auto) HudIcons.DrawAutoMark(cell);
             }
         }
@@ -1381,8 +1378,9 @@ namespace PJ1.Presentation
                 list.Add(("공격 이동\n(A)", _pending == Pending.AttackMove || Selection.PendingAttackMove, () => Begin(Pending.AttackMove),
                     new HudTip("공격 이동", "A").Line("땅을 고르면 가는 길에 만난 적과 싸우며 이동")));
                 list.Add(("정지\n(S)", false, () => Selection.StopSelected(), new HudTip("정지", "S").Line("하던 이동·공격을 멈춤")));
-                list.Add(("후퇴\n(X)", false, () => { if (Selection.RetreatSelected() is { } text) Notice(text); },
-                    new HudTip("후퇴", "X").Line("고른 부대가 반격하지 않고 가장 가까운 보급원으로 빠르게 물러남")
+                string retreatKey = KeyBindings.Label(GameKey.Retreat);
+                list.Add(($"후퇴\n({retreatKey})", false, () => { if (Selection.RetreatSelected() is { } text) Notice(text); },
+                    new HudTip("후퇴", retreatKey).Line("고른 부대가 반격하지 않고 가장 가까운 보급원으로 빠르게 물러남")
                         .Line($"이동 속도 ×{SquadRules.RetreatSpeed} · {SquadRules.RetreatLockSeconds:0}초 동안 다른 명령 불가 · 쿨타임 {SquadRules.RetreatCooldownSeconds:0}초")));
                 if (_guiHasSquad && Field.EconomyOf(_game.PlayerTeam) != null)
                 {
@@ -1432,7 +1430,7 @@ namespace PJ1.Presentation
                                 .Line($"{TroopResearch.Name(group)} 전체 공격 +{TroopResearch.Step * next * 100f:0}% · 받는 피해 -{TroopResearch.Step * next * 100f:0}%")));
                     }
                     list.Add(($"편입 부대\n{RallyText(Field.RallySquadOf(_building))}", false, CycleRallySquad,
-                        new HudTip("편입 부대").Line($"지금: {RallyText(Field.RallySquadOf(_building))}").Line("누를 때마다 훈련한 병사가 들어갈 부대를 바꿈 (자동 → F1 … F9)")));
+                        new HudTip("편입 부대").Line($"지금: {RallyText(Field.RallySquadOf(_building))}").Line("누를 때마다 훈련한 병사가 들어갈 부대를 차례로 바꿈")));
                 }
                 else if (EconomyRules.IsFort(b.Kind) && b.Level < EconomyRules.MaxFortressLevel)
                 {
@@ -1446,18 +1444,19 @@ namespace PJ1.Presentation
             else if (Field.EconomyOf(_game.PlayerTeam) != null)
             {
                 // 건설 판: 아무것도 고르지 않았을 때 (일꾼 없이 바로 짓는다, 13-18)
-                foreach (var (kind, key) in BuildKeys)
+                foreach (var k in BuildKinds)
                 {
-                    var k = kind;
+                    string key = KeyBindings.BuildKey(k) is { } bound ? KeyBindings.Label(bound) : null;
                     var type = BuildingCatalog.Of(k);
-                    list.Add(($"{type.Name}\n({key})", _pending == Pending.Build && _buildKind == k, () => BeginBuild(k), HudTip.ForBuilding(type, key.ToString())));
+                    list.Add(($"{type.Name}\n({key})", _pending == Pending.Build && _buildKind == k, () => BeginBuild(k), HudTip.ForBuilding(type, key)));
                 }
-                list.Add(("흙길\n(R)", _pending == Pending.Road && _roadKind == TerrainType.DirtRoad, () => BeginRoad(TerrainType.DirtRoad),
-                    new HudTip("흙길", "R").WithCost(EconomyRules.RoadCellPrice(TerrainType.DirtRoad), "칸당").Line("두 점을 찍어 길을 깖. 보급 수레도 길로 다님")));
-                list.Add(("돌길\n(T)", _pending == Pending.Road && _roadKind == TerrainType.PavedRoad, () => BeginRoad(TerrainType.PavedRoad),
-                    new HudTip("돌길", "T").WithCost(EconomyRules.RoadCellPrice(TerrainType.PavedRoad), "칸당").Line("두 점을 찍어 길을 깖. 보급 수레도 길로 다님")));
-                list.Add(("다리\n(N)", _pending == Pending.Bridge, () => Begin(Pending.Bridge),
-                    new HudTip("다리", "N").WithCost(BuildingCatalog.Bridge.Cost, "칸당").Line("강 양쪽을 찍어 놓음").Line("물줄기는 느리고 피해 +15%, 여울은 그냥 건넘")));
+                string dirt = KeyBindings.Label(GameKey.DirtRoad), paved = KeyBindings.Label(GameKey.PavedRoad), bridge = KeyBindings.Label(GameKey.Bridge);
+                list.Add(($"흙길\n({dirt})", _pending == Pending.Road && _roadKind == TerrainType.DirtRoad, () => BeginRoad(TerrainType.DirtRoad),
+                    new HudTip("흙길", dirt).WithCost(EconomyRules.RoadCellPrice(TerrainType.DirtRoad), "칸당").Line("두 점을 찍어 길을 깖. 보급 수레도 길로 다님")));
+                list.Add(($"돌길\n({paved})", _pending == Pending.Road && _roadKind == TerrainType.PavedRoad, () => BeginRoad(TerrainType.PavedRoad),
+                    new HudTip("돌길", paved).WithCost(EconomyRules.RoadCellPrice(TerrainType.PavedRoad), "칸당").Line("두 점을 찍어 길을 깖. 보급 수레도 길로 다님")));
+                list.Add(($"다리\n({bridge})", _pending == Pending.Bridge, () => Begin(Pending.Bridge),
+                    new HudTip("다리", bridge).WithCost(BuildingCatalog.Bridge.Cost, "칸당").Line("강 양쪽을 찍어 놓음").Line("물줄기는 느리고 피해 +15%, 여울은 그냥 건넘")));
             }
             return list;
         }

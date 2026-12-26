@@ -144,17 +144,17 @@ namespace PJ1.Simulation
             return false;
         }
 
-        /// <summary>화면에 띄우는 한 줄 (무엇을, 어떻게).</summary>
-        public static (string Title, string How) Text(GuideTask task) => task switch
+        /// <summary>화면에 띄우는 한 줄 (무엇을, 어떻게). keyOf = 짓는 건물의 지금 단축키, squadKey = 첫 부대를 고르는 키 (키 설정 13-21, 없으면 기본 키).</summary>
+        public static (string Title, string How) Text(GuideTask task, System.Func<BuildingKind, string> keyOf = null, string squadKey = "F1") => task switch
         {
-            GuideTask.Farm => ("밭 짓기", "오른쪽 아래 건설 판에서 밭(F)을 고르고, 사령부 근처 풀밭을 클릭하세요. 밭은 저절로 식량을 만듭니다."),
-            GuideTask.Barracks => ("병영 짓기", "건설 판에서 병영(B)을 고르고, 빈 풀밭을 클릭하세요. 병력은 병영에서 나옵니다."),
+            GuideTask.Farm => ("밭 짓기", $"오른쪽 아래 건설 판에서 밭({keyOf?.Invoke(BuildingKind.Farm) ?? "F"})을 고르고, 사령부 근처 풀밭을 클릭하세요. 밭은 저절로 식량을 만듭니다."),
+            GuideTask.Barracks => ("병영 짓기", $"건설 판에서 병영({keyOf?.Invoke(BuildingKind.Barracks) ?? "B"})을 고르고, 빈 풀밭을 클릭하세요. 병력은 병영에서 나옵니다."),
             GuideTask.Train => ($"병력 {TrainGoal}기 훈련", "완성된 병영을 클릭하고 오른쪽 아래에서 병종을 고르세요."),
-            GuideTask.Formation => ("부대 진형 바꾸기", "F1 로 첫 부대를 고르고, 진형 버튼을 하나 눌러 보세요."),
+            GuideTask.Formation => ("부대 진형 바꾸기", $"{squadKey} 로 첫 부대를 고르고, 진형 버튼을 하나 눌러 보세요."),
             GuideTask.AttackMove => ("공격 이동", "부대를 고르고 A, 가려는 곳을 왼쪽 클릭하세요. 가다가 적을 만나면 싸웁니다."),
             GuideTask.Sprint => ("행군과 뛰기", "부대를 고르고 땅을 오른쪽 클릭하면 줄을 맞춰 걷고, 빠르게 두 번 클릭하면 뛰어갑니다. 두 번 클릭해 보세요."),
-            GuideTask.Fortress => ("산성 짓기", "건설 판에서 산성(G)을 고르고, 높은 산 위를 클릭하세요. 성 안 아군은 피해를 덜 받습니다."),
-            GuideTask.Supply => ("보급 범위 넓히기", "건설 판에서 저장소(V)를 골라 지으세요. 보급 범위 밖 부대에는 수레가 저절로 식량을 나르지만, 끊기면 굶주립니다."),
+            GuideTask.Fortress => ("산성 짓기", $"건설 판에서 산성({keyOf?.Invoke(BuildingKind.Fortress) ?? "G"})을 고르고, 높은 산 위를 클릭하세요. 성 안 아군은 피해를 덜 받습니다."),
+            GuideTask.Supply => ("보급 범위 넓히기", $"건설 판에서 저장소({keyOf?.Invoke(BuildingKind.Storehouse) ?? "V"})를 골라 지으세요. 보급 범위 밖 부대에는 수레가 저절로 식량을 나르지만, 끊기면 굶주립니다."),
             GuideTask.DestroyCommand => ("적 사령부 부수기", "정찰대로 적 본진을 찾고, 부대를 모아 사령부를 부수세요."),
             _ => ("안내를 모두 마쳤습니다", "이제 자유롭게 플레이하세요."),
         };

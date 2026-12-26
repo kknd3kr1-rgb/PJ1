@@ -57,6 +57,9 @@ namespace PJ1.Simulation
         /// <summary>최근 경고 (새것부터 최대 <see cref="MaxRecent"/> 개).</summary>
         public IReadOnlyList<TeamAlert> Recent => _recent;
 
+        /// <summary>알림 글에 쓰는 부대 이름 (0부터). 화면이 바뀐 키 이름으로 바꾼다 (키 설정 13-21).</summary>
+        public Func<int, string> SquadName = i => $"F{i + 1}";
+
         public TeamAlerts(Battlefield field, byte team)
         {
             _field = field;
@@ -124,7 +127,7 @@ namespace PJ1.Simulation
             {
                 if (!squad.Starving || squad.Count == 0) { _starving.Remove(squad.Index); continue; }
                 if (_starving.Add(squad.Index) && !silent && _field.SquadCenter(squad) is float2 center)
-                    Raise(AlertKind.SquadStarving, center, $"F{squad.Index + 1} 부대가 굶주리기 시작했습니다");
+                    Raise(AlertKind.SquadStarving, center, $"{SquadName(squad.Index)} 부대가 굶주리기 시작했습니다");
             }
         }
 
@@ -140,7 +143,7 @@ namespace PJ1.Simulation
                 // 교전 "시작"만: 이어지는 싸움은 다른 구역으로 옮겨 가도 다시 알리지 않는다
                 bool started = !_squadHit.TryGetValue(kv.Key, out float last) || now - last >= RepeatSeconds;
                 _squadHit[kv.Key] = now;
-                if (started) Raise(AlertKind.SquadEngaged, kv.Value, $"F{kv.Key + 1} 부대가 교전을 시작했습니다");
+                if (started) Raise(AlertKind.SquadEngaged, kv.Value, $"{SquadName(kv.Key)} 부대가 교전을 시작했습니다");
             }
             _hitBase = null;
             _hitBuildings.Clear();

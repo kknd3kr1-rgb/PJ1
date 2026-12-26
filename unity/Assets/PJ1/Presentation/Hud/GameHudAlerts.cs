@@ -15,7 +15,7 @@ namespace PJ1.Presentation
         private void AttachAlerts()
         {
             Alerts?.Dispose();
-            Alerts = new TeamAlerts(Field, _game.PlayerTeam);
+            Alerts = new TeamAlerts(Field, _game.PlayerTeam) { SquadName = KeyBindings.SquadName };
             Alerts.Raised += _ => _alertAge = 0f;
         }
 

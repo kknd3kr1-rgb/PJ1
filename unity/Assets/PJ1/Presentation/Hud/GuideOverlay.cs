@@ -63,7 +63,7 @@ namespace PJ1.Presentation
             Styles();
             var r = Box;
             HudArt.Panel(r, S);
-            var (title, how) = FirstGameGuide.Text(_guide.Step);
+            var (title, how) = FirstGameGuide.Text(_guide.Step, k => KeyBindings.BuildKey(k) is { } key ? KeyBindings.Label(key) : "", KeyBindings.SquadName(0));
             float pad = 12f * S, bw = 86f * S, bh = 24f * S;
             string head = _guide.Finished ? title : $"할 일 {(int)_guide.Step + 1}/{FirstGameGuide.StepCount}  {title}";
             if (_flash > 0f && !_guide.Finished) head = "<color=#9be08a>해냈습니다!</color>  " + head;

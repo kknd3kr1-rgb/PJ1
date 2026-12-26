@@ -3,8 +3,8 @@ using UnityEngine;
 namespace PJ1.Presentation
 {
     /// <summary>
-    /// ESC 옵션창 (사용자 요청 2026-12-20): [게임] 일시정지·계속·종료, [그래픽] 화면·해상도·품질 3단계·그림자 켜기/끄기.
-    /// 첫 화면에서도 연다 (2026-12-25): 게임 중이 아니면 [게임] 탭 없이 그래픽·소리만.
+    /// ESC 옵션창 (사용자 요청 2026-12-20): [게임] 일시정지·계속·종료, [그래픽] 화면·해상도·품질 3단계·그림자 켜기/끄기, [소리], [조작] 키 바꾸기 (13-21).
+    /// 첫 화면에서도 연다 (2026-12-25): 게임 중이 아니면 [게임] 탭 없이.
     /// 일시정지는 Time.timeScale = 0 (시뮬레이션은 PlayGame 이 Time.deltaTime 으로 돈다). 창이 떠 있는 동안 HUD 가 클릭을 가져간다.
     /// </summary>
     public sealed class OptionsMenu : MonoBehaviour
@@ -14,8 +14,8 @@ namespace PJ1.Presentation
         private static OptionsMenu _instance;
         private bool _open;
         private bool _saved;   // 이번에 창을 연 뒤 저장했는지 (창을 다시 열면 지움)
-        private int _tab;   // 0 게임, 1 그래픽, 2 소리
-        private GUIStyle _title, _label, _button, _on;
+        private int _tab;   // 0 게임, 1 그래픽, 2 소리, 3 조작
+        private GUIStyle _title, _label, _button, _on, _on2;
         private float _styleScale = -1f;
 
         public static void Toggle()
@@ -23,6 +23,7 @@ namespace PJ1.Presentation
             if (_instance == null) _instance = new GameObject("PJ1 Options").AddComponent<OptionsMenu>();
             _instance._open = !_instance._open;
             _instance._saved = false;
+            KeyBindings.CancelCapture();
         }
 
         public static void SetPaused(bool paused) => Time.timeScale = paused ? 0f : 1f;
@@ -42,13 +43,14 @@ namespace PJ1.Presentation
             GUI.color = new Color(0, 0, 0, 0.45f);
             GUI.DrawTexture(new Rect(0, 0, GameHud.ScreenWidth, GameHud.ScreenHeight), Texture2D.whiteTexture);
             GUI.color = Color.white;
-            float w = 460f * S, h = 494f * S;
+            float w = (_tab == 3 ? 900f : 520f) * S, h = (_tab == 3 ? 700f : 494f) * S;
             var r = new Rect((GameHud.ScreenWidth - w) / 2f, (GameHud.ScreenHeight - h) / 2f, w, h);
             HudArt.Panel(r, S);
             float pad = 18f * S, x = r.x + pad, y = r.y + pad, cw = r.width - 2 * pad, rowH = 40f * S;
             GUI.Label(new Rect(x, y, cw, 36f * S), "옵션", _title);
             y += 46f * S;
-            float tw = (cw - 16f * S) / 3f;
+            float tw = (cw - 24f * S) / 4f;
+            int tab = _tab;
             if (PlayGame.Current == null)   // 첫 화면: 게임 탭 자리에 닫기
             {
                 if (_tab == 0) _tab = 1;
@@ -57,6 +59,8 @@ namespace PJ1.Presentation
             else if (GUI.Button(new Rect(x, y, tw, rowH), "게임", _tab == 0 ? _on : _button)) _tab = 0;
             if (GUI.Button(new Rect(x + tw + 8f * S, y, tw, rowH), "그래픽", _tab == 1 ? _on : _button)) _tab = 1;
             if (GUI.Button(new Rect(x + 2f * (tw + 8f * S), y, tw, rowH), "소리", _tab == 2 ? _on : _button)) _tab = 2;
+            if (GUI.Button(new Rect(x + 3f * (tw + 8f * S), y, tw, rowH), "조작", _tab == 3 ? _on : _button)) _tab = 3;
+            if (_tab != tab) { KeyBindings.CancelCapture(); return; }   // 창 크기가 달라지므로 다음 그리기부터
             y += rowH + 16f * S;
             if (_tab == 0)
             {
@@ -77,6 +81,7 @@ namespace PJ1.Presentation
                 y += rowH + 4f * S;
                 GUI.Label(new Rect(x, y, cw, 30f * S), _saved ? SaveFiles.LastResult : "5분마다 자동 저장됩니다", _label);
             }
+            else if (_tab == 3) Keys(x, y, cw);
             else if (_tab == 2)
             {
                 float master = Volume("전체", SoundOptions.Master, x, ref y, cw, rowH);
@@ -116,6 +121,38 @@ namespace PJ1.Presentation
             }
         }
 
+        private static readonly (string Title, GameKey First, int Count)[] KeyColumns =
+        {
+            ("스킬·후퇴·속도", GameKey.Skill1, 7), ("부대", GameKey.Squad1, 9), ("특수 칸 (` 다음)", GameKey.Scout1, 9), ("건설 판", GameKey.Farm, 13),
+        };
+
+        /// <summary>조작 탭: 네 줄기로 늘어놓은 키. 칸을 누르고 새 키를 누르면 바뀐다.</summary>
+        private void Keys(float x, float y, float cw)
+        {
+            float gap = 16f * S, colW = (cw - 3f * gap) / 4f, row = 36f * S, keyW = 96f * S;
+            for (int c = 0; c < KeyColumns.Length; c++)
+            {
+                var (title, first, count) = KeyColumns[c];
+                float cx = x + c * (colW + gap);
+                GUI.Label(new Rect(cx, y, colW, 28f * S), title, _on2);
+                for (int i = 0; i < count; i++)
+                {
+                    var key = first + i;
+                    float cy = y + 32f * S + i * row;
+                    bool waiting = KeyBindings.IsCapturing(key);
+                    GUI.Label(new Rect(cx, cy, colW - keyW, row - 4f * S), KeyMap.NameOf(key), _label);
+                    if (GUI.Button(new Rect(cx + colW - keyW, cy, keyW, row - 4f * S), waiting ? "키 누름…" : KeyBindings.Label(key), waiting ? _on : _button))
+                    {
+                        if (waiting) KeyBindings.CancelCapture();
+                        else KeyBindings.StartCapture(key);
+                    }
+                }
+            }
+            float by = y + 32f * S + 13f * row + 8f * S;
+            if (GUI.Button(new Rect(x + cw - 150f * S, by, 150f * S, 36f * S), "기본값으로", _button)) KeyBindings.ResetAll();
+            GUI.Label(new Rect(x, by, cw - 170f * S, 36f * S), KeyBindings.Message ?? "바꿀 칸을 누른 뒤 새 키를 누르세요 (ESC: 그만두기). 마우스 버튼은 바꿀 수 없습니다", _label);
+        }
+
         /// <summary>소리 크기 한 줄: 이름·막대·퍼센트.</summary>
         private float Volume(string name, float value, float x, ref float y, float cw, float rowH)
         {
@@ -136,6 +173,8 @@ namespace PJ1.Presentation
             _title.normal.textColor = new Color(1f, 0.92f, 0.7f);
             _label = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(17f * S), alignment = TextAnchor.MiddleLeft };
             _label.normal.textColor = Color.white;
+            _on2 = new GUIStyle(_label) { fontStyle = FontStyle.Bold };   // 조작 탭 줄기 제목
+            _on2.normal.textColor = _title.normal.textColor;
             _button = HudArt.Button(new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(17f * S), alignment = TextAnchor.MiddleCenter });
             _on = new GUIStyle(_button);
             _on.normal.textColor = _on.hover.textColor = new Color(0.55f, 1f, 0.5f);

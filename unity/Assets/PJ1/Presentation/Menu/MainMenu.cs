@@ -156,7 +156,7 @@ namespace PJ1.Presentation
         private void Update()
         {
             _fade = Mathf.Max(0f, _fade - Time.unscaledDeltaTime * 3f);
-            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            if (Keyboard.current != null && !KeyBindings.Capturing && Keyboard.current.escapeKey.wasPressedThisFrame)
             {
                 if (_page == Page.Title && OptionsMenu.IsOpen) OptionsMenu.Toggle();
                 else if (_page is Page.Setup or Page.Skins or Page.Credits) Go(Page.Title);

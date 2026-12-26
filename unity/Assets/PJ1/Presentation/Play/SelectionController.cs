@@ -313,7 +313,7 @@ namespace PJ1.Presentation
             var kb = Keyboard.current;
             bool shift = kb != null && (kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed);
 
-            if (kb != null)
+            if (kb != null && !KeyBindings.Capturing)
             {
                 bool ctrl = kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed;
                 if (kb.aKey.wasPressedThisFrame && ctrl)
@@ -324,7 +324,7 @@ namespace PJ1.Presentation
                 else if (kb.aKey.wasPressedThisFrame && _selected.Count > 0) PendingAttackMove = true;
                 if (kb.escapeKey.wasPressedThisFrame) PendingAttackMove = false;
                 if (kb.sKey.wasPressedThisFrame) StopSelected();
-                if (kb.xKey.wasPressedThisFrame && RetreatSelected() is { } retreat) GameHud.Announce(retreat);
+                if (KeyBindings.Pressed(GameKey.Retreat) && RetreatSelected() is { } retreat) GameHud.Announce(retreat);
             }
             if (mouse == null) return;
             var pos = mouse.position.ReadValue();

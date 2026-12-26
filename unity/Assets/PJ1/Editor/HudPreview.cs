@@ -210,6 +210,8 @@ namespace PJ1.EditorTools
                 typeof(OptionsMenu).GetField("_tab", I).SetValue(options, 1);
                 var optionsGui = typeof(OptionsMenu).GetMethod("OnGUI", I);
                 MenuShot("Title", "menu_options.png", () => optionsGui.Invoke(options, null));
+                typeof(OptionsMenu).GetField("_tab", I).SetValue(options, 3);   // 조작 탭 (13-21)
+                MenuShot("Title", "menu_options_keys.png", () => optionsGui.Invoke(options, null));
                 Object.DestroyImmediate(options.gameObject);
             }
             finally

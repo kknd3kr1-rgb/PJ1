@@ -33,7 +33,6 @@ namespace PJ1.Simulation
     public static class UnitSkills
     {
         public const int SlotCount = 4;
-        public static readonly string[] SlotKeys = { "Q", "W", "E", "R" };
 
         public static readonly SkillInfo Patrol = new(SkillKind.Patrol, "순찰", needsTarget: true, hasAuto: true);
 
