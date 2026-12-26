@@ -226,6 +226,65 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 성을_쏘는_투석기는_나가서_잡고_제자리로_돌아온다()
+        {
+            Assert.That(SquadRules.WorkerTypeId, Is.EqualTo(UnitCatalog.Worker.Id));
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            var fort = field.SpawnBuilding(BuildingKind.PlainFort, 0, float2.zero);
+            var spots = new[] { new float2(-3f, 0), float2.zero, new float2(3f, 0) };
+            var guards = System.Array.ConvertAll(spots, s => Tough(field, UnitCatalog.Swordsman, 0, s));
+            var worker = Tough(field, UnitCatalog.Worker, 0, new float2(0, 5f));
+            var bait = Tough(field, UnitCatalog.Swordsman, 1, new float2(70f, 0));   // 멀리 있는 적: 투석기를 잡은 뒤에도 쫓지 않는다
+            var catapult = field.SpawnSiege(SiegeKind.Catapult, 1, new float2(0, -40f));
+            field.IssueAttack(new[] { catapult }, fort);
+            float farthest = 0f;
+            int killed = -1;
+            for (int i = 0; i < 90 * 60; i++)
+            {
+                field.Tick();
+                foreach (var g in guards) farthest = math.max(farthest, math.length(field.PositionOf(g)));
+                Assert.That(math.length(field.PositionOf(worker)), Is.LessThan(10f), "일꾼은 나가지 않는다");
+                if (killed < 0 && !field.IsAlive(catapult)) killed = i;
+                if (killed >= 0 && i > killed + 30 * 60) break;
+            }
+            Assert.That(killed, Is.GreaterThanOrEqualTo(0), "투석기를 잡는다");
+            Assert.That(farthest, Is.GreaterThan(20f), "성 밖으로 나간다");
+            Assert.That(field.IsBuilding(fort), Is.True);
+            for (int i = 0; i < guards.Length; i++)
+            {
+                Assert.That(math.distance(field.PositionOf(guards[i]), spots[i]), Is.LessThan(4f), "나온 자리로 돌아온다");
+                Assert.That(field.OrderOf(guards[i]).Sally, Is.False);
+            }
+        }
+
+        [Test]
+        public void 성을_쏘지_않는_투석기에는_나가지_않는다()
+        {
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            field.SpawnBuilding(BuildingKind.PlainFort, 0, float2.zero);
+            var guard = Tough(field, UnitCatalog.Swordsman, 0, float2.zero);
+            field.SpawnSiege(SiegeKind.Catapult, 1, new float2(0, -75f));   // 사거리 밖에 서 있음
+            for (int i = 0; i < 600; i++) field.Tick();
+            Assert.That(math.length(field.PositionOf(guard)), Is.LessThan(3f));
+        }
+
+        [Test]
+        public void 투석기를_잡으러_나가다가도_새_명령을_받으면_그대로_따른다()
+        {
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            var fort = field.SpawnBuilding(BuildingKind.PlainFort, 0, float2.zero);
+            var guard = Tough(field, UnitCatalog.Swordsman, 0, float2.zero);
+            var catapult = field.SpawnSiege(SiegeKind.Catapult, 1, new float2(0, -40f));
+            field.IssueAttack(new[] { catapult }, fort);
+            for (int i = 0; i < 1200 && !field.OrderOf(guard).Sally; i++) field.Tick();
+            Assert.That(field.OrderOf(guard).Sally, Is.True, "나가는 중");
+            field.IssueMove(new[] { guard }, new float2(0, 60f));
+            Assert.That(field.OrderOf(guard).Sally, Is.False);
+            for (int i = 0; i < 1800; i++) field.Tick();
+            Assert.That(field.PositionOf(guard).y, Is.GreaterThan(50f));
+        }
+
+        [Test]
         public void 이동_명령으로_행군_중인_부대는_앞을_돌리지_않는다()
         {
             using var field = new Battlefield(new TerrainMap(100, 100, 2f));

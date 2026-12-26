@@ -126,7 +126,7 @@ namespace PJ1.Presentation
             {
                 if (!em.Exists(e) || !em.HasComponent<UnitOrder>(e) || !em.HasComponent<UnitCore>(e)) continue;
                 var order = em.GetComponentData<UnitOrder>(e);
-                if (order.Kind == OrderKind.None || order.Joining) continue;   // 명령을 받지 않은 유닛 (서 있거나 부대로 가는 중)
+                if (order.Kind == OrderKind.None || order.Joining || order.Sally) continue;   // 명령을 받지 않은 유닛 (서 있거나, 부대로 가거나, 성으로 돌아가는 중)
                 var core = em.GetComponentData<UnitCore>(e);
                 Color role = Formation.RoleOf(core.Stats, core.TypeId) switch
                 {

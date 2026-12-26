@@ -60,7 +60,7 @@ namespace PJ1.Tests
             Assert.That(PointVictoryRules.Leader(new[] { 0, 0 }), Is.EqualTo(-1), "요충지가 너무 적은 맵");
         }
 
-        /// <summary>요충지 3곳 중 2곳에 팀 0 이 5기씩 서 있는 판.</summary>
+        /// <summary>요충지 3곳 중 2곳에 팀 0 의 부대가 하나씩 서 있는 판 (부대 밖 병력은 먼 부대로 합류하러 떠난다).</summary>
         static Battlefield Held(bool on)
         {
             var points = new[] { -60f, 0f, 60f }.Select((x, i) => new StrategicPoint(i, StrategicKind.Pass, new float2(x, 40), 1)).ToList();
@@ -70,8 +70,9 @@ namespace PJ1.Tests
                 field.StartEconomy(t);
                 field.SpawnBuilding(BuildingKind.CommandCenter, t, new float2(t == 0 ? -150 : 150, -150));
             }
-            foreach (float x in new[] { -60f, 0f })
-                for (int i = 0; i < StrategicPoints.HoldMinUnits; i++) field.Spawn(UnitCatalog.Swordsman, 0, new float2(x + i * 1.5f, 40));
+            foreach (var (x, squad) in new[] { (-60f, 0), (0f, 1) })
+                for (int i = 0; i < StrategicPoints.HoldMinUnits; i++)
+                    field.SquadsOf(0).EnlistNew(field.Spawn(UnitCatalog.Swordsman, 0, new float2(x + i * 1.5f, 40)), s => s.Index == squad);
             return field;
         }
 

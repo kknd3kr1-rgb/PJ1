@@ -39,6 +39,7 @@ namespace PJ1.Simulation
             foreach (var (building, position, team, entity) in SystemAPI.Query<RefRO<Building>, RefRO<Position>, RefRO<Team>>().WithEntityAccess())
                 if (building.ValueRO.Complete && EconomyRules.IsFort(building.ValueRO.Kind))
                     forts.Add(new FortInfo { Entity = entity, Position = position.ValueRO.Value, Radius = building.ValueRO.Radius, Team = team.ValueRO.Value });
+            if (forts.Length > 0) FindBesiegers(ref state, forts.AsArray(), context.Terrain);
 
             state.Dependency = new UpdateJob
             {
@@ -115,6 +116,36 @@ namespace PJ1.Simulation
             public float2 Position;
             public float Radius;
             public byte Team;
+
+            /// <summary>이 성(또는 목책 안의 우리 건물)을 쏘고 있는 적 투석기 가운데 성에 가장 가까운 것. 없으면 Entity.Null.</summary>
+            public Entity Besieger;
+            public float BesiegerDistance;
+        }
+
+        /// <summary>성마다 자기를 쏘는 투석기를 찾는다 (성 지키는 병력이 나가 싸울 대상, 사용자 결정 2026-12-26).</summary>
+        void FindBesiegers(ref SystemState state, NativeArray<FortInfo> forts, in TerrainGrid terrain)
+        {
+            foreach (var (core, combat, start, team, health, entity) in
+                     SystemAPI.Query<RefRO<UnitCore>, RefRO<UnitCombat>, RefRO<TickStart>, RefRO<Team>, RefRO<Health>>().WithEntityAccess())
+            {
+                if (core.ValueRO.TypeId != SiegeRules.CatapultTypeId || !(health.ValueRO.Value > 0f)) continue;
+                var target = combat.ValueRO.Target;
+                if (target == Entity.Null || !SystemAPI.HasComponent<Building>(target) || !SystemAPI.HasComponent<TickStart>(target)) continue;
+                var at = SystemAPI.GetComponent<TickStart>(target).Value;
+                byte owner = SystemAPI.GetComponent<Team>(target).Value;
+                float radius = EconomyRules.AttackRadius(SystemAPI.GetComponent<Building>(target), terrain.CellSize);
+                if (owner == team.ValueRO.Value || !UnitTargeting.InRange(terrain, start.ValueRO.Value, core.ValueRO.Stats, at, radius)) continue;
+                for (int i = 0; i < forts.Length; i++)
+                {
+                    var fort = forts[i];
+                    if (fort.Team != owner || math.distance(at, fort.Position) > fort.Radius) continue;
+                    float distance = math.distance(start.ValueRO.Value, fort.Position);
+                    if (fort.Besieger != Entity.Null && distance >= fort.BesiegerDistance) continue;
+                    fort.Besieger = entity;
+                    fort.BesiegerDistance = distance;
+                    forts[i] = fort;
+                }
+            }
         }
 
         static void Reveal(EntityManager em, Entity unit)
@@ -182,6 +213,7 @@ namespace PJ1.Simulation
                 }
                 else
                 {
+                    if (order.Kind == OrderKind.None) UpdateSally(ref order, ref combat, core, team.Value, start.Value);
                     var target = WallInstead(ref combat, core, start.Value, CurrentTarget(self, ref combat, order, core, team.Value, start.Value));
                     bool holding = HoldsFort(order, core, team.Value, start.Value, out var fort) && !combat.TargetIsManual;
                     if (holding && target != Entity.Null) target = ReachFromFort(ref combat, core, team.Value, start.Value, fort, target);
@@ -269,8 +301,46 @@ namespace PJ1.Simulation
             bool HoldsFort(in UnitOrder order, in UnitCore core, byte myTeam, float2 start, out FortInfo fort)
             {
                 fort = default;
-                if (order.Kind != OrderKind.None || core.Stats.Siege != SiegeKind.None) return false;
+                if (order.Kind != OrderKind.None || order.Sally || core.Stats.Siege != SiegeKind.None) return false;
                 return InOwnFort(myTeam, start, out fort);
+            }
+
+            /// <summary>
+            /// 성 지키기의 예외 (사용자 결정 2026-12-26): 우리 성을 쏘는 투석기가 있으면 성 안의 전투 병력이 나가 싸운다.
+            /// 목책에서 칠 수 있는 적과 싸우는 중이면 그 적부터 잡는다. 투석기가 없어지면 바로 닿는 적하고만 싸우고,
+            /// 대상이 없어지면 <c>Battlefield.UpdateSallies</c> 가 나온 자리로 돌려보낸다.
+            /// </summary>
+            void UpdateSally(ref UnitOrder order, ref UnitCombat combat, in UnitCore core, byte myTeam, float2 start)
+            {
+                if (order.Sally)
+                {
+                    if (!InOwnFort(myTeam, order.Slot, out var home)) { order.Sally = false; return; }   // 성이 무너지거나 빼앗김: 여느 병력처럼 싸운다
+                    if (!Besieged(home, combat) && IsValidTarget(combat.Target, myTeam) && !InRangeNow(core, start, combat.Target))
+                    {
+                        combat.Target = Entity.Null;
+                        combat.SearchTimer = UnitCombatRules.NextSearchDelay(Tick, core.TeamIndex);
+                    }
+                    return;
+                }
+                if (combat.TargetIsManual || order.Joining || !SquadRules.CanSally(core) || !InOwnFort(myTeam, start, out var fort) || !Besieged(fort, combat)) return;
+                if (IsValidTarget(combat.Target, myTeam) && CanReachFromFort(core.Stats, start, fort, combat.Target)) return;
+                order.Sally = true;
+                order.Slot = start;   // 돌아올 자리
+                UnitCombatRules.SetAutoTarget(ref combat, fort.Besieger);
+            }
+
+            static bool Besieged(in FortInfo fort, in UnitCombat combat) => fort.Besieger != Entity.Null && !combat.Ignored.Contains(fort.Besieger);
+
+            bool InRangeNow(in UnitCore core, float2 start, Entity target)
+                => UnitTargeting.InRange(Terrain, start, core.Stats, Starts[target].Value, AttackRadius(target, TargetStats(target)));
+
+            /// <summary>나가 싸우는 병력의 다음 적: 시야 안의 적 유닛(호위), 없으면 투석기. 투석기가 없으면 바로 닿는 적만.</summary>
+            Entity SallyTarget(in UnitOrder order, in UnitCombat combat, in UnitCore core, byte myTeam, float2 start, float sight)
+            {
+                bool besieged = InOwnFort(myTeam, order.Slot, out var home) && Besieged(home, combat);
+                var near = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, sight, TargetFilter.Enemy, myTeam, combat.Ignored, core.Stats);
+                if (besieged) return near != Entity.Null ? near : home.Besieger;
+                return near != Entity.Null && InRangeNow(core, start, near) ? near : Entity.Null;
             }
 
             bool InOwnFort(byte myTeam, float2 at, out FortInfo fort)
@@ -362,6 +432,14 @@ namespace PJ1.Simulation
                     // 숲에 숨은 정찰대는 먼저 덤비지 않는다 (맞거나 명령받으면 움직임)
                     if (Stealths[self].Concealed && order.Kind != OrderKind.AttackMove) return Entity.Null;
 
+                    if (order.Sally && order.Kind == OrderKind.None)
+                    {
+                        target = SallyTarget(order, combat, core, myTeam, start, Sight(self, core.Stats, start));
+                        if (target != Entity.Null) UnitCombatRules.SetAutoTarget(ref combat, target);
+                        else combat.SearchTimer = UnitCombatRules.NextSearchDelay(Tick, core.TeamIndex);
+                        return target;
+                    }
+
                     // 공격 이동 중이면 시야 안만, 이미 싸운 유닛은 남은 적이 어디 있든 찾아간다
                     // 요충지 주둔 병력은 시야 안만 (멀리 쫓아가 요충지를 비우지 않게)
                     // 자기 성을 지키는 병력도 시야 안만 (시야에 없으면 성에서 닿는 적)
@@ -388,6 +466,7 @@ namespace PJ1.Simulation
                     {
                         combat.RetargetTimer = UnitCombatRules.RetargetInterval;
                         var nearest = FindNearestEnemy(combat, core.Stats, myTeam, start, Sight(self, core.Stats, start));
+                        if (order.Sally && Buildings.HasComponent(nearest)) nearest = Entity.Null;   // 투석기를 잡으러 가다 건물로 새지 않는다
                         // 더 가까운 적으로 바꾼다. 건물을 치던 중이면 적 유닛이 보이는 대로 그쪽으로
                         bool unitOverBuilding = Buildings.HasComponent(target) && !Buildings.HasComponent(nearest);
                         if (nearest != Entity.Null && nearest != target

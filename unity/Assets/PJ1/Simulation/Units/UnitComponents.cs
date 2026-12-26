@@ -172,6 +172,12 @@ namespace PJ1.Simulation
         /// </summary>
         public bool Joining;
 
+        /// <summary>
+        /// 우리 성을 쏘는 투석기를 잡으러 성에서 나온 중 (설계 6장 "성 지키기"). <see cref="Slot"/> = 나온 자리.
+        /// Kind 가 None 이면 나가 싸우는 중, AttackMove 면 돌아가는 중. 새 명령을 받거나 돌아오면 풀린다.
+        /// </summary>
+        public bool Sally;
+
         public static UnitOrder Idle(int teamIndex) => new UnitOrder
         {
             Kind = OrderKind.None,

@@ -617,6 +617,7 @@ namespace PJ1.Simulation
                 UpdateBuildings(SimTime.TickSeconds * EconomyRules.UpdateIntervalTicks);
                 UpdateRoads(SimTime.TickSeconds * EconomyRules.UpdateIntervalTicks);
             }
+            if (TickNumber % EconomyRules.SupplyIntervalTicks == SallyPhase) UpdateSallies();   // 투석기를 잡으러 나간 병력 돌려보내기
             // 부대 정리·정찰 팀 정리·보급 판정은 같은 0.5초 주기지만 서로 다른 틱에 돌려 한 틱에 몰려 튀지 않게 한다
             // (테스트 세션 측정 2026-12-23: 한 틱에 모으면 4팀×2,000기에서 +4.3~5.9ms). 다른 주기 일(경제 0·6·12·18·24, 시야 1·11·21,
             // 주둔 2, 부대 앞 4, 승패 5)과도 겹치지 않는 위상.

@@ -72,6 +72,13 @@ namespace PJ1.Simulation
     /// <summary>부대 운용 규칙 수치 (사용자 결정 2026-12-16 부대 단위 운용, 수치는 임시값).</summary>
     public static class SquadRules
     {
+        /// <summary>우리 성을 쏘는 투석기를 잡으러 성에서 나가는 유닛인지 (전투 병력만: 일꾼·보급 수레·정찰대·공성 병기는 남는다).</summary>
+        public static bool CanSally(in UnitCore core)
+            => core.TypeId != WorkerTypeId && core.TypeId != SupplyCartRules.TypeId && !core.Stats.IsScout && core.Stats.Siege == SiegeKind.None;
+
+        /// <summary>일꾼의 병종 번호 (<see cref="UnitCatalog.Worker"/>. Burst 안에서는 병종 목록을 읽을 수 없어 상수로 둔다, 시험이 같은지 본다).</summary>
+        public const int WorkerTypeId = 13;
+
         /// <summary>사령부 근처로 보는 거리 (<see cref="Battlefield.NearHome"/>, AI 판단용). 편입은 부대 위치를 따지지 않는다 (사용자 결정 2026-12-26).</summary>
         public const float HomeRadius = 40f;
 
