@@ -166,6 +166,12 @@ namespace PJ1.Simulation
         /// <summary>이 틱 전까지는 새 명령을 받지 않는다 (후퇴를 시작한 뒤 <see cref="SquadRules.RetreatLockSeconds"/> 초).</summary>
         public int CommandLockTick;
 
+        /// <summary>
+        /// 편입된 뒤 부대로 가는 중 (<see cref="Battlefield.IsJoining"/>): 사거리 안의 적 유닛하고만 싸우고 쫓지 않는다.
+        /// 부대에 닿거나 새 명령을 받으면 풀린다. 길이 막혀 멈추면 남아 있어 다시 보낸다.
+        /// </summary>
+        public bool Joining;
+
         public static UnitOrder Idle(int teamIndex) => new UnitOrder
         {
             Kind = OrderKind.None,

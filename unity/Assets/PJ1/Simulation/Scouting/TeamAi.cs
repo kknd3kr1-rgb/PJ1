@@ -438,7 +438,7 @@ namespace PJ1.Simulation
             foreach (var p in known)
             {
                 // 이미 있는 병력과 가는 중인 병력
-                var here = own.Where(u => !u.Stats.IsScout && !_defending.Contains(u.Entity) && math.distancesq(u.Position, p.Position) <= r2).Take(GarrisonSize).ToList();
+                var here = own.Where(u => !u.Stats.IsScout && !u.Order.Joining && !_defending.Contains(u.Entity) && math.distancesq(u.Position, p.Position) <= r2).Take(GarrisonSize).ToList();
                 foreach (var u in here) garrison[u.Entity] = p.Position;
                 int present = here.Count;
                 if (!_garrisonOrders.TryGetValue(p.Index, out var sent)) _garrisonOrders[p.Index] = sent = new List<Entity>();
@@ -492,7 +492,7 @@ namespace PJ1.Simulation
                 if (roster.SquadOf(u.Entity) is int s)
                 {
                     if (!seen.Add(s) || IsResting(roster.Squads[s])) continue;   // 후퇴한 부대는 잠시 쉰다
-                    var members = roster.Squads[s].Units.Where(mine.ContainsKey).Select(e => mine[e]).ToList();
+                    var members = roster.Squads[s].Units.Where(mine.ContainsKey).Select(e => mine[e]).Where(m => !m.Order.Joining).ToList();   // 부대로 가는 중인 병력은 닿은 뒤에
                     if (members.Count(m => idleSet.Contains(m.Entity)) * 2 < members.Count) continue;   // 부대 대부분이 싸우거나 가는 중
                     result.AddRange(members.Where(m => !IsWorker(m) && !m.Strategy.AutoExplore && !_huntTargetOf.ContainsKey(m.Entity)));
                 }

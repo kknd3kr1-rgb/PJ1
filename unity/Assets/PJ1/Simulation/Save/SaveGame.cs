@@ -19,7 +19,7 @@ namespace PJ1.Simulation
     public static class SaveGame
     {
         /// <summary>저장 형식 번호. 다르면 불러오지 않는다.</summary>
-        public const int Version = 4;   // 4: 결과 화면 통계 (2026-12-26)
+        public const int Version = 5;   // 4: 결과 화면 통계 (2026-12-26), 5: 합류 중 표시 UnitOrder.Joining (2026-12-26)
         const int Magic = 0x53314A50;   // "PJ1S"
 
         public static byte[] Save(PlaySession session) => Pack(Capture(session));

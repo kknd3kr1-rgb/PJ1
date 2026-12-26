@@ -877,6 +877,7 @@ namespace PJ1.Tests
 
             // 서쪽에서 동쪽으로 병영을 가로지르는 이동: 바닥을 밟지 않고 돌아간다
             var walker = field.Spawn(UnitCatalog.Swordsman, 0, new float2(-20, 0));
+            field.SquadsOf(0).EnlistNew(walker, s => s.Index == 1);   // 따로 둔다: 미지정이면 도착한 뒤 standing 의 부대로 편입되어 되돌아간다
             field.IssueMove(new[] { walker }, new float2(20, 0));
             for (int i = 0; i < 60 * 20; i++)
             {

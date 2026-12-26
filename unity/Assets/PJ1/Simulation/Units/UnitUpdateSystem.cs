@@ -180,6 +180,14 @@ namespace PJ1.Simulation
                 else
                 {
                     var target = WallInstead(ref combat, core, start.Value, CurrentTarget(self, ref combat, order, core, team.Value, start.Value));
+                    if (order.Joining && target != Entity.Null && !CanFightWhileJoining(core, start.Value, target))
+                    {
+                        // 부대로 가는 길: 닿지 않는 적은 쫓지 않고 계속 간다
+                        combat.Target = Entity.Null;
+                        combat.TargetIsManual = false;
+                        combat.SearchTimer = UnitCombatRules.NextSearchDelay(Tick, core.TeamIndex);
+                        target = Entity.Null;
+                    }
                     if (target != Entity.Null)
                     {
                         UpdateCombat(self, ref position.Value, ref facing.Value, ref motion, ref combat, core, team.Value, start.Value, target);
@@ -202,13 +210,22 @@ namespace PJ1.Simulation
                             order.PatrolSlot = hereSlot;
                             order.PatrolFlow = hereFlow;
                         }
-                        else UnitCombatRules.ClearOrders(ref order, ref combat);
+                        else
+                        {
+                            bool joining = order.Joining;   // 합류를 마쳤는지는 Battlefield.UpdateJoining 이 정한다
+                            UnitCombatRules.ClearOrders(ref order, ref combat);
+                            order.Joining = joining;
+                        }
                     }
                 }
 
                 if (!motion.IsMoving) motion.RunDistance = 0f;
                 else combat.Setup = 0f;   // 투석기는 움직이면 다시 세워야 한다
             }
+
+            /// <summary>합류 중에 싸울 적: 지금 자리에서 바로 닿는 적 유닛만 (건물은 지나친다).</summary>
+            bool CanFightWhileJoining(in UnitCore core, float2 start, Entity target)
+                => Cores.HasComponent(target) && UnitTargeting.InRange(Terrain, start, core.Stats, Starts[target].Value, Cores[target].Stats.Radius);
 
             bool IsValidTarget(Entity target, byte myTeam)
                 => target != Entity.Null && (Cores.HasComponent(target) || Buildings.HasComponent(target))
@@ -289,7 +306,7 @@ namespace PJ1.Simulation
 
                     // 공격 이동 중이면 시야 안만, 이미 싸운 유닛은 남은 적이 어디 있든 찾아간다
                     // 요충지 주둔 병력은 시야 안만 (멀리 쫓아가 요충지를 비우지 않게)
-                    float range = order.Kind != OrderKind.AttackMove && combat.HasEngaged && !Strategies[self].HasGarrison
+                    float range = order.Kind != OrderKind.AttackMove && combat.HasEngaged && !order.Joining && !Strategies[self].HasGarrison
                         ? float.MaxValue : Sight(self, core.Stats, start) * AlertScale(self, order, myTeam, start);
                     target = FindNearestEnemy(combat, core.Stats, myTeam, start, range);
                     if (target != Entity.Null) UnitCombatRules.SetAutoTarget(ref combat, target);

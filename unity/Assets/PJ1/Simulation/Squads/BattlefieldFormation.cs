@@ -164,9 +164,7 @@ namespace PJ1.Simulation
             var list = units.Where(IsAlive).ToList();
             if (list.Count == 0) return;
             var (squads, rest) = SplitBySquad(team, list);
-            var center = float2.zero;
-            foreach (var u in list) center += PositionOf(u);
-            center /= list.Count;
+            var center = Center(WithoutJoiners(list));   // 부대로 가는 중인 병력 쪽으로 자리가 밀리지 않게
             if (squads.Count + (rest.Count > 0 ? 1 : 0) <= 1)
             {
                 if (squads.Count == 1) squads[0].Formation = kind;

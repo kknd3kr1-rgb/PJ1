@@ -750,7 +750,7 @@ namespace PJ1.Simulation
                 var at = info.Position + new float2((k - (count - 1) * 0.5f) * 1.2f, -(b.Radius + 2f));
                 var trained = Spawn(type, info.Team, at, new float2(0f, -1f));
                 if (_economies.TryGetValue(info.Team, out var owner)) owner.UnitsTrained++;
-                EnlistNewUnit(trained, info.Entity);   // 사령부 근처 부대로 자동 편입해 뛰어간다 (부대 단위 운용)
+                EnlistNewUnit(trained, info.Entity);   // 부대에 자동 편입해 그 부대로 뛰어간다 (부대 단위 운용)
             }
             b.Training = -1;
             b.TrainElapsed = 0f;
@@ -853,6 +853,8 @@ namespace PJ1.Simulation
             }
             var stateOf = new int[count];
             var squadStats = new (int Members, int Out, int InSupply, int AtFort, int Fort)[states];
+            var joining = JoiningUnits();   // 부대로 가는 중인 병력: 앞 부대가 보급 밖인지 볼 때 뺀다
+            var joinStats = joining != null ? new (int Members, int InSupply)[states] : null;
             var activeSquads = new List<(byte Team, Squad Squad, int State)>();
             for (int i = 0; i < count; i++)
             {
@@ -874,6 +876,11 @@ namespace PJ1.Simulation
                     activeSquads.Add((team, roster.Squads[si], state));
                 }
                 st.Members++;
+                if (joining != null && joining.Contains(entities[i]))
+                {
+                    joinStats[state].Members++;
+                    if (!isOut[i]) joinStats[state].InSupply++;
+                }
                 if (isOut[i]) st.Out++;
                 else st.InSupply++;
                 if (fortOf[i] >= 0)
@@ -903,7 +910,8 @@ namespace PJ1.Simulation
             {
                 var st = squadStats[state];
                 var economy = _economies[team];
-                squad.BeyondSupply = st.InSupply * 2 < st.Members && !(st.Fort >= 0 && st.AtFort * 2 >= st.Members);
+                var (walking, walkingIn) = joinStats != null ? joinStats[state] : default;
+                squad.BeyondSupply = (st.InSupply - walkingIn) * 2 < st.Members - walking && !(st.Fort >= 0 && st.AtFort * 2 >= st.Members);
                 float need = st.Out * EconomyRules.SupplyFoodPerSecond * elapsed;
                 float paid = math.min(need, squad.Food);
                 squad.Food -= paid;

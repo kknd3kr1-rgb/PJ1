@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using PJ1.Simulation;
@@ -6,7 +7,7 @@ using Unity.Mathematics;
 
 namespace PJ1.Tests
 {
-    /// <summary>부대 단위 운용 1차: 사령부 근처 부대로 자동 편입, 부대 식량, 산성 창고 충전 (docs/game-design.md 9장·6장).</summary>
+    /// <summary>부대 단위 운용 1차: 부대 위치와 상관없이 자동 편입, 부대 식량, 산성 창고 충전 (docs/game-design.md 9장·6장).</summary>
     public class SquadSupplyTests
     {
         static void Run(Battlefield field, float seconds) => ScoutHelpers.Run(field, seconds);
@@ -50,40 +51,150 @@ namespace PJ1.Tests
             Assert.That(field.SquadsOf(0).Squads[0].Count, Is.EqualTo(0));
         }
 
-        [Test]
-        public void 멀리_나간_부대로는_편입되지_않고_사령부_근처_부대로_간다()
+        /// <summary>F1 부대 (검병 n 기)를 at 근처에 세운다.</summary>
+        static Entity[] Squad(Battlefield field, int index, float2 at, int n)
         {
-            var (field, barracks) = Home();
-            using var _ = field;
-            var roster = field.SquadsOf(0);
-            var away = field.Spawn(UnitCatalog.Swordsman, 0, new float2(80, 80));   // F1 부대는 멀리 나가 있다
-            roster.EnlistNew(away, s => s.Index == 0);
-            field.Stop(new[] { away });
-            TrainAndWait(field, barracks, UnitCatalog.Swordsman, 1);
-            Assert.That(roster.Squads[0].Count, Is.EqualTo(1), "멀리 있는 F1 은 안 받음");
-            Assert.That(roster.Squads[1].Count, Is.EqualTo(EconomyRules.BatchSize), "사령부 근처(빈) F2 로");
+            var units = Enumerable.Range(0, n).Select(i => field.Spawn(UnitCatalog.Swordsman, 0, at + new float2(i * 1.5f, 0f))).ToArray();
+            foreach (var u in units) field.SquadsOf(0).EnlistNew(u, s => s.Index == index);
+            field.Stop(units);
+            return units;
         }
 
         [Test]
-        public void 받을_부대가_없으면_미지정으로_기다렸다가_부대가_돌아오면_편입된다()
+        public void 멀리_나간_부대에도_편입되어_걸어가_합류한다()
         {
             var (field, barracks) = Home();
             using var _ = field;
-            var roster = field.SquadsOf(0);
-            for (int i = 0; i < roster.Squads.Count; i++)   // 모든 부대를 멀리 내보냄
+            var squad = field.SquadsOf(0).Squads[0];
+            var front = Squad(field, 0, new float2(70, 70), 4);
+            TrainAndWait(field, barracks, UnitCatalog.Swordsman, 1);
+            Assert.That(squad.Count, Is.EqualTo(4 + EconomyRules.BatchSize), "멀리 있는 F1 이 받음");
+            var recruits = squad.Units.Skip(4).ToList();
+            Assert.That(recruits.All(field.IsJoining), Is.True, "가는 중");
+            Assert.That(math.distance(field.SquadCenter(squad).Value, new float2(72, 70)), Is.LessThan(3f), "부대 중심은 먼저 있던 부대원 자리");
+
+            Run(field, 90f);
+            Assert.That(recruits.Any(field.IsJoining), Is.False, "합류를 마침");
+            foreach (var u in recruits)
+                Assert.That(math.distance(field.PositionOf(u), new float2(72, 70)), Is.LessThan(SquadRules.JoinRadius + 3f));
+            foreach (var u in front) Assert.That(math.distance(field.PositionOf(u), new float2(72, 70)), Is.LessThan(8f), "앞 부대는 자리를 지킴");
+        }
+
+        [Test]
+        public void 부대_명령은_모인_부대원만_받고_합류한_병력은_닿은_뒤_따른다()
+        {
+            var (field, barracks) = Home();
+            using var _ = field;
+            var squad = field.SquadsOf(0).Squads[0];
+            var front = Squad(field, 0, new float2(60, 0), 4);
+            TrainAndWait(field, barracks, UnitCatalog.Swordsman, 1);
+            var recruit = squad.Units[4];
+            field.IssueMoveKeepingFormation(0, squad.Units.ToList(), new float2(60, 60));
+            Assert.That(front.All(u => field.OrderOf(u).Kind == OrderKind.Move), Is.True);
+            Assert.That(field.IsJoining(recruit), Is.True, "새 병력은 계속 부대로 감");
+            Assert.That(math.distance(field.OrderOf(front[0]).Slot, new float2(60, 60)), Is.LessThan(6f));
+
+            Run(field, 120f);
+            Assert.That(field.IsJoining(recruit), Is.False);
+            Assert.That(math.distance(field.PositionOf(recruit), new float2(60, 60)), Is.LessThan(SquadRules.JoinRadius + 3f), "옮겨 간 부대를 따라가 합류");
+        }
+
+        [Test]
+        public void 닿은_병력은_부대의_지금_명령을_이어받는다()
+        {
+            var (field, _) = Home();
+            using var __ = field;
+            var squad = field.SquadsOf(0).Squads[0];
+            Squad(field, 0, new float2(-60, -40), 4);
+            var late = field.Spawn(UnitCatalog.Swordsman, 0, new float2(-60, -46));   // 부대 가까이에서 기다리던 병력
+            field.IssueAttackMove(squad.Units.ToList(), new float2(60, -40));
+            Run(field, 1f);
+            Assert.That(field.SquadsOf(0).SquadOf(late), Is.EqualTo(0));
+            Assert.That(field.IsJoining(late), Is.False);
+            var order = field.OrderOf(late);
+            Assert.That(order.Kind, Is.EqualTo(OrderKind.AttackMove));
+            Assert.That(math.distance(order.Slot, new float2(60, -40)), Is.LessThan(SquadRules.JoinRadius + 3f));
+        }
+
+        /// <summary>
+        /// 새 병력이 (0,-80) 부대로 가는 발자취와, 가는 동안 적과 가장 가까웠던 거리. enemy 면 길 옆 13m 줄을 따라 적이 마주 지나간다
+        /// (이동 명령이라 덤비지 않고, 앞 부대의 시야에는 들지 않는다).
+        /// </summary>
+        static (List<float2> Path, float Closest) JoinPath(bool enemy)
+        {
+            var (field, barracks) = Home();
+            using var _ = field;
+            var squad = field.SquadsOf(0).Squads[0];
+            Squad(field, 0, new float2(0, -80), 4);
+            TrainAndWait(field, barracks, UnitCatalog.Swordsman, 1);
+            var recruits = squad.Units.Skip(4).ToList();
+            var foe = enemy ? field.Spawn(UnitCatalog.Hammerman, 1, new float2(13, -50)) : Entity.Null;
+            if (enemy) field.IssueMove(new[] { foe }, new float2(13, 95));
+            var path = new List<float2>();
+            float closest = float.MaxValue;
+            for (int i = 0; i < 60 * 60 && recruits.Any(field.IsJoining); i++)
             {
-                var u = field.Spawn(UnitCatalog.Swordsman, 0, new float2(80, -80 + i * 4));
-                roster.EnlistNew(u, s => s.Index == i);
-                field.Stop(new[] { u });
+                field.Tick();
+                foreach (var u in recruits)
+                {
+                    path.Add(field.PositionOf(u));
+                    if (enemy) closest = math.min(closest, math.distance(field.PositionOf(u), field.PositionOf(foe)));
+                }
             }
+            Assert.That(recruits.Any(field.IsJoining), Is.False, "부대에 닿음");
+            return (path, closest);
+        }
+
+        [Test]
+        public void 합류하는_길에_닿지_않는_적은_쫓지_않는다()
+        {
+            var (calm, _) = JoinPath(enemy: false);
+            var (passed, closest) = JoinPath(enemy: true);
+            Assert.That(closest, Is.LessThan(UnitCatalog.Swordsman.Stats.SightRange), "적이 시야 안을 지나감");
+            Assert.That(passed.Count, Is.EqualTo(calm.Count), "적이 없을 때와 같은 때에 닿음");
+            float off = 0f;
+            for (int i = 0; i < calm.Count; i++) off = math.max(off, math.distance(calm[i], passed[i]));
+            Assert.That(off, Is.LessThan(0.5f), "적이 없을 때와 같은 길로 감");
+        }
+
+        [Test]
+        public void 부대가_모두_가득_차면_미지정으로_기다렸다가_자리가_나면_편입된다()
+        {
+            var (field, barracks) = Home(food: 20000f);
+            using var _ = field;
+            var roster = field.SquadsOf(0);
+            for (int i = 0; i < roster.Squads.Count; i++)   // 창병 자리가 없는 프리셋으로 모든 부대를 막는다
+                roster.SetPreset(i, SquadPreset.Of(new SquadSlot("swordsman", 100)));
             TrainAndWait(field, barracks, UnitCatalog.Spearman, 1);
-            var waiting = roster.Unassigned.Where(u => field.TypeOf(u).Id == UnitCatalog.Spearman.Id).ToList();
+            var waiting = roster.Unassigned.ToList();
             Assert.That(waiting.Count, Is.EqualTo(EconomyRules.BatchSize), "미지정으로 대기");
 
-            var f4 = roster.Squads[4].Units[0];
-            field.IssueMove(new[] { f4 }, new float2(10, -10));   // F5 부대가 돌아옴
-            Run(field, 40f);
-            Assert.That(roster.SquadOf(waiting[0]), Is.EqualTo(4));
+            Squad(field, 4, new float2(70, 70), 1);
+            roster.SetPreset(4, SquadPreset.Of(new SquadSlot("swordsman", 100), new SquadSlot("spearman", 100)));   // 멀리 있는 F5 에 자리가 남
+            Run(field, 1f);
+            foreach (var u in waiting)
+            {
+                Assert.That(roster.SquadOf(u), Is.EqualTo(4));
+                Assert.That(field.IsJoining(u), Is.True, "멀리 있는 부대로 걸어감");
+                Assert.That(field.OrderOf(u).Kind, Is.EqualTo(OrderKind.AttackMove));
+            }
+        }
+
+        [Test]
+        public void AI_의_앞_부대는_새_병력이_오는_중이어도_공격_명령을_받는다()
+        {
+            var (field, barracks) = Home();
+            using var _ = field;
+            var squad = field.SquadsOf(0).Squads[0];
+            var front = Squad(field, 0, new float2(60, 60), 4);
+            var recruits = Enumerable.Range(0, TeamAi.AttackArmySize - 4).Select(i => field.Spawn(UnitCatalog.Swordsman, 0, new float2(-12 + i * 1.5f, 24))).ToList();
+            field.Spawn(UnitCatalog.Swordsman, 1, new float2(90, -60));
+            Run(field, 1f);
+            Assert.That(recruits.All(field.IsJoining), Is.True, "기다리던 병력이 앞 부대로 감 (가는 병력이 더 많음)");
+
+            new TeamAi(field, 0).Think();
+            Assert.That(front.All(u => field.OrderOf(u).Kind == OrderKind.AttackMove), Is.True, "앞 부대가 묶이지 않음");
+            Assert.That(recruits.All(field.IsJoining), Is.True, "가는 병력은 계속 부대로 감");
         }
 
         [Test]

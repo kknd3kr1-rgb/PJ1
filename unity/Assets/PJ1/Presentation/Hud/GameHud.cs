@@ -842,7 +842,7 @@ namespace PJ1.Presentation
             if (_cursorHint != null && Mouse.current != null)
             {
                 var g = Gui(Mouse.current.position.ReadValue());
-                GUI.Label(new Rect(g.x + 18f, g.y + 8f, 420f * Scale, 26f * Scale), _cursorHint, _label);
+                HudArt.FloatingLabel(new Rect(g.x + 18f, g.y + 8f, 420f * Scale, 26f * Scale), _cursorHint, _label);
             }
         }
 
@@ -859,7 +859,7 @@ namespace PJ1.Presentation
             byte me = _game.PlayerTeam;
             var r = TopRect;
             if (!f.GameOver && f.DefeatCountdown(me) is float left)
-                GUI.Label(new Rect(r.width * 0.5f - 260f * Scale, r.height + 6f * Scale, 520f * Scale, 26f * Scale),
+                HudArt.FloatingLabel(new Rect(r.width * 0.5f - 260f * Scale, r.height + 6f * Scale, 520f * Scale, 26f * Scale),
                     $"<color=#ff7060>사령부가 없습니다: {Mathf.CeilToInt(Mathf.Max(0f, left))}초 안에 새 사령부를 짓기 시작하지 않으면 패배</color>", _lineCenter);
             switch (Result.ViewFor(f.GameOver))
             {
@@ -977,7 +977,7 @@ namespace PJ1.Presentation
                 if (type.StonePerSecond > 0f) queue += $"\n돌 초당 +{type.StonePerSecond:0.##}";
                 if (b.Kind == BuildingKind.Lodge) queue += $"\n완성된 숙소 수만큼 건물을 동시에 짓습니다 (최대 {EconomyRules.MaxLodges})";
                 if (TrainUnits(b.Kind) != null)
-                    queue += $"\n새 병력 → {RallyText(Field.RallySquadOf(_building))} 부대 (사령부 {SquadRules.HomeRadius:0}m 안 부대로만 편입, 없으면 대기)";
+                    queue += $"\n새 병력 → {RallyText(Field.RallySquadOf(_building))} 부대 (먼 부대는 걸어가 합류, 모두 가득 차면 대기)";
                 if (EconomyRules.IsFort(b.Kind))
                 {
                     var level = EconomyRules.Fortress(b.Level);

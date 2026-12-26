@@ -213,7 +213,7 @@ namespace PJ1.Simulation
             var idleSet = new HashSet<Entity>(idle.Select(u => u.Entity));
             foreach (var s in stores)
             {
-                var here = units.Where(u => u.Team == Team && !u.Stats.IsScout && !IsWorker(u) && !garrison.ContainsKey(u.Entity)
+                var here = units.Where(u => u.Team == Team && !u.Stats.IsScout && !u.Order.Joining && !IsWorker(u) && !garrison.ContainsKey(u.Entity)
                                             && !_forwardScouts.ContainsKey(u.Entity) && !_defending.Contains(u.Entity) && math.distancesq(u.Position, s.Position) <= r2)
                                 .OrderBy(u => math.distancesq(u.Position, s.Position)).ThenBy(u => u.Id).Take(FrontGuardSize).ToList();
                 foreach (var u in here)

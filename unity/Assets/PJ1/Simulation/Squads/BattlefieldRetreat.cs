@@ -31,8 +31,8 @@ namespace PJ1.Simulation
         /// <summary>후퇴 직후 명령 잠금이 풀렸는지.</summary>
         public bool IsCommandable(Entity unit) => EntityManager.GetComponentData<UnitOrder>(unit).CommandLockTick <= TickNumber;
 
-        /// <summary>명령을 받을 수 있는 (살아 있고 후퇴 잠금이 아닌) 유닛만.</summary>
-        List<Entity> Commandable(IEnumerable<Entity> units) => units.Where(u => IsAlive(u) && IsCommandable(u)).ToList();
+        /// <summary>명령을 받을 수 있는 (살아 있고 후퇴 잠금이 아닌) 유닛만. 부대로 가는 중인 병력은 뺀다 (<see cref="WithoutJoiners"/>).</summary>
+        List<Entity> Commandable(IEnumerable<Entity> units) => WithoutJoiners(units.Where(u => IsAlive(u) && IsCommandable(u)).ToList());
 
         /// <summary>부대가 다시 후퇴할 수 있을 때까지 남은 시간 (초, 0 이면 지금 가능).</summary>
         public float RetreatCooldownLeft(Squad squad) => math.max(0, squad.RetreatReadyTick - TickNumber) * SimTime.TickSeconds;
@@ -56,7 +56,7 @@ namespace PJ1.Simulation
             var roster = SquadsOf(team);
             if (roster == null || squadIndex < 0 || squadIndex >= roster.Squads.Count) return RetreatResult.Empty;
             var squad = roster.Squads[squadIndex];
-            var members = squad.Units.Where(IsAlive).ToList();
+            var members = WithoutJoiners(squad.Units.Where(IsAlive).ToList());
             if (members.Count == 0) return RetreatResult.Empty;
             if (TickNumber < squad.RetreatReadyTick) return RetreatResult.Cooldown;
             var center = Center(members);

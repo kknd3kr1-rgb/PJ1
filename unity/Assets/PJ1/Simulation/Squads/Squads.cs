@@ -72,8 +72,16 @@ namespace PJ1.Simulation
     /// <summary>부대 운용 규칙 수치 (사용자 결정 2026-12-16 부대 단위 운용, 수치는 임시값).</summary>
     public static class SquadRules
     {
-        /// <summary>새 병력은 완성된 사령부에서 이 거리 안에 있는 부대(빈 부대는 늘 해당)로만 편입된다.</summary>
+        /// <summary>사령부 근처로 보는 거리 (<see cref="Battlefield.NearHome"/>, AI 판단용). 편입은 부대 위치를 따지지 않는다 (사용자 결정 2026-12-26).</summary>
         public const float HomeRadius = 40f;
+
+        /// <summary>
+        /// 합류 (사용자 결정 2026-12-26, 임시값): 편입된 병력은 부대 중심에서 이 거리 안에 닿으면 부대 명령을 따른다.
+        /// 목적지는 부대가 이 거리나 남은 거리의 <see cref="JoinRefreshShare"/> 보다 멀리 옮겨 갔을 때만 다시 잡고,
+        /// 흐름장은 0.5초에 <see cref="JoinFlowsPerUpdate"/> 개까지만 만든다 (한 틱에 몰리지 않게).
+        /// </summary>
+        public const float JoinRadius = 12f, JoinRefreshShare = 0.25f;
+        public const int JoinFlowsPerUpdate = 2;
 
         /// <summary>
         /// 후퇴 (사용자 결정 2026-12-23, docs/game-design.md 13-16 A, 임시값): 반격 없이 가장 가까운 보급원으로 이동 속도 ×<see cref="RetreatSpeed"/>,
@@ -270,6 +278,7 @@ namespace PJ1.Simulation
                 if (HasRoom(squad, key))
                 {
                     Add(squad, unit, key);
+                    _field.StartJoining(unit, squad);
                     return true;
                 }
             return false;
@@ -317,7 +326,7 @@ namespace PJ1.Simulation
             if (freed) EnlistAllUnassigned();
         }
 
-        /// <summary>죽은 부대원만 뺀다 (미지정 채우기 없이, 자동 편입은 <see cref="Battlefield"/> 가 사령부 근처에서 한다).</summary>
+        /// <summary>죽은 부대원만 뺀다 (미지정 채우기 없이, 자동 편입은 <see cref="Battlefield"/> 가 한다).</summary>
         internal void RemoveDead(Squad squad)
         {
             for (int i = squad.Members.Count - 1; i >= 0; i--)
@@ -381,6 +390,7 @@ namespace PJ1.Simulation
             _squadOf.Remove(unit);
             squad.Food = Math.Min(squad.Food, squad.FoodCapacity);
             _field.SetFrontOfMember(unit, null);   // 부대를 떠나면 후방 판정 없음
+            _field.SetJoining(unit, false);
         }
     }
 

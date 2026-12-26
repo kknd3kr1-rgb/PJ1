@@ -125,7 +125,7 @@ namespace PJ1.Simulation
         bool AnyAttackMove()
         {
             foreach (var u in _field.UnitsOf(_team))
-                if (_field.OrderOf(u).Kind == OrderKind.AttackMove && !_field.OrderOf(u).Patrolling && IsSoldier(u)) return true;
+                if (_field.OrderOf(u).Kind == OrderKind.AttackMove && !_field.OrderOf(u).Patrolling && !_field.IsJoining(u) && IsSoldier(u)) return true;
             return false;
         }
 
