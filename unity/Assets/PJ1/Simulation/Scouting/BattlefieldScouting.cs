@@ -75,14 +75,18 @@ namespace PJ1.Simulation
             using var motions = _viewUnits.ToComponentDataArray<UnitMotion>(Allocator.Temp);
             using var stealths = _viewUnits.ToComponentDataArray<UnitStealth>(Allocator.Temp);
             using var strategies = _viewUnits.ToComponentDataArray<UnitStrategy>(Allocator.Temp);
+            // 번호만 정렬하고 사본은 한 번에 제자리에 담는다 (사본 하나가 408바이트라 목록째 정렬하면 옮기는 데만 몇 배가 든다)
+            var ids = new int[entities.Length];
+            var order = new int[entities.Length];
+            for (int i = 0; i < ids.Length; i++) { ids[i] = cores[i].Id; order[i] = i; }
+            System.Array.Sort(ids, order);
             var list = new List<UnitView>(entities.Length);
-            for (int i = 0; i < entities.Length; i++)
+            foreach (int i in order)
                 list.Add(new UnitView
                 {
                     Entity = entities[i], Position = positions[i].Value, Team = teams[i].Value, Core = cores[i], Order = orders[i],
                     Combat = combats[i], Motion = motions[i], Stealth = stealths[i], Strategy = strategies[i],
                 });
-            list.Sort((a, b) => a.Id.CompareTo(b.Id));
             _views = list;
             _viewsVersion = _version;
             return list;
