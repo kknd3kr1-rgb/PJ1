@@ -105,6 +105,9 @@ namespace PJ1.Simulation
             forts.Dispose();
         }
 
+        /// <summary>성 지키는 병력이 자기 시야 밖에서도 적을 알아채는 거리 (성 한가운데부터 m, 산성·평야 성채 망루 시야와 같은 값).</summary>
+        const float FortWatchRange = 32f;
+
         /// <summary>완성된 성 하나 (목책 안에 주인 팀 유닛이 있으면 성문이 닫혀 있다).</summary>
         struct FortInfo
         {
@@ -180,6 +183,8 @@ namespace PJ1.Simulation
                 else
                 {
                     var target = WallInstead(ref combat, core, start.Value, CurrentTarget(self, ref combat, order, core, team.Value, start.Value));
+                    bool holding = HoldsFort(order, core, team.Value, start.Value, out var fort) && !combat.TargetIsManual;
+                    if (holding && target != Entity.Null) target = ReachFromFort(ref combat, core, team.Value, start.Value, fort, target);
                     if (order.Joining && target != Entity.Null && !CanFightWhileJoining(core, start.Value, target))
                     {
                         // 부대로 가는 길: 닿지 않는 적은 쫓지 않고 계속 간다
@@ -190,7 +195,9 @@ namespace PJ1.Simulation
                     }
                     if (target != Entity.Null)
                     {
+                        var before = position.Value;
                         UpdateCombat(self, ref position.Value, ref facing.Value, ref motion, ref combat, core, team.Value, start.Value, target);
+                        if (holding && math.distance(position.Value, fort.Position) > fort.Radius) position.Value = before;   // 쫓다가 목책을 넘지 않는다
                         // 싸우느라 슬롯에서 멀어졌을 수 있으니 진척 기준을 다시 잡는다
                         order.BestDistance = float.MaxValue;
                         order.StallTime = 0f;
@@ -255,6 +262,58 @@ namespace PJ1.Simulation
                 return target;
             }
 
+            /// <summary>
+            /// 성 지키기 (사용자 결정 2026-12-24): 명령 없이 자기 팀의 완성된 성 안에 선 유닛은 성을 비우고 쫓아 나가지 않는다.
+            /// 직접 찍은 대상·이동·공격 이동 명령은 그대로 따른다. 공성 병기는 대상 고르는 규칙이 따로 있어 뺀다.
+            /// </summary>
+            bool HoldsFort(in UnitOrder order, in UnitCore core, byte myTeam, float2 start, out FortInfo fort)
+            {
+                fort = default;
+                if (order.Kind != OrderKind.None || core.Stats.Siege != SiegeKind.None) return false;
+                return InOwnFort(myTeam, start, out fort);
+            }
+
+            bool InOwnFort(byte myTeam, float2 at, out FortInfo fort)
+            {
+                for (int i = 0; i < Forts.Length; i++)
+                {
+                    fort = Forts[i];
+                    if (fort.Team == myTeam && math.distance(at, fort.Position) <= fort.Radius) return true;
+                }
+                fort = default;
+                return false;
+            }
+
+            /// <summary>성 안에서 칠 수 있는 대상이면 그대로, 아니면 성에 가장 가까운 칠 수 있는 적, 그것도 없으면 없음.</summary>
+            Entity ReachFromFort(ref UnitCombat combat, in UnitCore core, byte myTeam, float2 start, in FortInfo fort, Entity target)
+            {
+                if (CanReachFromFort(core.Stats, start, fort, target)) return target;
+                var near = NearestToFort(combat, core.Stats, myTeam, start, fort);
+                if (near != Entity.Null)
+                {
+                    UnitCombatRules.SetAutoTarget(ref combat, near);
+                    return near;
+                }
+                combat.Target = Entity.Null;
+                combat.SearchTimer = UnitCombatRules.NextSearchDelay(Tick, core.TeamIndex);
+                return Entity.Null;
+            }
+
+            /// <summary>성 안 어딘가에 서면 칠 수 있는 적 가운데 성에 가장 가까운 것 (자기 시야 밖이어도: 망루가 본다).</summary>
+            Entity NearestToFort(in UnitCombat combat, in UnitStats stats, byte myTeam, float2 start, in FortInfo fort)
+            {
+                float range = fort.Radius + stats.Radius + CombatRules.EffectiveRange(stats, Terrain.InfoAt(start), Terrain.InfoAt(start));
+                var near = FindNearestEnemy(combat, stats, myTeam, fort.Position, math.min(range, FortWatchRange));
+                return near != Entity.Null && CanReachFromFort(stats, start, fort, near) ? near : Entity.Null;
+            }
+
+            bool CanReachFromFort(in UnitStats stats, float2 start, in FortInfo fort, Entity target)
+            {
+                var at = Starts[target].Value;
+                float gap = math.distance(at, fort.Position) - fort.Radius - stats.Radius - AttackRadius(target, TargetStats(target));
+                return gap <= CombatRules.EffectiveRange(stats, Terrain.InfoAt(start), Terrain.InfoAt(at));
+            }
+
             /// <summary>대상의 능력치 (건물이면 반경·중장갑만 있는 능력치).</summary>
             UnitStats TargetStats(Entity target)
                 => Cores.TryGetComponent(target, out var c) ? c.Stats : EconomyRules.BuildingTargetStats(Buildings[target].Radius);
@@ -282,8 +341,7 @@ namespace PJ1.Simulation
                 if (order.Kind != OrderKind.None) return 1f;
                 var me = Strategies[self];
                 if (!me.SquadFighting || me.HasGarrison) return 1f;
-                for (int i = 0; i < Forts.Length; i++)
-                    if (Forts[i].Team == myTeam && math.distance(start, Forts[i].Position) <= Forts[i].Radius) return 1f;   // 성을 비우고 나가지 않는다
+                if (InOwnFort(myTeam, start, out _)) return 1f;   // 성을 비우고 나가지 않는다
                 return SquadRules.AlertSightScale;
             }
 
@@ -306,9 +364,13 @@ namespace PJ1.Simulation
 
                     // 공격 이동 중이면 시야 안만, 이미 싸운 유닛은 남은 적이 어디 있든 찾아간다
                     // 요충지 주둔 병력은 시야 안만 (멀리 쫓아가 요충지를 비우지 않게)
+                    // 자기 성을 지키는 병력도 시야 안만 (시야에 없으면 성에서 닿는 적)
+                    bool holding = HoldsFort(order, core, myTeam, start, out var fort);
                     float range = order.Kind != OrderKind.AttackMove && combat.HasEngaged && !order.Joining && !Strategies[self].HasGarrison
+                                  && !holding
                         ? float.MaxValue : Sight(self, core.Stats, start) * AlertScale(self, order, myTeam, start);
                     target = FindNearestEnemy(combat, core.Stats, myTeam, start, range);
+                    if (target == Entity.Null && holding) target = NearestToFort(combat, core.Stats, myTeam, start, fort);   // 반대편 목책을 치는 적도 막는다
                     if (target != Entity.Null) UnitCombatRules.SetAutoTarget(ref combat, target);
                     else
                     {

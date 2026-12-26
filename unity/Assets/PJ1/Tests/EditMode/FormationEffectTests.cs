@@ -195,6 +195,37 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 한_번_싸운_성_안의_병력은_멀리_있는_적을_쫓아_나가지_않는다()
+        {
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            field.SpawnBuilding(BuildingKind.PlainFort, 0, float2.zero);
+            var guard = Tough(field, UnitCatalog.Swordsman, 0, float2.zero);
+            var near = field.Spawn(UnitCatalog.Swordsman, 1, new float2(0, 3f), North);
+            var far = Tough(field, UnitCatalog.Swordsman, 1, new float2(0, -70f));
+            for (int i = 0; i < 1800; i++) field.Tick();
+            Assert.That(field.IsAlive(near), Is.False, "들어온 적은 잡는다");
+            Assert.That(math.length(field.PositionOf(guard)), Is.LessThan(10f), "성 안에 남는다");
+            field.IssueAttack(new[] { guard }, far);
+            for (int i = 0; i < 600; i++) field.Tick();
+            Assert.That(math.length(field.PositionOf(guard)), Is.GreaterThan(12f), "직접 명령하면 나간다");
+        }
+
+        [Test]
+        public void 성_안의_궁병은_목책_안에서_닿는_적만_쏜다()
+        {
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            field.SpawnBuilding(BuildingKind.PlainFort, 0, float2.zero);
+            var archer = Tough(field, UnitCatalog.Archer, 0, new float2(0, 6f));
+            var foe = Tough(field, UnitCatalog.Spearman, 1, new float2(6f, -17f));   // 반대편 목책 밖: 궁병 시야 16m 보다 멂
+            for (int i = 0; i < 600; i++)
+            {
+                field.Tick();
+                Assert.That(math.length(field.PositionOf(archer)), Is.LessThan(11f), "목책을 넘지 않는다");
+            }
+            Assert.That(field.HealthOf(foe), Is.LessThan(100000f), "반대편 목책 밖 적도 안에서 다가가 쏜다");
+        }
+
+        [Test]
         public void 이동_명령으로_행군_중인_부대는_앞을_돌리지_않는다()
         {
             using var field = new Battlefield(new TerrainMap(100, 100, 2f));
