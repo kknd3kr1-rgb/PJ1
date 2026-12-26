@@ -35,6 +35,8 @@ namespace PJ1.Tests
         {
             Put(_old, "unit_skins.json", "스킨");
             Put(_old, "squad_presets.json", "프리셋");
+            Put(_old, "achievements.json", "도전과제");
+            Put(_old, "achievements-76561190000000001.json", "계정");
             Put(_old, "Saves/manual.pj1", "직접");
             Put(_old, "Saves/auto.pj1", "자동");
             Put(_old, "Player.log", "기록");
@@ -50,9 +52,11 @@ namespace PJ1.Tests
             PutOldFiles();
             var time = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
             File.SetLastWriteTimeUtc(Path.Combine(_old, "Saves/manual.pj1"), time);
-            Assert.AreEqual(4, SaveFolder.MoveOnce(_old, _new));
+            Assert.AreEqual(6, SaveFolder.MoveOnce(_old, _new));
             Assert.AreEqual("스킨", New("unit_skins.json"));
             Assert.AreEqual("프리셋", New("squad_presets.json"));
+            Assert.AreEqual("도전과제", New("achievements.json"));
+            Assert.AreEqual("계정", New("achievements-76561190000000001.json"));
             Assert.AreEqual("직접", New("Saves/manual.pj1"));
             Assert.AreEqual("자동", New("Saves/auto.pj1"));
             Assert.AreEqual(time, File.GetLastWriteTimeUtc(Path.Combine(_new, "Saves/manual.pj1")), "이어하기가 나중 저장을 고르게 시각 유지");
@@ -66,7 +70,7 @@ namespace PJ1.Tests
         {
             PutOldFiles();
             Put(_new, "Saves/manual.pj1", "새 저장");
-            Assert.AreEqual(3, SaveFolder.MoveOnce(_old, _new));
+            Assert.AreEqual(5, SaveFolder.MoveOnce(_old, _new));
             Assert.AreEqual("새 저장", New("Saves/manual.pj1"));
         }
 

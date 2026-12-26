@@ -38,9 +38,24 @@ namespace PJ1.EditorTools
             try { report = BuildPipeline.BuildPlayer(options); }
             finally { PlayerSettings.SetScriptingBackend(standalone, saved); }
             var summary = report.summary;
-            if (summary.result == BuildResult.Succeeded) MoveDebugFolders(System.IO.Path.GetFullPath(output));
+            if (summary.result == BuildResult.Succeeded) {
+                MoveDebugFolders(System.IO.Path.GetFullPath(output));
+                MoveSteamAppId(System.IO.Path.GetFullPath(output));
+            }
             Debug.Log($"[PlayerBuild] {summary.result} ({(backend == ScriptingImplementation.IL2CPP ? "IL2CPP" : "Mono")}): {output}, 오류 {summary.totalErrors}, 경고 {summary.totalWarnings}, {summary.totalSize / (1024 * 1024)}MB, {summary.totalTime.TotalSeconds:F0}초");
             EditorApplication.Exit(summary.result == BuildResult.Succeeded ? 0 : 1);
+        }
+
+        /// <summary>개발용 steam_appid.txt 가 빌드 폴더에 있으면 빼낸다 (있으면 스팀으로 켰는지 확인하지 않게 된다).</summary>
+        static void MoveSteamAppId(string exe)
+        {
+            string folder = System.IO.Path.GetDirectoryName(exe), file = System.IO.Path.Combine(folder, "steam_appid.txt");
+            if (!System.IO.File.Exists(file)) return;
+            string aside = folder + "_DoNotShip";
+            System.IO.Directory.CreateDirectory(aside);
+            System.IO.File.Copy(file, System.IO.Path.Combine(aside, "steam_appid.txt"), true);
+            System.IO.File.Delete(file);
+            Debug.Log($"[PlayerBuild] 개발용 steam_appid.txt 를 옮김: {aside}");
         }
 
         /// <summary>

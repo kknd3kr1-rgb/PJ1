@@ -78,12 +78,14 @@ namespace PJ1.Presentation
             return copied;
         }
 
-        /// <summary>옮길 파일 (폴더 기준 경로): 스킨, 부대 프리셋, 저장. 기록(로그) 같은 다른 파일은 옮기지 않는다.</summary>
+        /// <summary>옮길 파일 (폴더 기준 경로): 스킨, 부대 프리셋, 도전과제 기록, 저장. 기록(로그) 같은 다른 파일은 옮기지 않는다.</summary>
         private static List<string> Names(string folder)
         {
             var names = new List<string>();
             foreach (string name in new[] { "unit_skins.json", "squad_presets.json" })
                 if (File.Exists(Path.Combine(folder, name))) names.Add(name);
+            if (Directory.Exists(folder))   // 스팀 계정마다 하나 (achievements-번호.json)
+                foreach (string file in Directory.GetFiles(folder, "achievements*.json")) names.Add(Path.GetFileName(file));
             string saves = Path.Combine(folder, "Saves");
             if (Directory.Exists(saves))
                 foreach (string file in Directory.GetFiles(saves, "*.pj1")) names.Add(Path.Combine("Saves", Path.GetFileName(file)));

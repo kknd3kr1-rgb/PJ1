@@ -22,6 +22,8 @@ Steam 출시 전에 이 목록의 라이선스를 다시 확인한다. 새 외�
 |---|---|
 | KayKit Adventurers·Character Animations, Quaternius Horse·Stylized Nature MegaKit, Voxel Core Lab 수채 텍스처 | 받은 페이지에서 **CC0** 다시 확인. 상업 게임에 쓸 수 있고 출처 표기는 의무가 아님. KayKit 은 "고치지 않은 원본을 되팔지 말아 달라"는 부탁이 있음 (우리는 가공해서 게임에 넣음) |
 | pixelfx (효과 그림) | **MIT**. 저작권 줄과 허가 문구 전체를 게임과 함께 배포해야 함 |
+| Steamworks.NET 2025.165.0 (스팀 연결 코드, https://github.com/rlabrecque/Steamworks.NET , 커밋 ea51b029, 2026-12-26 받음, 유니티 패키지로 넣음) | **MIT**, Copyright (c) 2013-2022 Riley Labrecque. 저작권 줄과 허가 문구 전체를 게임과 함께 배포해야 함 |
+| `steam_api64.dll` (위 묶음에 든 스팀 SDK 1.65 파일) | **밸브 소유, MIT 아님.** 스팀 파트너 약관을 따름 → 등록 때 배포 조건 확인. 밸브 디지털 서명 유효함을 확인 (2026-12-26) |
 | Terrain Tiles (양평 높이 자료) | **출처 표기 필요**: Mapzen, "SRTM terrain data courtesy of the U.S. Geological Survey" |
 | OpenGameArt 풀 무늬(terrain_grass)·땅 무늬(terrain_detail) | 페이지가 자동 접속을 막아(403) **다시 확인하지 못함**. 받을 때(2026-12-14) 기록은 CC0. 지금도 지형에 쓰므로 출시 전에 사람이 페이지를 열어 확인한다 |
 

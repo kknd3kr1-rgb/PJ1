@@ -43,6 +43,14 @@ namespace PJ1.Simulation
         /// <summary>이 팀 유닛이 마지막 타격으로 죽인 다른 팀 유닛 수.</summary>
         public int Kills { get; internal set; }
 
+        /// <summary>도전과제용 (docs/achievements-plan.md): 죽인 정찰병, 부순 식량 실은 수레, 언덕 지킴 보너스를 받는 병사가 죽인 수.</summary>
+        public int ScoutKills { get; internal set; }
+        public int CartKills { get; internal set; }
+        public int HillKills { get; internal set; }
+
+        /// <summary>사령부를 모두 잃은 적이 있는지 (도전과제용, 다시 세워도 남는다).</summary>
+        public bool LostCommand { get; internal set; }
+
         /// <summary>벌목장·채석장에서 모은 나무·돌 (쓴 것과 상관없이 모은 합).</summary>
         public float WoodGathered { get; internal set; }
         public float StoneGathered { get; internal set; }
@@ -132,7 +140,11 @@ namespace PJ1.Simulation
             {
                 if (d.Killer == Entity.Null || !em.Exists(d.Killer) || !em.HasComponent<Team>(d.Killer)) continue;
                 byte killer = em.GetComponentData<Team>(d.Killer).Value;
-                if (killer != d.Team && StatsOf(killer) is TeamStats s) s.Kills++;
+                if (killer == d.Team || !(StatsOf(killer) is TeamStats s)) continue;
+                s.Kills++;
+                if (ScoutRules.IsScoutType(d.TypeId)) s.ScoutKills++;
+                if (d.CartLoad > 0f) s.CartKills++;
+                if (em.HasComponent<UnitStrategy>(d.Killer) && em.GetComponentData<UnitStrategy>(d.Killer).HillGuard) s.HillKills++;
             }
             // 첫 점은 30초 (그래프 점 i 는 (i+1)×30초): 시작 직후 위상 틱은 건너뛴다
             if (TickNumber >= GameStatsRules.SampleIntervalTicks && TickNumber % GameStatsRules.SampleIntervalTicks == GameStatsRules.SamplePhase) SampleArmies();
@@ -174,6 +186,10 @@ namespace PJ1.Simulation
                 w.Int(s.PendingSum);
                 w.Int(s.PendingCount);
                 w.List(s._points, w.Int);
+                w.Int(s.ScoutKills);
+                w.Int(s.CartKills);
+                w.Int(s.HillKills);
+                w.Bool(s.LostCommand);
             });
         }
 
@@ -187,6 +203,10 @@ namespace PJ1.Simulation
                     Stride = r.Int(), PendingSum = r.Int(), PendingCount = r.Int(),
                 };
                 s._points.AddRange(r.List(r.Int));
+                s.ScoutKills = r.Int();
+                s.CartKills = r.Int();
+                s.HillKills = r.Int();
+                s.LostCommand = r.Bool();
                 return s;
             });
         }

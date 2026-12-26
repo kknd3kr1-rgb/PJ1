@@ -1,0 +1,17 @@
+// 올릴 파일과 뺄 파일. 뺄 목록을 고치면 check_build.py 가 이 파일을 읽어 함께 따라간다.
+"DepotBuild"
+{
+	"DepotID" "DEPOT_ID"
+	"FileMapping"
+	{
+		"LocalPath" "*"
+		"DepotPath" "."
+		"recursive" "1"
+	}
+	"FileExclusion" "*.pdb"
+	"FileExclusion" "*.log"
+	"FileExclusion" "steam_appid.txt"
+	"FileExclusion" "PJ1_bench_*.txt"
+	"FileExclusion" "*_DoNotShip\*"
+	"FileExclusion" "*_ButDontShipItWithYourGame\*"
+}

@@ -65,6 +65,7 @@ namespace PJ1.Simulation
             {
                 if (_defeated.Contains(team)) continue;
                 if (hasCommand.Contains(team)) { _noCommandSeconds.Remove(team); continue; }
+                if (StatsOf(team) is TeamStats stats) stats.LostCommand = true;   // 도전과제용
                 _noCommandSeconds.TryGetValue(team, out float t);
                 t += dt;
                 _noCommandSeconds[team] = t;

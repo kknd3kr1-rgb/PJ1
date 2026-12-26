@@ -1,0 +1,16 @@
+// 스팀에 빌드를 올리는 설정 (순서는 docs/steam-upload.md).
+// APP_ID·DEPOT_ID 를 파트너 사이트에서 받은 번호로 바꾼 뒤 쓴다. depot_build.vdf 의 DEPOT_ID 도 함께.
+// 계정 이름·비밀번호는 이 파일에 적지 않는다.
+"AppBuild"
+{
+	"AppID" "APP_ID"
+	"Desc" "PJ1 Windows"          // 파트너 사이트의 빌드 목록에만 보이는 메모
+	"ContentRoot" "..\..\unity\Builds\WindowsIL2CPP"
+	"BuildOutput" "..\..\unity\Logs\SteamUpload"
+	"Preview" "1"                 // 1 = 올리지 않고 목록만 만든다. 목록을 확인한 뒤 0 으로 바꾼다
+	"SetLive" ""                  // 비워 둔다: 공개는 파트너 사이트에서 사람이 한다
+	"Depots"
+	{
+		"DEPOT_ID" "depot_build.vdf"
+	}
+}

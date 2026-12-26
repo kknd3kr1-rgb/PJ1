@@ -16,6 +16,8 @@
 /unity/*.mdb.meta
 /unity/crashlytics-build.properties
 /unity/TestResults*.xml
+# Steamworks.NET 이 편집기에서 저절로 만드는 개발용 앱 번호 파일
+/unity/steam_appid.txt
 
 # .NET (core/ 명세·tests)
 bin/

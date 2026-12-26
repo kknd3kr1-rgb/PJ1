@@ -22,8 +22,8 @@ namespace PJ1.Presentation
     public sealed class BenchMode : MonoBehaviour
     {
         public const int Teams = 4, PerTeam = 2000, Seed = 12345;
-        private const float WarmupSeconds = 10f, OrderSeconds = 2f, RefillSeconds = 1f, Gap = 1.1f;
-        private const int RefillAtOnce = 40;
+        private const float WarmupSeconds = 10f, OrderSeconds = 2f, RefillSeconds = 0.25f, Gap = 1.1f;
+        private const int RefillAtOnce = 40, RefillRows = 8;   // 팀당 초당 160기까지: 가장 많이 죽을 때(네 팀 합쳐 초당 약 240기)보다 넉넉하게
 
         private static readonly (string Name, bool Close, bool Moving)[] Plan =
         {
@@ -36,7 +36,7 @@ namespace PJ1.Presentation
         private readonly List<BenchReport.Section> _sections = new List<BenchReport.Section>();
         private readonly List<string> _notes = new List<string>();
         private float _sectionSeconds = 15f, _time, _sinceOrder, _sinceRefill;
-        private int _orderTeam, _spawned;
+        private int _orderTeam, _spawned, _refills;
         private bool _running, _done;
         private float2 _center;
         private PlayGame _game;
@@ -111,7 +111,8 @@ namespace PJ1.Presentation
             var corner = Corner(team);
             int side = (int)math.ceil(math.sqrt(PerTeam));
             bool refill = _running;
-            for (int slot = 0, made = 0; made < n && slot < PerTeam * 4; slot++)
+            int first = refill ? _refills++ / Teams % RefillRows * side : 0;   // 방금 채운 줄 위에 겹쳐 서지 않게 줄을 바꿔 가며
+            for (int slot = first, made = 0; made < n && slot < PerTeam * 4; slot++)
             {
                 // 처음에는 가운데에 붙여 앞줄부터, 다시 채울 때는 대열 뒤쪽 바깥에
                 int col = slot % side, row = slot / side;
