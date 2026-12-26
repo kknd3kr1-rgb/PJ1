@@ -161,6 +161,12 @@ namespace PJ1.Simulation
         /// </summary>
         public const float NoticeRange = 28f;
 
+        /// <summary>
+        /// 제자리로 돌아오기 (사용자 결정 2026-12-26, m): 명령 없이 싸우다 원래 자리(<see cref="UnitOrder.Post"/>)에서 이보다 멀어진 유닛은
+        /// 싸울 적이 없어지면 돌아온다.
+        /// </summary>
+        public const float ReturnDistance = 40f;
+
         /// <summary>1° 보다 작은 차이는 돌리지 않는다.</summary>
         public const float FrontTurnDeadZoneRadians = 0.0175f;
 

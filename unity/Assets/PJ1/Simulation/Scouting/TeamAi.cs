@@ -429,6 +429,15 @@ namespace PJ1.Simulation
         int GarrisonPosts(int army) => Economy == null ? MaxGarrisons : math.clamp((army - ArmyToAttack) / GarrisonSize, 0, MaxGarrisons);
 
         /// <summary>
+        /// 주둔 표시를 이어 갈 유닛 (사용자 결정 2026-12-26 "싸운 부대가 온 맵으로 쫓아감 → 28m 제한 + 제자리로 돌아오기"):
+        /// 이 자리(point)의 주둔 표시가 이미 있고, 자리에서 <see cref="SquadRules.ReturnDistance"/>(40m) 안이거나 원래 자리로 돌아오는 중이면
+        /// 자리 반경(요충지 16m·저장소 보급 반경) 밖으로 싸우러 나가 있어도 주둔 병력으로 센다 — 다음 판단에서 표시가 풀려 병력을 또 보내지 않게.
+        /// </summary>
+        public static bool KeepsGarrison(in UnitStrategy strategy, in UnitOrder order, float2 position, float2 point)
+            => strategy.HasGarrison && math.distancesq(strategy.GarrisonPoint, point) < 0.01f
+               && (order.Returning || math.distancesq(position, point) <= SquadRules.ReturnDistance * SquadRules.ReturnDistance);
+
+        /// <summary>
         /// 아는 요충지 중 확보할 곳을 고르고(자기 본대 중심에서 가까운 순, 고지는 단계만큼 우대), 모자란 주둔 병력을
         /// 가까운 대기 유닛으로 채운다. 이미 그 자리에 있는 대기 유닛은 주둔 병력으로 남기고 idle 에서 뺀다.
         /// </summary>
@@ -454,8 +463,15 @@ namespace PJ1.Simulation
             foreach (var p in known)
             {
                 // 이미 있는 병력과 가는 중인 병력
-                var here = own.Where(u => !u.Stats.IsScout && !u.Order.Joining && !_defending.Contains(u.Entity) && math.distancesq(u.Position, p.Position) <= r2).Take(GarrisonSize).ToList();
-                foreach (var u in here) garrison[u.Entity] = p.Position;
+                // 자리 반경 안 + 싸우러 나갔어도 40m 안이거나 돌아오는 중인 주둔 병력 (KeepsGarrison)
+                var here = own.Where(u => !u.Stats.IsScout && !u.Order.Joining && !_defending.Contains(u.Entity)
+                                          && (math.distancesq(u.Position, p.Position) <= r2 || KeepsGarrison(u.Strategy, u.Order, u.Position, p.Position)))
+                              .OrderBy(u => math.distancesq(u.Position, p.Position)).ThenBy(u => u.Id).Take(GarrisonSize).ToList();
+                foreach (var u in here)
+                {
+                    garrison[u.Entity] = p.Position;
+                    idleSet.Remove(u.Entity);   // 자리 밖에서 쉬는 주둔 병력을 공격에 끌어 쓰지 않게 (돌아오기는 유닛 규칙이)
+                }
                 int present = here.Count;
                 if (!_garrisonOrders.TryGetValue(p.Index, out var sent)) _garrisonOrders[p.Index] = sent = new List<Entity>();
                 sent.RemoveAll(id => !_world.IsAlive(id)

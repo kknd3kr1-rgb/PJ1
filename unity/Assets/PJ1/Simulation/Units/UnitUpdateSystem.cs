@@ -209,7 +209,10 @@ namespace PJ1.Simulation
                 if (order.Kind == OrderKind.Move)
                 {
                     if (UnitMovement.FollowOrder(ref order, ref position.Value, ref facing.Value, ref motion, core.Stats, Terrain, Flows, Dt, team.Value, speedScale))
+                    {
                         UnitCombatRules.ClearOrders(ref order, ref combat);
+                        SetPost(ref order, position.Value);
+                    }
                 }
                 else
                 {
@@ -227,6 +230,9 @@ namespace PJ1.Simulation
                     }
                     if (target != Entity.Null)
                     {
+                        // 명령으로 선 자리가 없으면 싸움을 시작한 자리가 원래 자리 (직접 찍은 대상은 쫓아간 곳에 남는다)
+                        if (order.Kind == OrderKind.None && !order.HasPost && !combat.TargetIsManual && core.Stats.Siege == SiegeKind.None)
+                            SetPost(ref order, start.Value);
                         var before = position.Value;
                         UpdateCombat(self, ref position.Value, ref facing.Value, ref motion, ref combat, core, team.Value, start.Value, target);
                         if (holding && math.distance(position.Value, fort.Position) > fort.Radius) position.Value = before;   // 쫓다가 목책을 넘지 않는다
@@ -254,12 +260,19 @@ namespace PJ1.Simulation
                             bool joining = order.Joining;   // 합류를 마쳤는지는 Battlefield.UpdateJoining 이 정한다
                             UnitCombatRules.ClearOrders(ref order, ref combat);
                             order.Joining = joining;
+                            SetPost(ref order, position.Value);
                         }
                     }
                 }
 
                 if (!motion.IsMoving) motion.RunDistance = 0f;
                 else combat.Setup = 0f;   // 투석기는 움직이면 다시 세워야 한다
+            }
+
+            static void SetPost(ref UnitOrder order, float2 at)
+            {
+                order.HasPost = true;
+                order.Post = at;
             }
 
             /// <summary>합류 중에 싸울 적: 지금 자리에서 바로 닿는 적 유닛만 (건물은 지나친다).</summary>
@@ -439,13 +452,12 @@ namespace PJ1.Simulation
                         return target;
                     }
 
-                    // 공격 이동 중이면 시야 안만, 이미 싸운 유닛은 남은 적이 어디 있든 찾아간다
+                    // 공격 이동 중이면 시야 안만, 명령 없이 이미 싸운 유닛은 알아채는 거리(28m) 안의 다음 적까지 (사용자 결정 2026-12-26, 이전: 온 맵)
                     // 요충지 주둔 병력은 시야 안만 (멀리 쫓아가 요충지를 비우지 않게)
                     // 자기 성을 지키는 병력도 시야 안만 (시야에 없으면 성에서 닿는 적)
                     bool holding = HoldsFort(order, core, myTeam, start, out var fort);
-                    float range = order.Kind != OrderKind.AttackMove && combat.HasEngaged && !order.Joining && !Strategies[self].HasGarrison
-                                  && !holding
-                        ? float.MaxValue : Sight(self, core.Stats, start) * AlertScale(self, order, myTeam, start);
+                    float range = Sight(self, core.Stats, start) * AlertScale(self, order, myTeam, start);
+                    if (combat.HasEngaged && !holding && StandsReady(self, order, myTeam, start)) range = math.max(range, SquadRules.NoticeRange);
                     target = FindNearestEnemy(combat, core.Stats, myTeam, start, range);
                     if (target == Entity.Null && holding) target = NearestToFort(combat, core.Stats, myTeam, start, fort);   // 반대편 목책을 치는 적도 막는다
                     // 부대(앞 방향이 있는 유닛)는 싸움이 나기 전에도 멀리서 다가오는 적 병력을 알아채고 나선다
@@ -453,12 +465,7 @@ namespace PJ1.Simulation
                         && StandsReady(self, order, myTeam, start) && GridUnitCounts[UnitGridSystem.TotalSlot] > GridUnitCounts[myTeam])
                         target = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, SquadRules.NoticeRange, TargetFilter.EnemyTroop, myTeam, combat.Ignored, core.Stats);
                     if (target != Entity.Null) UnitCombatRules.SetAutoTarget(ref combat, target);
-                    else
-                    {
-                        combat.SearchTimer = UnitCombatRules.NextSearchDelay(Tick, core.TeamIndex);
-                        // 온 맵 탐색은 비싸다: 다시 찾는 틱을 팀 안 순번으로 흩어 한 틱에 몰리지 않게 한다
-                        if (range == float.MaxValue) combat.SearchTimer += UnitMovement.SpreadDelay(core.TeamIndex);
-                    }
+                    else combat.SearchTimer = UnitCombatRules.NextSearchDelay(Tick, core.TeamIndex);
                     return target;
                 }
 

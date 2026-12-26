@@ -130,6 +130,8 @@ namespace PJ1.Simulation
             order.Retreating = false;
             order.Joining = false;
             order.Sally = false;
+            order.HasPost = false;
+            order.Returning = false;
         }
 
         /// <summary>겹침 해소에서 자기가 떠안는 몫. 정지한 유닛이 길을 비켜준다.</summary>

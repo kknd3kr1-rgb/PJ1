@@ -76,7 +76,7 @@ namespace PJ1.Tests
             using var field = OpenField();
             var hero = field.Spawn(UnitCatalog.HeavyCavalry, 0, new float2(0, 0));
             var weak = field.Spawn(UnitCatalog.Archer, 1, new float2(3, 0));
-            var far = field.Spawn(UnitCatalog.Archer, 1, new float2(40, 0));   // 시야(14m) 밖
+            var far = field.Spawn(UnitCatalog.Archer, 1, new float2(25, 0));   // 시야(14m) 밖, 알아채는 거리(28m) 안
             field.IssueAttack(new[] { hero }, weak);
 
             Run(field, 30f, () => !field.IsAlive(weak));
@@ -84,6 +84,23 @@ namespace PJ1.Tests
             Run(field, 1f);
 
             Assert.That(field.TargetOf(hero), Is.EqualTo(far));
+        }
+
+        [Test]
+        public void 싸운_유닛도_알아채는_거리_28m_밖의_적은_찾지_않는다()
+        {
+            // 사용자 결정 2026-12-26 "싸운 부대가 온 맵으로 쫓아감 → 28m 제한" (이전: 온 맵)
+            using var field = OpenField();
+            var hero = field.Spawn(UnitCatalog.HeavyCavalry, 0, new float2(0, 0));
+            var weak = field.Spawn(UnitCatalog.Archer, 1, new float2(3, 0));
+            field.Spawn(UnitCatalog.Archer, 1, new float2(SquadRules.NoticeRange + 15f, 0));
+            field.IssueAttack(new[] { hero }, weak);
+
+            Run(field, 30f, () => !field.IsAlive(weak));
+            Assert.IsFalse(field.IsAlive(weak));
+            Run(field, 1f);
+
+            Assert.That(field.TargetOf(hero), Is.EqualTo(Entity.Null));
         }
 
         [Test]

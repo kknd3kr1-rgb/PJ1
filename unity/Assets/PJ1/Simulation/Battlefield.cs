@@ -733,6 +733,7 @@ namespace PJ1.Simulation
             if (TickNumber % FrontTurnIntervalTicks == 4 && _rosters.Count > 0) UpdateSquadFronts();   // 교전 중 부대 앞 돌리기
             if (TickNumber % HoldIntervalTicks == 2 && (Strategic != null || _garrisonApplied || HasGarrisonBuilding())) ApplyHolds();
             if (TickNumber % HillGuardRules.IntervalTicks == HillGuardRules.Phase) UpdateHillGuard();   // 언덕 지킴 보너스
+            if (TickNumber % ReturnIntervalTicks == ReturnPhase) UpdateReturns();   // 멀리 벗어난 유닛 제자리로
             if (TickNumber % VisionIntervalTicks == 1)
             {
                 Profile?.Add(Profile.Length - 1, ref t0);

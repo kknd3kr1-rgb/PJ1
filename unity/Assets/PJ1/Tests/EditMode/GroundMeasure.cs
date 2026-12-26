@@ -346,9 +346,9 @@ namespace PJ1.Tests
         public void 측정_언덕_지킴_보너스()
         {
             if (Off("PJ1_SIMHILLGUARD")) return;
-            const int Guards = 40, Repeat = 5;
+            const int Guards = 40, Repeat = 3;   // 4가지 싸움 × 보너스 2 × 자리 2 × 비율 3 × 3판 = 144판
             const float Gap = 0.54f;
-            var ratios = new[] { 1f, 1.2f, 1.35f, 1.5f, 1.75f };
+            var ratios = new[] { 1.2f, 1.35f, 1.5f };   // 목표: 1.35배까지 버티고 1.5배부터 짐
             var report = new StringBuilder($"# 언덕 지킴 보너스: {Guards}기 부대가 2단계 언덕을 지킴 ({Repeat}판, 최대 180초, 간격 {Gap}m)\n\n"
                 + "칸 = 지키는 쪽이 이긴 판 수 (남은 지킴이 / 남은 공격). 꼭대기 끝은 y=-24.\n\n"
                 + "| 지킴 | 공격 | 보너스 | 자리 | " + string.Join(" | ", ratios.Select(x => $"{x}배")) + " |\n|---|---|---|---|" + string.Concat(ratios.Select(_ => "---|")) + "\n");

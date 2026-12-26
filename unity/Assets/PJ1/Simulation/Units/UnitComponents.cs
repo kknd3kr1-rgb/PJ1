@@ -182,6 +182,16 @@ namespace PJ1.Simulation
         /// </summary>
         public bool Sally;
 
+        /// <summary>
+        /// 원래 자리 (사용자 결정 2026-12-26): 이동·공격 이동을 마치고 선 자리, 없으면 명령 없이 싸움을 시작한 자리.
+        /// 새 명령을 받으면 지워진다. 여기서 <see cref="SquadRules.ReturnDistance"/> 넘게 벗어나면 싸운 뒤 돌아온다.
+        /// </summary>
+        public bool HasPost;
+        public float2 Post;
+
+        /// <summary>원래 자리로 돌아가는 중 (Kind = AttackMove). 도착하거나 새 명령을 받으면 풀린다.</summary>
+        public bool Returning;
+
         public static UnitOrder Idle(int teamIndex) => new UnitOrder
         {
             Kind = OrderKind.None,

@@ -214,7 +214,8 @@ namespace PJ1.Simulation
             foreach (var s in stores)
             {
                 var here = units.Where(u => u.Team == Team && !u.Stats.IsScout && !u.Order.Joining && !IsWorker(u) && !garrison.ContainsKey(u.Entity)
-                                            && !_forwardScouts.ContainsKey(u.Entity) && !_defending.Contains(u.Entity) && math.distancesq(u.Position, s.Position) <= r2)
+                                            && !_forwardScouts.ContainsKey(u.Entity) && !_defending.Contains(u.Entity)
+                                            && (math.distancesq(u.Position, s.Position) <= r2 || KeepsGarrison(u.Strategy, u.Order, u.Position, s.Position)))   // 싸우러 나가도 40m 안·돌아오는 중이면 수비대 그대로
                                 .OrderBy(u => math.distancesq(u.Position, s.Position)).ThenBy(u => u.Id).Take(FrontGuardSize).ToList();
                 foreach (var u in here)
                 {
