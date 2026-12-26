@@ -276,9 +276,7 @@ namespace PJ1.Presentation
 
         static void Store(Texture2D t, Color[] px)
         {
-            if (QualitySettings.activeColorSpace == ColorSpace.Linear)
-                for (int i = 0; i < px.Length; i++) { var c = px[i].linear; c.a = px[i].a; px[i] = c; }
-            t.SetPixels(px);
+            t.SetPixels(px);   // 색 그대로 (HudArt.Gui)
             t.Apply(false, true);
         }
 

@@ -56,13 +56,8 @@ namespace PJ1.Presentation
             return new Rect(x - 4f, y, size.x + 8f, size.y);
         }
 
-        /// <summary>GUI.color 에 쓸 색: 선형 색 공간에서도 의도한 밝기로 보이게 바꾼다.</summary>
-        public static Color Gui(Color c)
-        {
-            if (QualitySettings.activeColorSpace != ColorSpace.Linear) return c;
-            var l = c.linear; l.a = c.a;
-            return l;
-        }
+        /// <summary>GUI.color 에 쓸 색. 실제 창은 적은 색 그대로 보이므로 바꾸지 않는다 (예전의 선형 보정은 밝게 찍히던 촬영 그림에 맞춘 것이라 게임을 너무 어둡게 했다, 2026-12-26).</summary>
+        public static Color Gui(Color c) => c;
 
         static Texture2D _btnNormal, _btnHover, _btnActive;
 
@@ -100,10 +95,12 @@ namespace PJ1.Presentation
             GUI.Label(r, title, _section);
             if (Event.current.type != EventType.Repaint) return;
             var old = GUI.color;
-            GUI.color = Gui(Bronze);
-            GUI.DrawTexture(new Rect(r.x, r.yMax - 2f * scale, r.width, Mathf.Max(1f, 1.5f * scale)), Texture2D.whiteTexture);
-            GUI.color = Gui(new Color(0f, 0f, 0f, 0.6f));
-            GUI.DrawTexture(new Rect(r.x, r.yMax - 0.5f * scale, r.width, Mathf.Max(1f, 1f * scale)), Texture2D.whiteTexture);
+            GUI.color = new Color(Bronze.r, Bronze.g, Bronze.b, Bronze.a * old.a);   // 화면이 서서히 나타날 때 함께
+            // 선 두께와 자리를 화면 픽셀에 맞춘다 (작은 화면에서 청동 선이 검은 선에 덮여 사라졌다)
+            float shade = Mathf.Max(1f, Mathf.Round(scale)), line = Mathf.Max(1f, Mathf.Round(1.5f * scale)), bottom = Mathf.Round(r.yMax);
+            GUI.DrawTexture(new Rect(r.x, bottom - line, r.width, line), Texture2D.whiteTexture);
+            GUI.color = new Color(0f, 0f, 0f, 0.6f * old.a);
+            GUI.DrawTexture(new Rect(r.x, bottom, r.width, shade), Texture2D.whiteTexture);
             GUI.color = old;
         }
 
@@ -211,13 +208,10 @@ namespace PJ1.Presentation
         }
 
         /// <summary>
-        /// 이 프로젝트는 선형 색 공간이라 IMGUI 가 텍스처 값을 밝게 내보낸다 (0.12 → 약 0.38).
-        /// 의도한 색(감마 값)이 그대로 보이게 선형 값으로 바꿔 넣는다.
+        /// 색(감마 값)을 그대로 넣는다: 실제 창은 텍스처 색을 그대로 보인다 (<see cref="Gui"/>).
         /// </summary>
         static void Store(Texture2D t, Color[] px)
         {
-            if (QualitySettings.activeColorSpace == ColorSpace.Linear)
-                for (int i = 0; i < px.Length; i++) { var c = px[i].linear; c.a = px[i].a; px[i] = c; }
             t.SetPixels(px);
         }
 

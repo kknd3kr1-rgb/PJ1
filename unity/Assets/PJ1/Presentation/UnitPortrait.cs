@@ -66,7 +66,10 @@ namespace PJ1.Presentation
                 _buffers[i].SetData(inst);
                 _cmd.DrawMeshInstancedProcedural(mesh, 0, _material, 0, inst.Length, _props[i]);
             }
+            bool srgb = GL.sRGBWrite;   // OnGUI 안에서 처음 그리는 초상(부대 카드)은 유니티가 sRGB 쓰기를 꺼 둬 새까맣게 나온다
+            GL.sRGBWrite = true;
             Graphics.ExecuteCommandBuffer(_cmd);
+            GL.sRGBWrite = srgb;
         }
 
         /// <summary>개체 하나 (팀 색·크기·걷기·공격 자세).</summary>

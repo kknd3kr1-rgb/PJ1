@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace PJ1.Tests
 {
-    /// <summary>인터페이스 일러스트 (HudArt): 버튼 그림이 상태마다 만들어지고, 선형 색 공간 보정이 맞는지.</summary>
+    /// <summary>인터페이스 일러스트 (HudArt): 버튼 그림이 상태마다 만들어지고, 색이 적은 그대로인지.</summary>
     public class HudArtTests
     {
         [Test]
@@ -29,14 +29,12 @@ namespace PJ1.Tests
             Assert.AreEqual(new Rect(316, 70, 88, 20), HudArt.PlateRect(r, size, TextAnchor.LowerRight));
         }
 
+        /// <summary>실제 창은 적은 색 그대로 보인다: 선형 색 공간이어도 보정하지 않는다 (보정하면 게임의 HUD 가 거의 검게 된다).</summary>
         [Test]
-        public void GuiColorKeepsAlphaAndMatchesColorSpace()
+        public void GuiColorIsShownAsWritten()
         {
             var c = new Color(0.5f, 0.2f, 0.1f, 0.7f);
-            var g = HudArt.Gui(c);
-            Assert.AreEqual(0.7f, g.a, 1e-5f);
-            var expect = QualitySettings.activeColorSpace == ColorSpace.Linear ? c.linear.r : c.r;
-            Assert.AreEqual(expect, g.r, 1e-5f);
+            Assert.AreEqual(c, HudArt.Gui(c));
         }
     }
 }

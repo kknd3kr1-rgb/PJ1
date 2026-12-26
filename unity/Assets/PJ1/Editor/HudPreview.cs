@@ -578,9 +578,19 @@ namespace PJ1.EditorTools
             push.Invoke(null, new object[] { screen, Vector2.zero, Vector2.zero, false });
             Event.current = new Event { type = type, mousePosition = mouse };   // BeginGUI·클립이 사건을 바꾸므로 다시
             GL.LoadPixelMatrix(0, screen.width, screen.height, 0);   // 클립을 쌓으면 실제 화면 기준 행렬로 돌아가므로 다시
+            // 실제 게임 창은 IMGUI 를 그릴 때 sRGB 쓰기를 끈다. 켠 채 찍으면 모든 색이 밝고 뿌옇게 나온다 (실제 창과 비교해 확인 2026-12-26)
+            bool srgb = GL.sRGBWrite;
+            GL.sRGBWrite = false;
+            // 윈도 화면 배율(125% 등)이 켜져 있으면 스크롤 목록 안쪽만 그만큼 커진다. 게임 창에는 없는 배율이라 1 로 둔다
+            var ppp = typeof(GUIUtility).GetProperty("pixelsPerPoint", S);
+            float dpi = (float)ppp.GetValue(null);
+            ppp.SetValue(null, 1f);
+            GL.LoadPixelMatrix(0, screen.width, screen.height, 0);
             try { draw(); }
             finally
             {
+                GL.sRGBWrite = srgb;
+                ppp.SetValue(null, dpi);
                 pop.Invoke(null, null);
                 end.Invoke(null, new object[] { 1 });
                 parentPop.Invoke(null, null);
