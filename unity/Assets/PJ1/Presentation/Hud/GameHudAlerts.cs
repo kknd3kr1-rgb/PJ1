@@ -32,7 +32,7 @@ namespace PJ1.Presentation
             if (Alerts == null || Alerts.Recent.Count == 0 || _alertAge > AlertTextSeconds) return;
             var a = Alerts.Recent[0];
             // 사령부 없음 경고(DrawVictory)가 바로 위 줄을 쓴다
-            GUI.Label(new Rect(ScreenWidth * 0.5f - 260f * Scale, TopRect.height + 32f * Scale, 520f * Scale, 26f * Scale),
+            HudArt.FloatingLabel(new Rect(ScreenWidth * 0.5f - 260f * Scale, TopRect.height + 32f * Scale, 520f * Scale, 26f * Scale),
                 $"<color={(a.IsDanger ? "#ff9060" : "#a0e0a0")}>{a.Text}</color>  <color=#b0b0b0>(Space: 그 자리로)</color>", _lineCenter);
         }
 
@@ -49,7 +49,7 @@ namespace PJ1.Presentation
                 bool mine = f.PointLeader == me;
                 text += $"   <color={(mine ? "#ffd060" : "#ff7060")}>{(mine ? "내가" : $"팀 {f.PointLeader + 1}이(가)")} 절반 넘게 점령: {left / 60}:{left % 60:00} 뒤 승리</color>";
             }
-            GUI.Label(new Rect(10f * Scale, TopRect.height + 6f * Scale, 600f * Scale, 26f * Scale), text, _label);
+            HudArt.FloatingLabel(new Rect(10f * Scale, TopRect.height + 6f * Scale, 600f * Scale, 26f * Scale), text, _label);
         }
 
         private void DrawAlertBlink(Rect minimap)

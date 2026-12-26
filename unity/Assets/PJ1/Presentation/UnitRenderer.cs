@@ -21,10 +21,6 @@ namespace PJ1.Presentation
     {
         /// <summary>유닛 크기 배율 (모델 키 1.8 × 0.55 ≈ 1m, 나무 1.35m 와 어울리게).</summary>
         public const float VisualScale = 0.55f;
-        /// <summary>걷기 한 주기(두 걸음) 동안 가는 거리(m): 누적 이동 거리를 이 길이마다 걷기 동작 한 번으로 바꾼다.</summary>
-        public const float StrideLength = 0.9f;
-        /// <summary>말 달리기 한 주기 동안 가는 거리(m).</summary>
-        public const float RideStrideLength = 2.2f;
         /// <summary>LOD 를 고르는 기준: 유닛 1m 가 화면에서 이 픽셀 이상이면 가까운 모델 (0), 다음 값 이상이면 중간 (1), 아니면 먼 모델 (2).</summary>
         public const float Lod0Pixels = 40f, Lod1Pixels = 15f;
         /// <summary>화면 안 유닛이 이보다 많으면 한 단계 간단한 LOD 를 쓴다 (내장 그래픽 기준 삼각형 수 제한).</summary>
@@ -155,6 +151,7 @@ namespace PJ1.Presentation
         private World _queryWorld;
         private NativeArray<float4> _teamColors;
         private NativeArray<float> _typeScales;     // 병종마다 몸집 배율 (R10 ③)
+        private NativeArray<float> _typeStrides;    // 병종마다 이동 동작 한 주기에 가는 거리 (m, UnitMeshes.StrideMeters)
         private NativeArray<float2> _attackClips;   // 메시 번호마다 (공격 동작 길이 초, 맞는 순간 0~1)
         private NativeArray<byte> _noVision;
         // 맞음 표시: 엔티티 번호마다 지난 프레임 체력·판 번호·마지막으로 맞은 시각
@@ -256,6 +253,9 @@ namespace PJ1.Presentation
             }
             _typeScales = new NativeArray<float>(_typeCount, Allocator.Persistent);
             for (int i = 0; i < _typeCount; i++) _typeScales[i] = i < UnitCatalog.All.Count ? UnitMeshes.BodyScale(UnitCatalog.All[i]) : 1f;
+            _typeStrides = new NativeArray<float>(_typeCount, Allocator.Persistent);
+            for (int i = 0; i < _typeCount; i++)
+                _typeStrides[i] = i < UnitCatalog.All.Count ? UnitMeshes.StrideMeters(UnitCatalog.All[i]) : i < _typeCount - SiegeMeshes ? UnitMeshes.CartStrideMeters : UnitMeshes.SiegeRollMeters;
             _noVision = new NativeArray<byte>(0, Allocator.Persistent);
             _corpseCountOut = new NativeArray<int>(1, Allocator.Persistent);
             _workerType = UnitCatalog.Worker.Id;
@@ -400,7 +400,7 @@ namespace PJ1.Presentation
                     TypeCount = _typeCount,
                     Alpha = math.saturate(TickAlpha),
                     Viewer = ViewerTeam, Vision = vision,
-                    TeamColors = _teamColors, AttackClips = _attackClips, TypeScales = _typeScales,
+                    TeamColors = _teamColors, AttackClips = _attackClips, TypeScales = _typeScales, TypeStrides = _typeStrides,
                     Corner = _terrain.CornerHeights,
                     MapW = _terrain.Map.Width, MapH = _terrain.Map.Height, CellSize = _terrain.Map.CellSize,
                     ViewMin = new float2(view.xMin, view.yMin), ViewMax = new float2(view.xMax, view.yMax),
@@ -529,6 +529,7 @@ namespace PJ1.Presentation
             if (_teamColors.IsCreated) _teamColors.Dispose();
             if (_attackClips.IsCreated) _attackClips.Dispose();
             if (_typeScales.IsCreated) _typeScales.Dispose();
+            if (_typeStrides.IsCreated) _typeStrides.Dispose();
             if (_noVision.IsCreated) _noVision.Dispose();
             if (_lastHp.IsCreated) { _lastHp.Dispose(); _hitTime.Dispose(); _lastVersion.Dispose(); }
             if (_corpses.IsCreated) _corpses.Dispose();
@@ -570,7 +571,7 @@ namespace PJ1.Presentation
             [ReadOnly] public NativeArray<byte>.ReadOnly Vision;   // 길이 0 이면 안개 없음
             [ReadOnly] public NativeArray<float4> TeamColors;
             [ReadOnly] public NativeArray<float2> AttackClips;
-            [ReadOnly] public NativeArray<float> TypeScales;
+            [ReadOnly] public NativeArray<float> TypeScales, TypeStrides;
             [ReadOnly] public NativeArray<float> Corner;
             public int MapW, MapH;
             public float CellSize;
@@ -621,7 +622,6 @@ namespace PJ1.Presentation
                     var motion = Motions[i];
                     var combat = Combats[i];
                     int typeId = Cores[i].TypeId;
-                    bool cart = typeId == SupplyCartRules.TypeId;
                     bool siege = SiegeRules.IsSiege(typeId), catapult = typeId == SiegeRules.CatapultTypeId;
                     bool deployed = catapult && combat.Setup >= SiegeRules.SetupSeconds;
                     int type = MeshTypeOf(typeId, TypeCount, (Work[e.Index] & WorkCarrying) != 0, deployed);
@@ -632,8 +632,7 @@ namespace PJ1.Presentation
                         Cores[i].Stats.AttackCooldown, clip.x, clip.y);
                     if (siege) attack = SiegeAttackProgress(attack, motion.IsMoving, catapult, deployed, combat.Setup);
                     if (Cores[i].Stats.ProjectileSpeed <= 0f) p += f * (LungeMeters * Lunge(attack, clip.y));   // 근접: 맞는 순간 한 발 내딛기 (충차는 통나무를 칠 때 수레째 조금)
-                    float stride = siege ? UnitMeshes.SiegeRollMeters : Cores[i].Stats.Mounted || cart ? RideStrideLength : StrideLength;
-                    float phase = motion.DistanceTravelled / stride * 6.2831853f;
+                    float phase = motion.DistanceTravelled / TypeStrides[type] * 6.2831853f;
 
                     float h = TerrainRenderer.HeightAt(Corner, MapW, MapH, CellSize, p);
                     if (Cores[i].TypeId == WorkerType)

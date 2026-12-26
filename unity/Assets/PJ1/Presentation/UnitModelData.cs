@@ -36,6 +36,8 @@ namespace PJ1.Presentation
         public int Rows, Width;
         public float Fps;
         public Texture2D BoneTexture;
+        /// <summary>뼈 텍스처 원본 (half, 행 × Width × 4). <see cref="Read"/> 에 keepBones 를 준 때만 있다 (시험용).</summary>
+        public ushort[] BoneHalves;
         public readonly Dictionary<string, Clip> Clips = new();
         public readonly Dictionary<string, Part> Parts = new();
 
@@ -65,7 +67,7 @@ namespace PJ1.Presentation
         public Part GetPart(string name) => Parts.TryGetValue(name, out var p) ? p : throw new KeyNotFoundException($"부품 {name} 없음");
 
 
-        public static UnitModelData Read(byte[] bytes)
+        public static UnitModelData Read(byte[] bytes, bool keepBones = false)
         {
             using var r = new BinaryReader(new MemoryStream(bytes));
             if (Encoding.ASCII.GetString(r.ReadBytes(4)) != "PJU1") throw new InvalidDataException("units.bytes 형식이 아님");
@@ -89,6 +91,7 @@ namespace PJ1.Presentation
             d.Width = r.ReadInt32();
             d.Fps = r.ReadSingle();
             var half = r.ReadBytes(d.Rows * d.Width * 4 * 2);
+            if (keepBones) { d.BoneHalves = new ushort[half.Length / 2]; Buffer.BlockCopy(half, 0, d.BoneHalves, 0, half.Length); }
             d.BoneTexture = new Texture2D(d.Width, d.Rows, GraphicsFormat.R16G16B16A16_SFloat, TextureCreationFlags.DontInitializePixels)
             {
                 name = "PJ1 UnitBones", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave,

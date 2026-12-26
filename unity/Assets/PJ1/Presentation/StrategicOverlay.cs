@@ -261,7 +261,7 @@ namespace PJ1.Presentation
                 {
                     if (!_sightings.IsStale(s)) continue;
                     if (!ToGui(cam, s.Position, 0.5f, out var at)) continue;
-                    Shadowed(new Rect(at.x - 90f * s1, at.y - 12f * s1, 180f * s1, 24f * s1), $"적 {s.Count} · {_sightings.AgeOf(s):0}초 전");
+                    Floating(new Rect(at.x - 90f * s1, at.y - 12f * s1, 180f * s1, 24f * s1), $"적 {s.Count} · {_sightings.AgeOf(s):0}초 전");
                 }
 
             var strategic = field.Strategic;
@@ -273,17 +273,13 @@ namespace PJ1.Presentation
                 if (!ToGui(cam, p.Position, 4.5f, out var at) || Vector2.Distance(at, mouse) > HoverPixels) continue;
                 int holder = _lastHolders[p.Index];
                 string who = holder < 0 ? "주둔 없음" : holder == _game.PlayerTeam ? "우리 주둔" : $"적 {holder + 1}팀 주둔";
-                Shadowed(new Rect(at.x - 150f * s1, at.y - 58f * s1, 300f * s1, 50f * s1), $"{p.Label} · {who}\n{p.BonusLabel}");
+                Floating(new Rect(at.x - 150f * s1, at.y - 58f * s1, 300f * s1, 50f * s1), $"{p.Label} · {who}\n{p.BonusLabel}");
             }
         }
 
-        private void Shadowed(Rect r, string text)
+        private void Floating(Rect r, string text)
         {
-            var old = _label.normal.textColor;
-            _label.normal.textColor = new Color(0, 0, 0, 0.8f);
-            GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), text, _label);
-            _label.normal.textColor = old;
-            GUI.Label(r, text, _label);
+            HudArt.FloatingLabel(r, text, _label);
         }
 
         private bool ToGui(Camera cam, float2 p, float lift, out Vector2 gui)

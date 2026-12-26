@@ -18,6 +18,17 @@ namespace PJ1.Tests
             Assert.AreEqual(6, s.border.left);
         }
 
+        /// <summary>땅 위에 뜨는 글자의 어두운 판이 글자가 놓이는 자리를 덮는다 (가운데·왼쪽 위·오른쪽 아래 정렬).</summary>
+        [Test]
+        public void 글자_판이_정렬한_글자를_덮는다()
+        {
+            var r = new Rect(100, 50, 300, 40);
+            var size = new Vector2(80, 20);
+            Assert.AreEqual(new Rect(206, 60, 88, 20), HudArt.PlateRect(r, size, TextAnchor.MiddleCenter));
+            Assert.AreEqual(new Rect(96, 50, 88, 20), HudArt.PlateRect(r, size, TextAnchor.UpperLeft));
+            Assert.AreEqual(new Rect(316, 70, 88, 20), HudArt.PlateRect(r, size, TextAnchor.LowerRight));
+        }
+
         [Test]
         public void GuiColorKeepsAlphaAndMatchesColorSpace()
         {

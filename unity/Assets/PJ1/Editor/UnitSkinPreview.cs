@@ -11,7 +11,7 @@ namespace PJ1.EditorTools
 {
     /// <summary>
     /// 병종 스킨 미리보기: 실제 유닛 셰이더로 병종·스킨 조합을 그려 PNG 로 저장한다 (게임 창 없음, 그래픽 장치는 필요 → -nographics 빼고 실행).
-    /// 실행: Unity.exe -batchmode -projectPath unity -executeMethod PJ1.EditorTools.UnitSkinPreview.Run -logFile 로그 -- -out 폴더
+    /// 실행: Unity.exe -batchmode -projectPath unity -executeMethod PJ1.EditorTools.UnitSkinPreview.Run -logFile 로그 -- -out 폴더 [-colors 7,4,5,6]
     /// 결과: cell_{병종}_{조합}.png (한 유닛 확대), crowd_{크기}.png (4팀 무리, 게임 카메라 각도), cells.tsv (조합 이름표).
     /// </summary>
     public static class UnitSkinPreview
@@ -34,6 +34,8 @@ namespace PJ1.EditorTools
             int ai = System.Array.IndexOf(args, "-out");
             string dir = ai >= 0 && ai + 1 < args.Length ? args[ai + 1] : "Temp/UnitSkinPreview";
             Directory.CreateDirectory(dir);
+            int ci = System.Array.IndexOf(args, "-colors");   // 팀 색 번호 넷 (UnitRenderer.Palette, 예: 7,4,5,6 = 흰색·하늘·주황·분홍)
+            if (ci >= 0 && ci + 1 < args.Length) UnitRenderer.SetTeamColors(System.Array.ConvertAll(args[ci + 1].Split(','), int.Parse));
 
             UnitPortrait.ClearFog();   // 안개 없음 (모두 보임)
 

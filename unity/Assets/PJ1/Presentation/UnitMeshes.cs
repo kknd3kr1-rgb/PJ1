@@ -62,7 +62,7 @@ namespace PJ1.Presentation
             var b = new Builder(UnitModelData.Shared, type.Stats.Mounted, Mathf.Clamp(lod, 0, LodCount - 1));
             b.Make(skin);
             return b.ToMesh($"Unit_{type.Key}_{skin.Head}_{skin.Top}_{skin.Bottom}_{skin.Weapon}_{skin.Shield}_{skin.Mount}_L{lod}",
-                AttackClip(skin.Weapon), IdleClip(skin.Weapon), type.Stats.Mounted ? "ride" : "walk");
+                AttackClip(skin.Weapon), IdleClip(skin.Weapon), MoveClip);
         }
 
         /// <summary>보급 수레 (짐말 + 두 바퀴 수레). loaded 면 짐 자루까지, 빈 수레는 짐을 뺀다.</summary>
@@ -70,7 +70,7 @@ namespace PJ1.Presentation
         {
             var b = new Builder(UnitModelData.Shared, true, Mathf.Clamp(lod, 0, LodCount - 1));
             b.MakeCart(loaded);
-            return b.ToMesh($"Unit_cart_{(loaded ? "loaded" : "empty")}_L{lod}", "atk_1h_stab", "idle", "ride");
+            return b.ToMesh($"Unit_cart_{(loaded ? "loaded" : "empty")}_L{lod}", "atk_1h_stab", "idle", MoveClip);
         }
 
         /// <summary>
@@ -86,8 +86,30 @@ namespace PJ1.Presentation
             return b.ToMesh($"Unit_siege_{kind}{(deployed ? "_deployed" : "")}_L{lod}", attack, "siege_roll", "siege_roll");
         }
 
-        /// <summary>siege_roll 한 바퀴에 굴러가는 거리 (m, 바퀴 반지름 0.45 × 2π, siege.py).</summary>
-        public const float SiegeRollMeters = 2.83f;
+        /// <summary>siege_roll 한 바퀴에 굴러가는 거리 (m, 바퀴 반지름 0.45 × 2π, siege.py, 화면 크기 배율까지).</summary>
+        public const float SiegeRollMeters = 2.83f * UnitRenderer.VisualScale;
+
+        /// <summary>
+        /// 이동 동작 묶음. 말 탄 사람 칸은 말 달리기, 서 있는 사람 칸은 사람 달리기다 (bake.py).
+        /// 보병도 달리기를 쓴다 (2026-12-26): 키 1.2m 로 보이는 병사가 초속 3.3~5.5m 로 가므로, 걷기로 발을 맞추면 1초에 발을 8~13번 굴러야 한다.
+        /// </summary>
+        public const string MoveClip = "ride";
+
+        /// <summary>발이 땅에서 미끄러지지 않는 한 주기 거리 (모델 단위). 땅에 닿은 발바닥·발굽이 뒤로 밀리는 빠르기를 잰 값 (UnitSkinTests 가 확인).</summary>
+        public const float RunStride = 4.84f, GallopStride = 1.91f;
+
+        /// <summary>말이 1초에 다리를 되풀이하는 최대 횟수. 구운 말 동작은 보폭이 좁아 기병 속도에 다 맞추면 다리가 떨려 보인다 → 조금 미끄러지는 쪽을 고른다.</summary>
+        public const float MaxGallopCadence = 3.5f;
+
+        /// <summary>병종의 이동 동작 한 주기에 가는 거리 (m). 누적 이동 거리를 이 길이마다 동작 한 번으로 바꾼다.</summary>
+        public static float StrideMeters(UnitType type)
+        {
+            float exact = (type.Stats.Mounted ? GallopStride : RunStride) * UnitRenderer.VisualScale * BodyScale(type);
+            return type.Stats.Mounted ? Mathf.Max(exact, type.Stats.MoveSpeed / MaxGallopCadence) : exact;
+        }
+
+        /// <summary>보급 수레를 끄는 말의 한 주기 거리 (m).</summary>
+        public const float CartStrideMeters = GallopStride * UnitRenderer.VisualScale;
 
         /// <summary>
         /// 병종 몸집 배율 (R10 ③): 중장갑은 크고 가벼운 병종·일꾼은 작게 → 기본 줌(유닛 약 11px)에서도 무리의 무게가 읽힌다.

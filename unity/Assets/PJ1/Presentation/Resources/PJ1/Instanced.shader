@@ -117,8 +117,9 @@ Shader "PJ1/Instanced"
                         k = 0.9 + 0.14 * vnoise(float2((lp.x + lp.z) * 9.0, lp.y * 0.8));
                     else if (mat == 4)   // 돌: 0.45m 줄, 줄마다 엇갈린 0.7m 블록, 줄눈 어둡게
                     {
-                        float r = lp.y / 0.45, rid = floor(r);
-                        float u = (lp.x + lp.z) / 0.7 + rid * 0.5;
+                        bool flat = abs(n.y) > 0.8;   // 윗면(성벽 길·기단)은 바닥돌: 벽 무늬를 그대로 쓰면 굵은 빗금으로 늘어난다
+                        float r = (flat ? lp.z : lp.y) / 0.45, rid = floor(r);
+                        float u = (flat ? lp.x : lp.x + lp.z) / 0.7 + rid * 0.5;
                         float joint = min(abs(frac(r) - 0.5), abs(frac(u) - 0.5) * 0.64);
                         k = lerp(0.68, 1.0, smoothstep(0.38, 0.46, 0.5 - joint)) * (0.92 + 0.16 * frac(sin(dot(float2(rid, floor(u)), float2(12.9898, 78.233))) * 43758.5453));
                     }

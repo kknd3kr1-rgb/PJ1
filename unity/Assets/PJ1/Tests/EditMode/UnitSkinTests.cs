@@ -178,6 +178,65 @@ namespace PJ1.Tests
             for (int l = 1; l < UnitMeshes.LodCount; l++) Assert.Greater(UnitMeshes.WeaponScale(l), UnitMeshes.WeaponScale(l - 1));
         }
 
+        /// <summary>땅에 닿은 발바닥·발굽이 뒤로 밀리는 빠르기가 코드의 보폭과 맞아야 걸을 때 발이 미끄러지지 않는다 (2026-12-26).</summary>
+        [Test]
+        public void 이동_동작의_보폭이_구운_발_움직임과_맞는다()
+        {
+            var d = UnitModelData.Read(Resources.Load<TextAsset>("PJ1/units").bytes, keepBones: true);
+            Assert.That(ContactStride(d, "Knight_LegLeft", "foot.l", "toes.l"), Is.EqualTo(UnitMeshes.RunStride).Within(0.25f), "왼발");
+            Assert.That(ContactStride(d, "Knight_LegRight", "foot.r", "toes.r"), Is.EqualTo(UnitMeshes.RunStride).Within(0.25f), "오른발");
+            Assert.That(ContactStride(d, "Horse_bay"), Is.EqualTo(UnitMeshes.GallopStride).Within(0.1f), "말");
+
+            foreach (var type in UnitCatalog.All)
+            {
+                float cadence = type.Stats.MoveSpeed / UnitMeshes.StrideMeters(type);
+                Assert.That(cadence, Is.InRange(0.8f, UnitMeshes.MaxGallopCadence + 0.01f), $"{type.Name}: 1초에 {cadence:0.0}번");
+            }
+        }
+
+        /// <summary>이동 동작에서 땅에 닿은 정점이 한 주기 빠르기로 뒤로 가는 거리의 가운데 값 (모델 단위). bones 를 주면 그 뼈에 붙은 정점만.</summary>
+        private static float ContactStride(UnitModelData d, string part, params string[] bones)
+        {
+            var lod = d.GetPart(part).Lods[0];
+            var clip = d.Clips[UnitMeshes.MoveClip];
+            var only = Array.ConvertAll(bones, d.Bone);
+            var at = new System.Collections.Generic.List<Vector2[]>();   // 정점마다 장면별 (높이, 앞뒤)
+            float ground = float.MaxValue;
+            for (int v = 0; v < lod.Positions.Length; v++)
+            {
+                int b0 = lod.Bones[v * 4], b1 = lod.Bones[v * 4 + 1];
+                if (only.Length > 0 && Array.IndexOf(only, b0) < 0) continue;
+                float w = lod.Bones[v * 4 + 2] / 255f;
+                var path = new Vector2[clip.Frames];
+                for (int f = 0; f < clip.Frames; f++)
+                {
+                    path[f] = w * Moved(d, clip.Start + f, b0, lod.Positions[v]) + (1f - w) * Moved(d, clip.Start + f, b1, lod.Positions[v]);
+                    ground = Mathf.Min(ground, path[f].x);
+                }
+                at.Add(path);
+            }
+            var back = new System.Collections.Generic.List<float>();
+            foreach (var path in at)
+                for (int f = 0; f < path.Length; f++)
+                {
+                    var next = path[(f + 1) % path.Length];
+                    if (path[f].x < ground + 0.08f && next.x < ground + 0.08f) back.Add((path[f].y - next.y) * path.Length);
+                }
+            back.Sort();
+            return back[back.Count / 2];
+        }
+
+        private static Vector2 Moved(UnitModelData d, int row, int bone, Vector3 p)
+        {
+            float Row(int r)
+            {
+                int i = (row * d.Width + bone * 3 + r) * 4;
+                float H(int k) => Mathf.HalfToFloat(d.BoneHalves[i + k]);
+                return H(0) * p.x + H(1) * p.y + H(2) * p.z + H(3);
+            }
+            return new Vector2(Row(1), Row(2));
+        }
+
         private static float TeamAreaShare(Mesh mesh)
         {
             var v = mesh.vertices; var c = mesh.colors32; var t = mesh.triangles;

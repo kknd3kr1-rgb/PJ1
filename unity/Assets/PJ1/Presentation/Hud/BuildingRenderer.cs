@@ -19,6 +19,8 @@ namespace PJ1.Presentation
         private NativeArray<InstanceData>[] _instances;
         private int _foundation, _frame, _roadStakes, _roadMound, _wall, _log, _gate, _shadow, _bridgeSite;
         private BuildingSmoke _smoke;
+        /// <summary>연기 시계(초). 비우면 Time.time. 창 없는 촬영 도구는 시뮬레이션 시간을 넣는다.</summary>
+        public System.Func<float> Clock;
 
         /// <summary>피해 표시 (docs/building-design.md 4장): 체력이 이 비율 아래면 그을림, 다음 비율 아래면 연기 기둥.</summary>
         public const float ScorchBelow = 0.66f, SmokeBelow = 0.33f;   // 기획 기준 (graphics-plan): 그을림 66%·연기 33% 아래
@@ -158,7 +160,7 @@ namespace PJ1.Presentation
                 case BuildingKind.LumberCamp: case BuildingKind.Quarry: at += new float2(-1.2f, 1.2f); top = 2.6f; break;
                 default: top = 6.5f + 1.8f * (b.Level - 1); break;   // 산성 망루
             }
-            _smoke.Column(new float3(at.x, ground + top, at.y), math.abs(p.x * 0.37f + p.y * 0.71f) % 1f);   // 건물마다 어긋나게
+            _smoke.Column(new float3(at.x, ground + top, at.y), math.abs(p.x * 0.37f + p.y * 0.71f) % 1f, Clock?.Invoke() ?? Time.time);   // 건물마다 어긋나게
         }
 
         private void Add(int k, int[] counts, float4 posYaw, float4 color, float scorch = 0f)
@@ -265,7 +267,7 @@ namespace PJ1.Presentation
         private static readonly Color TimberCol = new(0.55f, 0.4f, 0.25f);
         private static readonly Color TimberDark = new(0.36f, 0.25f, 0.15f);
         private static readonly Color PlasterCol = new(0.86f, 0.8f, 0.66f);
-        private static readonly Color ThatchCol = new(0.78f, 0.64f, 0.34f);
+        private static readonly Color ThatchCol = new(0.66f, 0.55f, 0.36f);    // 묵은 짚 색 (샛노란 지붕이 혼자 튀어서 낮춤, 2026-12-26)
         private static readonly Color SoilCol = new(0.45f, 0.33f, 0.2f);
         private static readonly Color WheatCol = new(0.85f, 0.72f, 0.33f);
         private static readonly Color CourtCol = new(0.62f, 0.52f, 0.38f);

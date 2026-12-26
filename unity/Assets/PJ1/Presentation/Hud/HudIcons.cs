@@ -299,9 +299,15 @@ namespace PJ1.Presentation
                     c.Shape(p => Sdf.Box(p, new float2(32, 21), new float2(24, 9)), plaster);
                     for (int i = 0; i < 6; i++) { float x = 9 + i * 9.2f; c.Shape(p => Sdf.Segment(p, new float2(x, 13), new float2(x, 30)) - 1.3f, lacquer, outline: false); }
                     c.Shape(p => Sdf.Box(p, new float2(32, 19), new float2(4, 6)), door);
-                    foreach (float x in new[] { 18f, 46f }) Cloth(c, x, 28, 6, 13, team);
-                    TileRoof(c, 2, 62, 30, 14, roof);
-                    Flag(c, 32, 42, 62, 18, team);
+                    TileRoof(c, 2, 62, 30, 12, roof);
+                    foreach (float s in new[] { -1f, 1f })   // 엇갈린 창 두 자루 + 둥근 방패 (깃발 단 사령부와 다르게, 2026-12-26)
+                    {
+                        c.Shape(p => Sdf.Segment(p, new float2(32 - 22 * s, 8), new float2(32 + 17 * s, 50)) - 1.7f, wood);
+                        float2[] tip = { new(32 + 25 * s, 61), new(32 + 14 * s, 53), new(32 + 20 * s, 47) };
+                        c.Shape(p => Sdf.Polygon(p, tip), new Color(0.86f, 0.87f, 0.9f));
+                    }
+                    c.Shape(p => Sdf.Circle(p, new float2(32, 29), 11f), team);
+                    c.Shape(p => Sdf.Circle(p, new float2(32, 29), 3.5f), new Color(0.86f, 0.87f, 0.9f));
                     break;
                 case BuildingKind.Stable:   // 앞이 트인 마구간 + 편자
                     c.Shape(p => Sdf.Box(p, new float2(32, 7), new float2(28, 3)), granite);

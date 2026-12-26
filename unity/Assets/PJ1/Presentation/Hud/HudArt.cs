@@ -35,6 +35,27 @@ namespace PJ1.Presentation
             else GUI.DrawTexture(inner, picture, ScaleMode.ScaleToFit);
         }
 
+        /// <summary>땅 위에 바로 뜨는 글자: 글자 크기만 한 반투명 어두운 판을 깔아 밝은 고지대·모래에서도 읽히게 한다 (2026-12-26).</summary>
+        public static void FloatingLabel(Rect r, string text, GUIStyle style)
+        {
+            if (Event.current.type == EventType.Repaint)
+            {
+                var plate = PlateRect(r, style.CalcSize(new GUIContent(text)), style.alignment);
+                var old = GUI.color;
+                GUI.color = new Color(0f, 0f, 0f, 0.7f * old.a);
+                GUI.DrawTexture(plate, Texture2D.whiteTexture);
+                GUI.color = old;
+            }
+            GUI.Label(r, text, style);
+        }
+
+        /// <summary>글자 상자 r 안에서 크기 size 인 글자가 정렬(anchor)대로 놓이는 자리 + 좌우 여백 4px.</summary>
+        public static Rect PlateRect(Rect r, Vector2 size, TextAnchor anchor)
+        {
+            float x = r.x + (r.width - size.x) * ((int)anchor % 3) * 0.5f, y = r.y + (r.height - size.y) * ((int)anchor / 3) * 0.5f;
+            return new Rect(x - 4f, y, size.x + 8f, size.y);
+        }
+
         /// <summary>GUI.color 에 쓸 색: 선형 색 공간에서도 의도한 밝기로 보이게 바꾼다.</summary>
         public static Color Gui(Color c)
         {
