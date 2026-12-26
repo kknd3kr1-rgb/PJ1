@@ -61,6 +61,14 @@ namespace PJ1.EditorTools
                         open.SetValue(options, true);
                         tab.SetValue(options, 0);
                         Shot(dir, size, $"options_{size.x}x{size.y}_game.png", backdrop, () => onGui.Invoke(options, null), options);
+                        // 저장 목록 (가짜 목록, 플레이어의 저장 파일은 읽지도 쓰지도 않는다)
+                        var slots = new System.Collections.Generic.List<SaveEntry>();
+                        foreach (string name in new[] { "산성에서 버티는 중", "언덕 싸움 전", "저장 1" })
+                            slots.Add(new SaveEntry { Path = name, Info = SaveInfo.Of(game.Session, name, false) });
+                        ((SaveListPanel)typeof(OptionsMenu).GetField("_saves", I).GetValue(options)).Show(slots, saving: true);
+                        typeof(OptionsMenu).GetField("_saving", I).SetValue(options, true);
+                        Shot(dir, size, $"options_{size.x}x{size.y}_saves.png", backdrop, () => onGui.Invoke(options, null), options);
+                        typeof(OptionsMenu).GetField("_saving", I).SetValue(options, false);
                         open.SetValue(options, false);
                         OptionsMenu.SetPaused(true);
                         Shot(dir, size, $"options_{size.x}x{size.y}_paused.png", backdrop, () => onGui.Invoke(options, null), options);

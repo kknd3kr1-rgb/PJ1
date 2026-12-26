@@ -77,6 +77,10 @@ namespace PJ1.Simulation
 
         /// <summary>팀별 색 번호 (화면이 읽음, null = 기본 순서).</summary>
         public int[] ColorIndices { get; internal set; }
+
+        /// <summary>맵을 만든 지형 성격 (저장 목록에 보이는 용도, 모르면 null). 저장 내용이 아니라 저장 파일의 머리글에 남는다.</summary>
+        public TerrainStyle? Terrain { get; set; }
+
         public IReadOnlyList<TeamAi> Ais => _ais;
         public IReadOnlyList<ScoutExplorer> Explorers => _explorers;
 
@@ -103,6 +107,7 @@ namespace PJ1.Simulation
             PlayerTeam = o.PlayerTeam;
             Seed = o.Seed;
             ColorIndices = o.ColorIndices;
+            if (string.IsNullOrEmpty(o.RealTerrainPath)) Terrain = o.Terrain;
 
             // 시작 위치: 맵 중심에서 같은 거리의 모서리 방향. 군대 크기에 맞춰 평지 반경과 거리를 정한다
             float half = o.MapCells * 2f / 2f;

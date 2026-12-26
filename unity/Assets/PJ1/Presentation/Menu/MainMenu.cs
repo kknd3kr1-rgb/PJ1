@@ -11,7 +11,7 @@ namespace PJ1.Presentation
     /// 게임 앞 화면 (IMGUI): 실행 로딩 → 첫 화면(제목·메뉴, 내 스킨으로 행군하는 병종 행렬) → 게임 설정 / 병종 스킨 → 전장 준비 로딩 → 게임.
     /// · 게임 설정: 게임 종류, 팀 수·색·난이도, 맵 크기·지형, 시작 자원, 요충지 승리, 지도 번호 → <see cref="PresentationBootstrap.StartGame"/>
     /// · 병종 스킨: 왼쪽 병종 목록, 가운데 돌아가는 3D 미리보기(실제 유닛 셰이더), 오른쪽 부위별 ◀ ▶ 고르기. 나갈 때 저장 (<see cref="SkinSettings"/>)
-    /// Esc = 뒤로.
+    /// 그림체는 게임 중 화면과 같은 나무·청동 틀(<see cref="HudArt"/>). 어느 화면이나 왼쪽 아래 "뒤로" = Esc, 주된 단추는 오른쪽 아래.
     /// </summary>
     public sealed class MainMenu : MonoBehaviour
     {
@@ -20,7 +20,7 @@ namespace PJ1.Presentation
         public const string Subtitle = "대규모 전투 실시간 전략";
         public const string Version = "개발판 0.1";
 
-        private enum Page { Boot, Title, Setup, Skins, Presets, Credits, Loading }
+        private enum Page { Boot, Title, Setup, Skins, Presets, Credits, Load, Achievements, Loading }
 
         private Page _page = Page.Boot;
         private Camera _cam;
@@ -136,15 +136,40 @@ namespace PJ1.Presentation
             yield return Shot("loading", 0.45f);
         }
 
+        private bool _ownBackdrop;   // 코드로 만든 그림만 지운다 (읽어 온 그림은 지우면 안 됨)
+
+        /// <summary>배경 그림. 그림 파일이 없으면 코드로 그린다.</summary>
+        private void LoadBackdrop()
+        {
+            _backdrop = Resources.Load<Texture2D>("PJ1/menu_backdrop");
+            _ownBackdrop = _backdrop == null;
+            if (_ownBackdrop) _backdrop = MenuBackdrop.Make(960, 540, 20241217);
+        }
+
         private void Step(float progress, string text) { _bootProgress = progress; _bootText = text; }
 
         private void Go(Page page)
         {
             if (_page == Page.Skins && page != Page.Skins && _dirty) { SkinSettings.Save(); _dirty = false; }
             _page = page;
-            if (page == Page.Title) _saveInfo = SaveFiles.Describe();
+            if (page == Page.Title)
+            {
+                var saves = SaveFiles.List();
+                _hasSaves = saves.Count > 0;
+                _saveInfo = SaveFiles.Describe(saves);
+            }
+            if (page == Page.Achievements) _achievementRows = AchievementRow.All(AchievementStore.Record);
+            if (page == Page.Load) { _saves.Open(saving: false, _loadError); _loadError = null; }
             _fade = 1f;
             if (CaptureMode.MenuRequested) Debug.Log($"[메뉴] 화면 {page} ({Time.realtimeSinceStartup:F1}초)");
+        }
+
+        /// <summary>앞 화면으로 ("뒤로" 단추와 Esc 가 같이 쓴다). 첫 화면과 로딩에서는 아무 일도 없다.</summary>
+        private void Back()
+        {
+            if (_page == Page.Presets) Go(Page.Setup);
+            else if (_page is Page.Setup or Page.Skins or Page.Credits or Page.Achievements) Go(Page.Title);
+            else if (_page == Page.Load && !_saves.Cancel()) Go(Page.Title);
         }
 
         private Mesh MeshFor(int type, UnitSkin skin)
@@ -159,8 +184,7 @@ namespace PJ1.Presentation
             if (Keyboard.current != null && !KeyBindings.Capturing && Keyboard.current.escapeKey.wasPressedThisFrame)
             {
                 if (_page == Page.Title && OptionsMenu.IsOpen) OptionsMenu.Toggle();
-                else if (_page is Page.Setup or Page.Skins or Page.Credits) Go(Page.Title);
-                else if (_page == Page.Presets) Go(Page.Setup);
+                else Back();
             }
             if (_page is Page.Title or Page.Setup) RenderLineup();
             if (_page == Page.Skins) RenderPortrait();
@@ -201,20 +225,24 @@ namespace PJ1.Presentation
         }
 
         private string _saveInfo, _loadError;   // 이어할 저장 설명, 열지 못한 이유
+        private bool _hasSaves;
+        private readonly SaveListPanel _saves = new();
+        private readonly AchievementPanel _achievements = new();
+        private List<AchievementRow> _achievementRows = new();
 
-        /// <summary>첫 화면 "이어하기": 가장 나중 저장을 연다. 못 열면 첫 화면으로 돌아와 이유를 보인다.</summary>
-        private IEnumerator ContinueRoutine()
+        /// <summary>"이어하기"(slot 없음)는 가장 나중 저장을, "불러오기" 는 고른 저장을 연다. 못 열면 있던 화면으로 돌아와 이유를 보인다.</summary>
+        private IEnumerator ContinueRoutine(SaveEntry slot = null)
         {
             _tip = Tips[UnityEngine.Random.Range(0, Tips.Length)];
             _continuing = true;
             Go(Page.Loading);
             yield return null;
             yield return null;
-            var session = SaveFiles.LoadNewest(out _loadError);
+            var session = slot == null ? SaveFiles.LoadNewest(out _loadError) : SaveFiles.Load(slot, out _loadError);
             if (session == null)
             {
                 _continuing = false;
-                Go(Page.Title);
+                Go(slot == null ? Page.Title : Page.Load);
                 yield break;
             }
             PresentationBootstrap.StartGame(_cam, null, session);
@@ -236,19 +264,10 @@ namespace PJ1.Presentation
             Destroy(gameObject);
         }
 
-        private bool _ownBackdrop;   // 코드로 만든 그림만 지운다 (읽어 온 그림은 지우면 안 됨)
-
-        /// <summary>배경 그림. 그림 파일이 없으면 코드로 그린다.</summary>
-        private void LoadBackdrop()
-        {
-            _backdrop = Resources.Load<Texture2D>("PJ1/menu_backdrop");
-            _ownBackdrop = _backdrop == null;
-            if (_ownBackdrop) _backdrop = MenuBackdrop.Make(960, 540, 20241217);
-        }
-
         private void OnDestroy()
         {
             if (_dirty) SkinSettings.Save();
+            _saves.Cancel();
             _lineup?.Dispose();
             _portrait?.Dispose();
             foreach (var m in _meshes.Values) Destroy(m);
@@ -258,21 +277,8 @@ namespace PJ1.Presentation
         // ── 그리기 ───────────────────────────────────────────
 
         private float S => Mathf.Clamp(GameHud.ScreenHeight / 1080f, 0.75f, 2f);
-        private GUIStyle _toggle, _title, _sub, _label, _small, _button, _big, _arrow, _listItem, _listOn, _header;
+        private GUIStyle _title, _sub, _label, _small, _button, _big, _arrow, _listItem, _listOn, _header;
         private float _styleScale;
-        private readonly Dictionary<Color, Texture2D> _solid = new();
-
-        private Texture2D Solid(Color c)
-        {
-            if (!_solid.TryGetValue(c, out var t))
-            {
-                t = new Texture2D(1, 1) { hideFlags = HideFlags.DontSave };
-                t.SetPixel(0, 0, c);
-                t.Apply();
-                _solid[c] = t;
-            }
-            return t;
-        }
 
         private void Styles()
         {
@@ -289,23 +295,14 @@ namespace PJ1.Presentation
             _small.normal.textColor = new Color(0.75f, 0.76f, 0.74f);
             _header = new GUIStyle(_label) { fontSize = F(16), fontStyle = FontStyle.Bold };
             _header.normal.textColor = new Color(0.85f, 0.72f, 0.45f);
-            _toggle = new GUIStyle(GUI.skin.toggle) { fontSize = F(18) };
-            _toggle.normal.textColor = _toggle.onNormal.textColor = _toggle.hover.textColor = _toggle.onHover.textColor = new Color(0.93f, 0.92f, 0.88f);
             _big = new GUIStyle(_label) { fontSize = F(34), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            _big.normal.textColor = new Color(1f, 0.92f, 0.7f);
 
-            _button = new GUIStyle(GUI.skin.button) { fontSize = F(24), alignment = TextAnchor.MiddleCenter, border = new RectOffset(0, 0, 0, 0) };
-            _button.normal.background = Solid(new Color(0.1f, 0.1f, 0.09f, 0.78f));
-            _button.hover.background = Solid(new Color(0.55f, 0.42f, 0.2f, 0.92f));
-            _button.active.background = Solid(new Color(0.7f, 0.55f, 0.25f, 1f));
-            _button.normal.textColor = new Color(0.95f, 0.92f, 0.85f);
-            _button.hover.textColor = Color.white;
-            _button.active.textColor = Color.white;
+            _button = HudArt.Button(new GUIStyle(GUI.skin.button) { fontSize = F(24), alignment = TextAnchor.MiddleCenter });
             _arrow = new GUIStyle(_button) { fontSize = F(20) };
             _listItem = new GUIStyle(_button) { fontSize = F(19), alignment = TextAnchor.MiddleLeft, padding = new RectOffset(F(14), 4, 0, 0) };
-            _listItem.normal.background = Solid(new Color(0, 0, 0, 0));
-            _listOn = new GUIStyle(_listItem);
-            _listOn.normal.background = Solid(new Color(0.55f, 0.42f, 0.2f, 0.85f));
-            _listOn.normal.textColor = Color.white;
+            _listItem.normal.background = null;   // 고르지 않은 줄은 글자만
+            _listOn = HudArt.Selected(_listItem);
         }
 
         private void OnGUI()
@@ -325,6 +322,8 @@ namespace PJ1.Presentation
                 case Page.Skins: DrawSkins(w, h); break;
                 case Page.Presets: DrawPresets(w, h); break;
                 case Page.Credits: DrawCredits(w, h); break;
+                case Page.Load: DrawLoad(w, h); break;
+                case Page.Achievements: DrawAchievements(w, h); break;
                 case Page.Loading: DrawLoading(w, h); break;
             }
             if (_fade > 0f) Fill(new Rect(0, 0, w, h), new Color(0, 0, 0, _fade));
@@ -333,7 +332,7 @@ namespace PJ1.Presentation
         private void Fill(Rect r, Color c)
         {
             var old = GUI.color;
-            GUI.color = c;
+            GUI.color = HudArt.Gui(c);
             GUI.DrawTexture(r, _white);
             GUI.color = old;
         }
@@ -374,30 +373,79 @@ namespace PJ1.Presentation
             if (!menu) return;
 
             float bw = 330 * S, bh = 58 * S, by = y + 230 * S, gap = 14 * S;
-            if (_saveInfo != null)   // 저장한 판이 있을 때만 맨 위에
+            if (_saveInfo != null)   // 열 수 있는 저장이 있을 때만 맨 위에
             {
                 if (GUI.Button(new Rect(x, by, bw, bh), "이어하기", _button)) StartCoroutine(ContinueRoutine());
-                GUI.Label(new Rect(x + bw + 16 * S, by, 700 * S, bh), _loadError ?? _saveInfo, _small);
+                Note(new Rect(x + bw + 16 * S, by, 700 * S, bh), _loadError ?? _saveInfo);
+                by += bh + gap;
+            }
+            if (_hasSaves)
+            {
+                if (GUI.Button(new Rect(x, by, bw, bh), "불러오기", _button)) Go(Page.Load);
                 by += bh + gap;
             }
             if (GUI.Button(new Rect(x, by, bw, bh), "처음 하기", _button)) StartCoroutine(StartGameRoutine(guided: true));   // 쉬움 AI 1팀 + 할 일 안내 (13-9)
             by += bh + gap;
             if (GUI.Button(new Rect(x, by, bw, bh), "게임 시작", _button)) Go(Page.Setup);
-            if (GUI.Button(new Rect(x, by + (bh + gap), bw, bh), "병종 스킨", _button)) Go(Page.Skins);
             float half = (bw - gap) / 2f;
+            if (GUI.Button(new Rect(x, by + (bh + gap), half, bh), "병종 스킨", _button)) Go(Page.Skins);
+            if (GUI.Button(new Rect(x + half + gap, by + (bh + gap), half, bh), "도전과제", _button)) Go(Page.Achievements);
             if (GUI.Button(new Rect(x, by + 2 * (bh + gap), half, bh), "옵션", _button)) OptionsMenu.Toggle();
             if (GUI.Button(new Rect(x + half + gap, by + 2 * (bh + gap), half, bh), "만든 이", _button)) Go(Page.Credits);
             if (GUI.Button(new Rect(x, by + 3 * (bh + gap), bw, bh), "종료", _button)) Quit();
         }
 
+        /// <summary>배경 그림 위에 바로 뜨는 설명: 글자만큼 어두운 판을 깐다. 길면(저장을 못 연 까닭) 여러 줄로.</summary>
+        private void Note(Rect r, string text)
+        {
+            float pad = 10 * S;
+            var words = new GUIContent(text);
+            _small.CalcMinMaxWidth(words, out _, out float want);
+            float w = Mathf.Min(want + 2f, r.width - 2 * pad), h = _small.CalcHeight(words, w);
+            var plate = new Rect(r.x, r.center.y - h * 0.5f - pad * 0.5f, w + 2 * pad, h + pad);
+            Fill(plate, new Color(0, 0, 0, 0.6f));
+            GUI.Label(new Rect(plate.x + pad, plate.y + pad * 0.5f, w, h), words, _small);
+        }
 
-        /// <summary>만든 이·라이선스 (<see cref="Credits"/>): 휠로 넘겨 읽는다.</summary>
+        /// <summary>창 하나짜리 화면의 틀: 나무 판, 왼쪽 위 제목, 왼쪽 아래 "뒤로".</summary>
+        private void Window(Rect r, string title)
+        {
+            Panel(r);
+            GUI.Label(new Rect(r.x + 30 * S, r.y + 16 * S, r.width - 60 * S, 44 * S), title, new GUIStyle(_big) { alignment = TextAnchor.MiddleLeft });
+            if (GUI.Button(Foot(r, 0), "뒤로", _button)) Back();
+        }
+
+        /// <summary>창 아래 단추 자리: 0 = 왼쪽 끝("뒤로"), 1 = 오른쪽 끝(주된 단추), 2 = 그 왼쪽.</summary>
+        private Rect Foot(Rect r, int slot)
+        {
+            float bw = 240 * S, x = slot == 0 ? r.x + 30 * S : r.xMax - 30 * S - bw - (slot - 1) * (bw + 20 * S);
+            return new Rect(x, r.yMax - 78 * S, bw, 54 * S);
+        }
+
+        /// <summary>불러오기: 저장 목록에서 골라 연다 (사용자 결정 2026-12-26).</summary>
+        private void DrawLoad(float w, float h)
+        {
+            var r = new Rect(90 * S, 60 * S, Mathf.Min(1130 * S, w - 180 * S), h - 120 * S);
+            Window(r, "불러오기");
+            var area = new Rect(r.x + 30 * S, r.y + 76 * S, r.width - 60 * S, r.height - 76 * S - 94 * S);
+            var open = _saves.Draw(area, slot => Foot(r, slot), S, null);
+            if (open != null) StartCoroutine(ContinueRoutine(open));
+        }
+
+        /// <summary>도전과제 목록 (사용자 결정 2026-12-26, docs/achievements-plan.md).</summary>
+        private void DrawAchievements(float w, float h)
+        {
+            var r = new Rect(90 * S, 60 * S, Mathf.Min(1300 * S, w - 180 * S), h - 120 * S);
+            Window(r, "도전과제");
+            _achievements.Draw(new Rect(r.x + 30 * S, r.y + 24 * S, r.width - 60 * S, r.height - 24 * S - 94 * S), _achievementRows, S);
+        }
+
+        /// <summary>만든 이·라이선스 (<see cref="Credits"/>).</summary>
         private void DrawCredits(float w, float h)
         {
             var r = new Rect(90 * S, 60 * S, Mathf.Min(1500 * S, w - 180 * S), h - 120 * S);
-            Panel(r);
+            Window(r, "만든 이·라이선스");
             float x = r.x + 30 * S;
-            GUI.Label(new Rect(x, r.y + 16 * S, r.width, 44 * S), "만든 이·라이선스", new GUIStyle(_big) { alignment = TextAnchor.MiddleLeft });
             var head = new GUIStyle(_label) { fontStyle = FontStyle.Bold, wordWrap = true };
             head.normal.textColor = new Color(1f, 0.85f, 0.5f);
             var text = new GUIStyle(_small) { wordWrap = true, alignment = TextAnchor.UpperLeft };
@@ -412,8 +460,6 @@ namespace PJ1.Presentation
                 GUI.Label(new Rect(x, y + hh + 4 * S, cw, th), words, text);
                 y += hh + th + 28 * S;
             }
-            x = r.x + 30 * S;
-            if (GUI.Button(new Rect(x, r.yMax - 78 * S, 240 * S, 58 * S), "뒤로", _button)) Go(Page.Title);
         }
 
         private static void Quit()
@@ -434,14 +480,13 @@ namespace PJ1.Presentation
             GUI.Label(r, text, style);
         }
 
-        private void Panel(Rect r) => Fill(r, new Color(0.06f, 0.06f, 0.05f, 0.86f));
+        private void Panel(Rect r) => HudArt.Panel(r, S);
 
         private void DrawSetup(float w, float h)
         {
-            var r = new Rect(90 * S, 270 * S, 1080 * S, 560 * S);
-            Panel(r);
-            float x = r.x + 30 * S, top = r.y + 20 * S, rowH = 50 * S, col = 500 * S;
-            GUI.Label(new Rect(x, top, r.width, 44 * S), "게임 설정", new GUIStyle(_big) { alignment = TextAnchor.MiddleLeft });
+            var r = new Rect(90 * S, 270 * S, 1130 * S, 580 * S);
+            Window(r, "게임 설정");
+            float x = r.x + 30 * S, top = r.y + 20 * S, rowH = 50 * S, col = 550 * S;
             float y = top + 56 * S;
             Rect Row()
             {
@@ -458,16 +503,14 @@ namespace PJ1.Presentation
             _pointVictory = Stepper(Row(), "요충지 점령 승리", _pointVictory ? 1 : 0, 0, 1, v => v == 0 ? "끔" : "켬 (절반 넘게 5분)") == 1;
             var seedRow = Row();
             GUI.Label(new Rect(x, seedRow.y, 200 * S, rowH), "지도 번호", _label);
-            GUI.Label(new Rect(x + 230 * S, seedRow.y, 120 * S, rowH), _seed.ToString(), new GUIStyle(_label) { alignment = TextAnchor.MiddleCenter });
-            if (GUI.Button(new Rect(x + 370 * S, seedRow.y + 6 * S, 130 * S, rowH - 12 * S), "무작위", _arrow)) _seed = UnityEngine.Random.Range(1, 99999);
+            GUI.Label(new Rect(x + 230 * S, seedRow.y, 180 * S, rowH), _seed.ToString(), new GUIStyle(_label) { alignment = TextAnchor.MiddleCenter });
+            if (GUI.Button(new Rect(x + col - 130 * S, seedRow.y + 8 * S, 130 * S, rowH - 16 * S), "무작위", _arrow)) _seed = UnityEngine.Random.Range(1, 99999);
 
             DrawTeamRows(x + col + 40 * S, top + 56 * S, rowH);
 
-            float by = r.yMax - 78 * S;
-            if (GUI.Button(new Rect(x, by, 240 * S, 58 * S), "시작", _button)) StartCoroutine(StartGameRoutine());
-            if (GUI.Button(new Rect(x + 260 * S, by, 240 * S, 58 * S), "뒤로", _button)) Go(Page.Title);
+            if (GUI.Button(Foot(r, 1), "시작", _button)) StartCoroutine(StartGameRoutine());
             GUI.enabled = !_practice;   // 전투 연습은 시작 군대 구성을 그대로 쓴다
-            if (GUI.Button(new Rect(x + 540 * S, by, 240 * S, 58 * S), "부대 프리셋", _button)) Go(Page.Presets);
+            if (GUI.Button(Foot(r, 2), "부대 프리셋", _button)) Go(Page.Presets);
             GUI.enabled = true;
         }
 
@@ -477,13 +520,11 @@ namespace PJ1.Presentation
         private void DrawPresets(float w, float h)
         {
             var r = new Rect(90 * S, 60 * S, Mathf.Min(1200 * S, w - 180 * S), h - 120 * S);
-            Panel(r);
+            Window(r, "부대 프리셋");
             float x = r.x + 30 * S;
-            GUI.Label(new Rect(x, r.y + 16 * S, r.width, 44 * S), "부대 프리셋", new GUIStyle(_big) { alignment = TextAnchor.MiddleLeft });
             GUI.Label(new Rect(x, r.y + 60 * S, r.width - 60 * S, 30 * S), "새로 훈련한 병력이 앞 부대부터 여기 정한 병종과 수만큼 들어갑니다. 정하지 않은 부대는 아무 병종이나 받습니다.", _small);
             var body = new Rect(x, r.y + 104 * S, r.width - 60 * S, r.height - 200 * S);
             if (_presetPanel.Draw(body, SquadPresetSettings.Player, S) >= 0) SquadPresetSettings.Save();
-            if (GUI.Button(new Rect(x, r.yMax - 78 * S, 240 * S, 58 * S), "뒤로", _button)) Go(Page.Setup);
         }
 
         /// <summary>팀마다 한 줄: 색 네모(누르면 다른 팀이 쓰지 않는 다음 색), 이름, AI 난이도.</summary>
@@ -494,7 +535,8 @@ namespace PJ1.Presentation
             {
                 y += rowH;
                 var swatch = new Rect(x, y + 9 * S, 44 * S, rowH - 18 * S);
-                Fill(swatch, UnitRenderer.Palette[_colors[t]].Color);
+                Fill(swatch, new Color(0.66f, 0.52f, 0.3f));   // 청동 테두리
+                Fill(new Rect(swatch.x + 2f, swatch.y + 2f, swatch.width - 4f, swatch.height - 4f), UnitRenderer.Palette[_colors[t]].Color);
                 if (GUI.Button(swatch, GUIContent.none, GUIStyle.none)) NextColor(t);
                 string name = t == 0 ? "나" : $"AI {t}";
                 GUI.Label(new Rect(x + 56 * S, y, 130 * S, rowH), $"{name} · {UnitRenderer.Palette[_colors[t]].Name}", _label);
@@ -573,7 +615,7 @@ namespace PJ1.Presentation
         {
             float m = 40 * S;
             GUI.Label(new Rect(m, 20 * S, w, 60 * S), "병종 스킨", new GUIStyle(_big) { alignment = TextAnchor.MiddleLeft });
-            GUI.Label(new Rect(m + 200 * S, 28 * S, w, 50 * S), "내 팀 병종의 모양을 부위별로 고릅니다. 갑옷은 병종의 갑옷 무게 안에서만 고를 수 있고, 팀 색은 항상 남습니다.", _small);
+            GUI.Label(new Rect(m + 200 * S, 28 * S, w, 50 * S), "내 팀 병종의 모양을 부위별로 고릅니다. 갑옷은 병종의 갑옷 무게 안에서만 고를 수 있고, 팀 색은 항상 남습니다. 바꾼 모양은 저절로 저장됩니다.", _small);
 
             // 왼쪽: 병종 목록
             var list = new Rect(m, 90 * S, 300 * S, h - 190 * S);
@@ -609,7 +651,7 @@ namespace PJ1.Presentation
             if (!string.IsNullOrEmpty(type.Strength))
                 GUI.Label(new Rect(view.x + 20 * S, view.yMax - 70 * S, view.width - 40 * S, 60 * S),
                     $"<color=#a6d08a>강점</color> {type.Strength}\n<color=#e09070>약점</color> {type.Weakness}", _small);
-            _walkPreview = GUI.Toggle(new Rect(view.xMax - 130 * S, view.y + 20 * S, 120 * S, 30 * S), _walkPreview, " 걷기", _toggle);
+            if (GUI.Button(new Rect(view.xMax - 130 * S, view.y + 16 * S, 110 * S, 38 * S), _walkPreview ? "세우기" : "걷기", _arrow)) _walkPreview = !_walkPreview;
 
             // 오른쪽: 부위 고르기
             var panel = new Rect(view.xMax + 20 * S, 90 * S, w - view.xMax - 20 * S - m, h - 190 * S);
@@ -635,8 +677,8 @@ namespace PJ1.Presentation
             SkinSettings.Player[_type] = s;
 
             // 아래 버튼
-            if (GUI.Button(new Rect(m, h - 80 * S, 300 * S, 56 * S), "저장하고 뒤로", _button)) Go(Page.Title);
-            if (GUI.Button(new Rect(m + 320 * S, h - 80 * S, 300 * S, 56 * S), "모든 병종 기본값", _button))
+            if (GUI.Button(new Rect(m, h - 80 * S, 240 * S, 54 * S), "뒤로", _button)) Back();   // 나갈 때 저장한다 (Go)
+            if (GUI.Button(new Rect(w - m - 300 * S, h - 80 * S, 300 * S, 54 * S), "모든 병종 기본값", _button))
             {
                 var d = SkinSettings.Defaults();
                 for (int i = 0; i < d.Length; i++) SkinSettings.Player[i] = d[i];
@@ -646,6 +688,7 @@ namespace PJ1.Presentation
 
         private void DrawLoading(float w, float h)
         {
+            Panel(new Rect(w * 0.3f, h * 0.4f - 30 * S, w * 0.4f, h * 0.15f + 70 * S));
             GUI.Label(new Rect(0, h * 0.4f, w, 60 * S), "전장 준비 중…", _big);
             GUI.Label(new Rect(0, h * 0.4f + 60 * S, w, 30 * S), _continuing ? _saveInfo : $"{_teams}팀 · {(_practice ? $"전투 연습 {UnitChoices[_unitChoice]:N0}기" : "본 게임")} · 지도 {_seed}", new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter });
             float t = Time.unscaledTime;

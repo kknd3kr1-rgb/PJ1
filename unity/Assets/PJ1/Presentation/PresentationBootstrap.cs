@@ -76,6 +76,7 @@ namespace PJ1.Presentation
             new GameObject("Rear Hit Marks").AddComponent<RearHitMarks>().Init(game);   // 후방 피격 주황 불꽃 (기획 할당 ④)
             new GameObject("Formation Outline").AddComponent<FormationOutline>().Init(game, terrain);   // 고른 부대 진형 덩어리 테두리 (graphics-plan 7단계 19번)
             new GameObject("Game Sound").AddComponent<GameSound>().Init(game);   // 전투 소음·효과음·음악 (설계 13-7)
+            new GameObject("Achievement Toast").AddComponent<AchievementToast>().Init(AchievementStore.Record);   // 도전과제 달성 알림
             CaptureMode.StartIfRequested(cam.GetComponent<RtsCameraController>());
             Debug.Log($"[시작] 실행 후 {sinceStart:F2}초에 차리기 시작: 게임 만들기 {tGame}ms, 화면 차리기 {sw.ElapsedMilliseconds - tGame}ms");
             return game;

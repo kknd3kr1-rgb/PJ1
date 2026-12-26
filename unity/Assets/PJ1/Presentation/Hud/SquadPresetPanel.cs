@@ -36,7 +36,7 @@ namespace PJ1.Presentation
             float x = r.x + listW + gap, w = r.xMax - x;
             var preset = presets[Selected];
             var types = SquadPresetPlan.Types;
-            float rowH = Mathf.Min(42f * scale, r.height / (types.Count + 2));
+            float rowH = Mathf.Min(46f * scale, r.height / (types.Count + 2));
             GUI.Label(new Rect(x, r.y, w * 0.6f, rowH), $"{KeyBindings.SquadName(Selected)} 부대   {preset?.Total ?? 0} / {SquadRoster.MaxSquadSize}기", _label);
             GUI.enabled = preset != null;
             if (GUI.Button(new Rect(r.xMax - 110f * scale, r.y + 2f * scale, 110f * scale, rowH - 4f * scale), "비우기", _button))
@@ -95,11 +95,11 @@ namespace PJ1.Presentation
             _label = new GUIStyle(GUI.skin.label) { fontSize = F(18), alignment = TextAnchor.MiddleLeft };
             _label.normal.textColor = new Color(0.93f, 0.92f, 0.88f);
             _center = new GUIStyle(_label) { alignment = TextAnchor.MiddleCenter };
-            _button = new GUIStyle(GUI.skin.button) { fontSize = F(14) };
+            _button = HudArt.Button(new GUIStyle(GUI.skin.button) { fontSize = F(14) });
             _twoLine = new GUIStyle(_button) { fontSize = F(13), padding = new RectOffset(2, 2, 0, 0) };
-            _item = new GUIStyle(GUI.skin.button) { fontSize = F(16), alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Ellipsis };
-            _itemOn = new GUIStyle(_item) { fontStyle = FontStyle.Bold };
-            _itemOn.normal.textColor = _itemOn.hover.textColor = new Color(1f, 0.82f, 0.4f);
+            _item = HudArt.Button(new GUIStyle(GUI.skin.button) { fontSize = F(16), alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Ellipsis, padding = new RectOffset(F(10), F(8), 0, 0) });
+            _itemOn = HudArt.Selected(_item);
+            _itemOn.fontStyle = FontStyle.Bold;
         }
     }
 }

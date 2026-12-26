@@ -3,7 +3,7 @@ using System;
 namespace PJ1.Presentation
 {
     /// <summary>개별 효과음 종류.</summary>
-    public enum SoundKind : byte { Move, Attack, Built, Destroyed, Charge, SquadLost, Warning, Click }
+    public enum SoundKind : byte { Move, Attack, Built, Destroyed, Charge, SquadLost, Warning, Click, Achievement }
 
     /// <summary>전투 소음 층 (고리 소리).</summary>
     public enum NoiseLayer : byte { Clash, Shout, Hooves, Bows }
@@ -27,7 +27,7 @@ namespace PJ1.Presentation
             float seconds = kind switch
             {
                 SoundKind.Move => 0.35f, SoundKind.Attack => 0.55f, SoundKind.Built => 1.4f, SoundKind.Destroyed => 1.8f,
-                SoundKind.Charge => 1.5f, SoundKind.SquadLost => 2.2f, SoundKind.Warning => 1.4f, _ => 0.08f,
+                SoundKind.Charge => 1.5f, SoundKind.SquadLost => 2.2f, SoundKind.Warning => 1.4f, SoundKind.Achievement => 2f, _ => 0.08f,
             };
             var b = new float[(int)(seconds * Rate)];
             switch (kind)
@@ -42,6 +42,7 @@ namespace PJ1.Presentation
                 case SoundKind.Charge: Horn(b, 0f, 220, 0.5f, 0.6f, false); Horn(b, 0.45f, 330, 1f, 0.8f, false); break;
                 case SoundKind.SquadLost: Bell(b, 0f, 98, 2f, 0.9f, false); Horn(b, 0.1f, 147, 1.2f, 0.3f, false); break;
                 case SoundKind.Warning: for (int i = 0; i < 3; i++) { Bell(b, i * 0.24f, 520, 0.6f, 0.7f, false); Drum(b, i * 0.24f, 90, 0.2f, 0.5f, rng, false); } break;
+                case SoundKind.Achievement: Bell(b, 0f, 523, 0.7f, 0.5f, false); Bell(b, 0.16f, 659, 0.8f, 0.5f, false); Bell(b, 0.32f, 784, 1.4f, 0.6f, false); break;   // 밝게 올라가는 종 셋
                 default: Noise(b, 0f, 0.05f, 0.5f, 0.5f, rng, false); break;
             }
             FadeEnd(b);

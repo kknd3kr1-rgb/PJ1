@@ -15,7 +15,8 @@ namespace PJ1.Presentation
         public static bool Paused => Time.timeScale == 0f;
         private static OptionsMenu _instance;
         private bool _open;
-        private bool _saved;   // 이번에 창을 연 뒤 저장했는지 (창을 다시 열면 지움)
+        private bool _saving;   // 저장 목록을 보는 중 ([게임] 탭의 "저장")
+        private readonly SaveListPanel _saves = new();
         private int _tab;   // 0 게임, 1 그래픽, 2 소리, 3 조작
         private GUIStyle _title, _label, _small, _button, _on, _track, _thumb, _bar, _center;
         private float _styleScale = -1f;
@@ -32,14 +33,20 @@ namespace PJ1.Presentation
         public static void Toggle()
         {
             if (_instance == null) _instance = new GameObject("PJ1 Options").AddComponent<OptionsMenu>();
+            if (_instance._open && _instance._saving) { _instance.CloseSaves(); return; }   // 저장 목록에서 ESC: 옵션창으로
             _instance._open = !_instance._open;
-            _instance._saved = false;
             KeyBindings.CancelCapture();
         }
 
         public static void SetPaused(bool paused) => Time.timeScale = paused ? 0f : 1f;
 
-        private void OnDestroy() { if (_instance == this) { _instance = null; Time.timeScale = 1f; } }
+        private void CloseSaves()
+        {
+            _saves.Cancel();
+            _saving = false;
+        }
+
+        private void OnDestroy() { _saves.Cancel(); if (_instance == this) { _instance = null; Time.timeScale = 1f; } }
 
         /// <summary>창 배율: 화면 높이 배율(0.75~1.6)이되 창이 화면 안에 들어가게 (640×480 창 크기에서도).</summary>
         private static float K => Mathf.Min(Mathf.Clamp(GameHud.ScreenHeight / 1080f, 0.75f, 1.6f),
@@ -63,7 +70,9 @@ namespace PJ1.Presentation
             var r = new Rect(Mathf.Round((GameHud.ScreenWidth - w) / 2f), Mathf.Round((GameHud.ScreenHeight - h) / 2f), w, h);
             HudArt.Panel(r, K);
             float pad = 22f * K, x = r.x + pad, y = r.y + pad * 0.8f, cw = r.width - 2 * pad, rowH = 40f * K;
-            GUI.Label(new Rect(x, y, cw, 40f * K), "옵션", _title);
+            if (_saving && PlayGame.Current == null) CloseSaves();
+            GUI.Label(new Rect(x, y, cw, 40f * K), _saving ? "저장" : "옵션", _title);
+            if (_saving) { DrawSaves(new Rect(x, y + 50f * K, cw, r.yMax - pad - y - 50f * K), rowH); return; }
             y += 46f * K;
 
             // 탭: 게임 중이 아니면 [게임] 탭 없음
@@ -114,13 +123,21 @@ namespace PJ1.Presentation
             GUI.enabled = game != null && game.Session != null && !game.Battlefield.GameOver;
             if (GUI.Button(new Rect(cx, y, colW, rowH), "저장", _button))
             {
-                SaveFiles.Save(game.Session, auto: false);
-                _saved = true;
+                _saving = true;
+                _saves.Open(saving: true);
             }
             GUI.enabled = true;
             y += step + 18f * K;
             if (GUI.Button(new Rect(cx, y, colW, rowH), "게임 종료", _button)) Quit();
-            return _saved ? SaveFiles.LastResult : "5분마다 자동 저장됩니다";
+            return "5분마다 자동 저장됩니다";
+        }
+
+        /// <summary>저장 목록: 새 칸에 이름 붙여 저장하거나 있던 칸에 덮어쓴다 (사용자 결정 2026-12-26). 아래 줄 배치는 탭과 같다.</summary>
+        private void DrawSaves(Rect r, float rowH)
+        {
+            float bw = 180f * K, footY = r.yMax - rowH;
+            if (GUI.Button(new Rect(r.x, footY, 150f * K, rowH), "뒤로", _button)) { if (!_saves.Cancel()) CloseSaves(); return; }
+            _saves.Draw(new Rect(r.x, r.y, r.width, footY - r.y - 14f * K), slot => new Rect(r.xMax - slot * bw - (slot - 1) * 10f * K, footY, bw, rowH), K, PlayGame.Current.Session);
         }
 
         /// <summary>그래픽 탭: [화면] 화면·해상도, [그림] 품질·그림자·가려진 유닛 + 설명.</summary>

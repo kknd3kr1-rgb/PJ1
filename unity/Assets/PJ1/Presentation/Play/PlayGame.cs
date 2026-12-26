@@ -102,7 +102,7 @@ namespace PJ1.Presentation
             _sinceSave += gameDt;
             if (_sinceSave < SaveFiles.AutoSaveSeconds) return;
             _sinceSave = 0f;
-            if (SaveFiles.AutoSaveOn && !Battlefield.GameOver) SaveFiles.Save(Session, auto: true);
+            if (SaveFiles.AutoSaveOn && !Battlefield.GameOver) SaveFiles.SaveAuto(Session);
         }
 
         private void OnDestroy()

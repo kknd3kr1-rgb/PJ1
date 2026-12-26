@@ -23,7 +23,12 @@ namespace PJ1.Presentation
         public static KeyMap Map => _map ??= KeyMap.Parse(PlayerPrefs.GetString(OptionPrefs.Keys, ""));
 
         /// <summary>새 키를 기다리는 중 (그 키를 받은 프레임까지). 이때는 게임이 키를 받지 않는다.</summary>
-        public static bool Capturing => _capture != null || Time.frameCount == _captureEndFrame;
+        public static bool Capturing => _capture != null || Time.frameCount == _captureEndFrame || Time.frameCount - _heldFrame <= 1;
+
+        static int _heldFrame = -10;
+
+        /// <summary>이름을 적는 칸이나 확인 창이 떠 있는 동안 프레임마다 부른다: 게임이 키를 받지 않는다 (다음 프레임까지).</summary>
+        public static void HoldKeys() => _heldFrame = Time.frameCount;
 
         public static bool IsCapturing(GameKey key) => _capture != null && _capturing == key;
 
@@ -37,6 +42,7 @@ namespace PJ1.Presentation
             _map = null;
             Message = null;
             _captureEndFrame = -1;
+            _heldFrame = -10;
         }
 
         static string PathOf(string key) => key == "" ? "" : $"<Keyboard>/{key}";
