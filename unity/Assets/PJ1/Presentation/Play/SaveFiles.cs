@@ -15,7 +15,7 @@ namespace PJ1.Presentation
     {
         public const float AutoSaveSeconds = 300f;
 
-        static string Folder => Path.Combine(Application.persistentDataPath, "Saves");
+        static string Folder => Path.Combine(SaveFolder.Root, "Saves");
         static string PathOf(bool auto) => Path.Combine(Folder, auto ? "auto.pj1" : "manual.pj1");
 
         /// <summary>자동 저장을 하는지 (batchmode 테스트·캡처가 사용자의 저장을 덮어쓰지 않게).</summary>

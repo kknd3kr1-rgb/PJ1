@@ -13,7 +13,7 @@ namespace PJ1.Presentation
     /// </summary>
     public static class SkinSettings
     {
-        public static string FilePath => Path.Combine(Application.persistentDataPath, "unit_skins.json");
+        public static string FilePath => Path.Combine(SaveFolder.Root, "unit_skins.json");
 
         private static UnitSkin[] _player;
 

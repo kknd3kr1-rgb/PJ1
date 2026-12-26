@@ -13,7 +13,8 @@ namespace PJ1.Simulation
     /// </summary>
     public sealed partial class TeamAi
     {
-        public const float HomeDefendRadius = 80f;
+        /// <summary>사령부에서 이 거리 안의 적을 본진 위협으로 본다 (2026-12-26 사용자 결정, 80 → 150: 80m 에서는 부르는 사이 사령부가 무너졌다).</summary>
+        public const float HomeDefendRadius = 150f;
 
         /// <summary>이 거리 안의 병력만 부른다 (멀리 공격 나간 병력은 그대로 둔다).</summary>
         public const float HomeCallRadius = 200f;

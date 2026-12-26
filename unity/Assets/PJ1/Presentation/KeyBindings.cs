@@ -11,8 +11,6 @@ namespace PJ1.Presentation
     /// </summary>
     public static class KeyBindings
     {
-        const string PrefsKey = "pj1.keys";
-
         static KeyMap _map;
         static InputAction[] _actions;
         static InputActionRebindingExtensions.RebindingOperation _capture;
@@ -22,7 +20,7 @@ namespace PJ1.Presentation
         /// <summary>마지막으로 바꾼 결과 (조작 탭 아래 줄에 보인다).</summary>
         public static string Message { get; private set; }
 
-        public static KeyMap Map => _map ??= KeyMap.Parse(PlayerPrefs.GetString(PrefsKey, ""));
+        public static KeyMap Map => _map ??= KeyMap.Parse(PlayerPrefs.GetString(OptionPrefs.Keys, ""));
 
         /// <summary>새 키를 기다리는 중 (그 키를 받은 프레임까지). 이때는 게임이 키를 받지 않는다.</summary>
         public static bool Capturing => _capture != null || Time.frameCount == _captureEndFrame;
@@ -131,7 +129,7 @@ namespace PJ1.Presentation
 
         static void Save()
         {
-            PlayerPrefs.SetString(PrefsKey, Map.Serialize());
+            PlayerPrefs.SetString(OptionPrefs.Keys, Map.Serialize());
             PlayerPrefs.Save();
         }
     }

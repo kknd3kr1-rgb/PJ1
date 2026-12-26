@@ -12,13 +12,15 @@ namespace PJ1.Presentation
     public static class GraphicsOptions
     {
         public static readonly string[] QualityNames = { "낮음", "보통", "높음" };
-        public static int Quality { get; private set; } = PlayerPrefs.GetInt("pj1.quality", 2);
-        public static bool Shadows { get; private set; } = PlayerPrefs.GetInt("pj1.shadows", 1) == 1;
-        public static bool Silhouettes { get; private set; } = PlayerPrefs.GetInt("pj1.silhouettes", 1) == 1;
+        public static int Quality { get; private set; } = PlayerPrefs.GetInt(OptionPrefs.Quality, 2);
+        public static bool Shadows { get; private set; } = PlayerPrefs.GetInt(OptionPrefs.Shadows, 1) == 1;
+        public static bool Silhouettes { get; private set; } = PlayerPrefs.GetInt(OptionPrefs.Silhouettes, 1) == 1;
 
-        public static void SetQuality(int q) { Quality = Mathf.Clamp(q, 0, QualityNames.Length - 1); PlayerPrefs.SetInt("pj1.quality", Quality); Apply(); }
-        public static void SetShadows(bool on) { Shadows = on; PlayerPrefs.SetInt("pj1.shadows", on ? 1 : 0); Apply(); }
-        public static void SetSilhouettes(bool on) { Silhouettes = on; PlayerPrefs.SetInt("pj1.silhouettes", on ? 1 : 0); }   // UnitRenderer 가 그릴 때마다 읽는다
+        public static void SetQuality(int q) { Quality = Mathf.Clamp(q, 0, QualityNames.Length - 1); PlayerPrefs.SetInt(OptionPrefs.Quality, Quality); Apply(); }
+        /// <summary>저장하지 않고 이번 실행에만 품질을 바꾼다 (성능 측정 <see cref="BenchMode"/>).</summary>
+        public static void UseForNow(int q) { Quality = Mathf.Clamp(q, 0, QualityNames.Length - 1); Apply(); }
+        public static void SetShadows(bool on) { Shadows = on; PlayerPrefs.SetInt(OptionPrefs.Shadows, on ? 1 : 0); Apply(); }
+        public static void SetSilhouettes(bool on) { Silhouettes = on; PlayerPrefs.SetInt(OptionPrefs.Silhouettes, on ? 1 : 0); }   // UnitRenderer 가 그릴 때마다 읽는다
 
         /// <summary>지금 설정을 화면에 넣는다 (게임 시작 때 PresentationBootstrap 이, 바꿀 때마다 옵션창이 부른다).</summary>
         public static void Apply()

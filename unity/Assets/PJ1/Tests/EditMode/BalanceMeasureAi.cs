@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -33,8 +34,8 @@ namespace PJ1.Tests
             if (Environment.GetEnvironmentVariable("PJ1_SIMAI") != "1") yield break;
             int seeds = int.TryParse(Environment.GetEnvironmentVariable("PJ1_SIMAI_SEEDS"), out int v) && v > 0 ? v : 3;
             int ticksPerMinute = (int)Math.Round(60f / SimTime.TickSeconds);
-            var games = new StringBuilder("| 시드 | 자리 | 팀 | 난이도 | 결과 | 끝난 때 | 만든 병력 | 잃은 병력 | 남은 병력 | 보급 밖 % (평균) | 전선 저장소 | 후퇴 | 연구 단계 | 연구 몫 나무/돌 (평균) | 우회 | 전진 멈춤 | 전진 포기 | 앞 정찰 | 전선 수비 | 끝날 때 기병 % | 본진 방어 | 적 모름 % | 전투 병력 5/10분 | 밭·벌목장·채석장·병영 (5분) | (10분) | 끝날 때 병력: 싸움/공격 이동/주둔/편입 대기/서 있음 | 부대 수 (평균 인원) |" + AttackWatch.Header + "\n"
-                                          + "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|" + AttackWatch.Rule + "\n");
+            var games = new StringBuilder("| 시드 | 자리 | 팀 | 난이도 | 결과 | 끝난 때 | 만든 병력 | 잃은 병력 | 남은 병력 | 보급 밖 % (평균) | 전선 저장소 | 후퇴 | 연구 단계 | 연구 몫 나무/돌 (평균) | 우회 | 전진 멈춤 | 전진 포기 | 앞 정찰 | 전선 수비 | 끝날 때 기병 % | 본진 방어 | 적 모름 % | 전투 병력 5/10분 | 밭·벌목장·채석장·병영 (5분) | (10분) | 끝날 때 병력: 싸움/공격 이동/주둔/편입 대기/서 있음 | 부대 수 (평균 인원) | 기마병영 완성 (분) | 뽑은 기병 | 가진 돌 10/20분/끝 |" + AttackWatch.Header + "\n"
+                                          + "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|" + AttackWatch.Rule + "\n");
             var summary = new StringBuilder("| 쌍 | 앞쪽 승 | 뒤쪽 승 | 안 끝남 | 평균 시간(분) |\n|---|---|---|---|---|\n");
             foreach (var (a, b) in Pairs)
             {
@@ -54,12 +55,30 @@ namespace PJ1.Tests
                     var blind = new int[2];   // 아는 적이 하나도 없던 횟수 (1분마다)
                     var early = new[,] { { "-", "-" }, { "-", "-" } };
                     var built = new[,] { { "-", "-" }, { "-", "-" } };
+                    // 기마병영 (2026-12-26): 처음 완성된 때, 뽑은 기병 수 (정찰 병종·시작 병력 빼고, 5초마다 새로 보인 것), 가진 돌
+                    var stableAt = new[] { "-", "-" };
+                    var stone = new[,] { { "-", "-" }, { "-", "-" } };
+                    var riders = new[] { 0, 0 };
+                    var seenRiders = new HashSet<Unity.Entities.Entity>(field.Units().Where(u => u.Stats.Mounted).Select(u => u.Entity));
+                    int stableTicks = ticksPerMinute / 12;
+                    void WatchStable(int now)
+                    {
+                        for (byte t = 0; t < 2; t++)
+                            if (stableAt[t] == "-" && field.CountBuildings(t, BuildingKind.Stable, completeOnly: true) > 0)
+                                stableAt[t] = (now / (double)ticksPerMinute).ToString("0.0", CultureInfo.InvariantCulture);
+                        foreach (var u in field.Units())
+                            if (u.Stats.Mounted && !u.Stats.IsScout && u.Team < 2 && seenRiders.Add(u.Entity)) riders[u.Team]++;
+                    }
                     var watches = new[] { new AttackWatch(field, 0), new AttackWatch(field, 1) };
                     int tick = 0;
                     for (; tick < Minutes * ticksPerMinute && !field.GameOver; tick++)
                     {
                         session.Tick();
                         foreach (var w in watches) w.Observe(tick + 1);
+                        if ((tick + 1) % stableTicks == 0) WatchStable(tick + 1);
+                        int stoneAt = tick + 1 == 10 * ticksPerMinute ? 0 : tick + 1 == 20 * ticksPerMinute ? 1 : -1;
+                        if (stoneAt >= 0)
+                            for (byte t = 0; t < 2; t++) stone[t, stoneAt] = field.EconomyOf(t).Stone.ToString("0", CultureInfo.InvariantCulture);
                         if (tick % ticksPerMinute == 0)   // 1분마다 전투 병력의 보급 밖 비율
                         {
                             heldSamples++;
@@ -90,6 +109,7 @@ namespace PJ1.Tests
                         }
                         if (tick % TicksPerFrame == 0) yield return null;
                     }
+                    WatchStable(tick);
                     double end = tick / (double)ticksPerMinute;
                     minutes += end;
                     if (!field.GameOver || field.Winner < 0) open++;
@@ -114,7 +134,7 @@ namespace PJ1.Tests
                             "| {0} | {1} | {2} | {3} | {4} | {5:0.0} | {6} | {7} | {8} | {9:0} | {10} | {11} | {12} | {13:0}/{14:0} | {15} |{16}\n",
                             seed, swap ? "바꿈" : "그대로", t, Name(kinds[t]), result, end, e.UnitsTrained, e.UnitsLost, field.CountAlive(t),
                             samples[t] > 0 ? outShare[t] / samples[t] : 0, ai.FrontStorehousesPlaced, ai.RetreatsIssued, research,
-                            held[t, 0] / Math.Max(1, heldSamples), held[t, 1] / Math.Max(1, heldSamples), ai.FlanksIssued, $" {ai.AdvanceHolds} | {ai.AdvanceGiveUps} | {ai.ForwardScoutsSent} | {ai.FrontGuardsSent} | {cavalry:0} | {ai.HomeDefendersSent} | {100.0 * blind[t] / Math.Max(1, heldSamples):0} | {early[t, 0]}/{early[t, 1]} | {built[t, 0]} | {built[t, 1]} | {standing} |{watches[t].Cells()}"));
+                            held[t, 0] / Math.Max(1, heldSamples), held[t, 1] / Math.Max(1, heldSamples), ai.FlanksIssued, $" {ai.AdvanceHolds} | {ai.AdvanceGiveUps} | {ai.ForwardScoutsSent} | {ai.FrontGuardsSent} | {cavalry:0} | {ai.HomeDefendersSent} | {100.0 * blind[t] / Math.Max(1, heldSamples):0} | {early[t, 0]}/{early[t, 1]} | {built[t, 0]} | {built[t, 1]} | {standing} | {stableAt[t]} | {riders[t]} | {stone[t, 0]}/{stone[t, 1]}/{e.Stone:0} |{watches[t].Cells()}"));
                     }
                     UnityEngine.Debug.Log($"[simai] {Name(a)} 대 {Name(b)} 시드 {seed}{(swap ? " 바꿈" : "")} 끝 {end:0.0}분 승자 {field.Winner}");
                     Write(seeds, summary, games);

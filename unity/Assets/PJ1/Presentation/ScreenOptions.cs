@@ -52,8 +52,15 @@ namespace PJ1.Presentation
         {
             if (windowed == Windowed) return;
             var sizes = Sizes(Display, windowed);
-            var want = windowed ? new Vector2Int(PlayerPrefs.GetInt("pj1.window_w", 1600), PlayerPrefs.GetInt("pj1.window_h", 900)) : Display;
+            var want = windowed ? new Vector2Int(PlayerPrefs.GetInt(OptionPrefs.WindowWidth, 1600), PlayerPrefs.GetInt(OptionPrefs.WindowHeight, 900)) : Display;
             Set(sizes[Nearest(sizes, want)], windowed);
+        }
+
+        /// <summary>게임 이름이 바뀐 뒤 첫 실행: 옛 창 모드와 가장 가까운 크기로 (<see cref="OptionPrefs"/>).</summary>
+        internal static void Restore(bool windowed, Vector2Int size)
+        {
+            var sizes = Sizes(Display, windowed);
+            Set(sizes[Nearest(sizes, size)], windowed);
         }
 
         /// <summary>한 단계 작게(-1)·크게(+1).</summary>
@@ -68,8 +75,8 @@ namespace PJ1.Presentation
         {
             if (windowed)
             {
-                PlayerPrefs.SetInt("pj1.window_w", size.x);
-                PlayerPrefs.SetInt("pj1.window_h", size.y);
+                PlayerPrefs.SetInt(OptionPrefs.WindowWidth, size.x);
+                PlayerPrefs.SetInt(OptionPrefs.WindowHeight, size.y);
             }
             Screen.SetResolution(size.x, size.y, windowed ? FullScreenMode.Windowed : FullScreenMode.FullScreenWindow);
         }

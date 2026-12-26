@@ -12,10 +12,10 @@ namespace PJ1.Tests
     {
         static void Run(Battlefield field, float seconds) => ScoutHelpers.Run(field, seconds);
 
-        /// <summary>사령부(0,0)·병영(0,14) 이 있는 200m 들판.</summary>
-        static (Battlefield Field, Entity Barracks) Home(float food = 1000f)
+        /// <summary>사령부(0,0)·병영(0,14) 이 있는 들판 (cells × 2m, 기본 200m).</summary>
+        static (Battlefield Field, Entity Barracks) Home(float food = 1000f, int cells = 100)
         {
-            var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            var field = new Battlefield(new TerrainMap(cells, cells, 2f));
             field.StartEconomy(0, food, wood: 1000f, stone: 1000f);   // 묶음 생산(4기) 값
             field.SpawnBuilding(BuildingKind.CommandCenter, 0, float2.zero);
             var barracks = field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(0, 14));
@@ -293,7 +293,7 @@ namespace PJ1.Tests
         [Test]
         public void AI_는_사령부_근처에서_편입을_기다리는_미지정_병력을_보내지_않는다()
         {
-            var (field, _) = Home();
+            var (field, _) = Home(cells: 200);   // 적이 본진 방어 거리(150m) 밖에 서도록 넓은 맵
             using var __ = field;
             var roster = field.SquadsOf(0);
             for (int i = 0; i < roster.Squads.Count; i++)   // 모든 부대가 멀리 나가 싸우는 중
@@ -303,7 +303,8 @@ namespace PJ1.Tests
                 field.IssueMove(new[] { u }, new float2(90, -80 + i * 4));
             }
             var waiting = field.Spawn(UnitCatalog.Spearman, 0, new float2(5, -10));
-            field.Spawn(UnitCatalog.Swordsman, 1, new float2(150, 150));
+            var foe = field.Spawn(UnitCatalog.Swordsman, 1, new float2(150, 150));
+            Assert.That(math.length(field.PositionOf(foe)), Is.GreaterThan(TeamAi.HomeDefendRadius));
             var ai = new TeamAi(field, 0);
             ai.Think();
             Assert.That(TeamAi.IsIdle(field, waiting), Is.True);

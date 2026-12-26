@@ -8,7 +8,7 @@ namespace PJ1.Presentation
     /// <summary>플레이어가 정한 부대별 프리셋 저장·불러오기 (persistentDataPath/squad_presets.json).</summary>
     public static class SquadPresetSettings
     {
-        public static string FilePath => Path.Combine(Application.persistentDataPath, "squad_presets.json");
+        public static string FilePath => Path.Combine(SaveFolder.Root, "squad_presets.json");
 
         private static SquadPreset[] _player;
 

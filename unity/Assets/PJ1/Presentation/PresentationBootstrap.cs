@@ -16,9 +16,10 @@ namespace PJ1.Presentation
         private static void Setup()
         {
             // 측정·테스트 batchmode 에서는 그리지 않는다 (캡처 모드면 창 없이 시간만 재려고 batchmode 에서도 차린다)
-            if (Application.isBatchMode && !CaptureMode.Requested) return;
+            if (Application.isBatchMode && !CaptureMode.Requested && !BenchMode.Requested) return;
             var cam = Camera.main;
             if (cam == null) { Debug.LogWarning("[화면] Main Camera 가 없어 화면을 차리지 않음"); return; }
+            if (BenchMode.Requested) { BenchMode.Begin(cam); return; }   // 성능 측정 (-pj1bench): 메뉴 없이 재고 스스로 끝남
             // 캡처·명령줄로 게임을 정했으면 메뉴 없이 바로 시작, 아니면 로딩 → 첫 화면 메뉴
             if ((CaptureMode.Requested && !CaptureMode.MenuRequested) || SkipMenu()) StartGame(cam, PlayGame.OptionsFromCommandLine());
             else MainMenu.Show(cam);

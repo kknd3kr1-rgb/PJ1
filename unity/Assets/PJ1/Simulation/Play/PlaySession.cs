@@ -86,6 +86,11 @@ namespace PJ1.Simulation
         /// <summary>마지막 <see cref="Advance"/> 에서 따라잡지 못하고 버린 실제 시간 (초, 성능 지표).</summary>
         public float DroppedTime { get; private set; }
 
+        /// <summary>마지막 <see cref="Advance"/> 에서 돌린 틱 수, 그 틱들에 든 시간 합과 가장 느린 틱 (ms, 성능 지표).</summary>
+        public int LastTicks { get; private set; }
+        public double LastTickMsSum { get; private set; }
+        public double LastTickMsMax { get; private set; }
+
         readonly List<TeamAi> _ais = new List<TeamAi>();
         readonly List<ScoutExplorer> _explorers = new List<ScoutExplorer>();
         readonly float _startOffset;
@@ -250,12 +255,18 @@ namespace PJ1.Simulation
         {
             _accumulator += math.max(0f, realDt);
             int ticks = 0;
+            LastTickMsSum = LastTickMsMax = 0;
             while (_accumulator >= SimTime.TickSeconds && ticks < MaxTicksPerFrame)
             {
+                long start = System.Diagnostics.Stopwatch.GetTimestamp();
                 Tick();
+                double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                LastTickMsSum += ms;
+                LastTickMsMax = math.max(LastTickMsMax, ms);
                 _accumulator -= SimTime.TickSeconds;
                 ticks++;
             }
+            LastTicks = ticks;
             DroppedTime = 0f;
             if (_accumulator >= SimTime.TickSeconds)
             {
