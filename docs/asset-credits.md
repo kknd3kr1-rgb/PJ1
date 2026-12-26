@@ -17,6 +17,12 @@ Steam 출시 전에 이 목록의 라이선스를 다시 확인한다. 새 외�
 | unity/Assets/PJ1/Presentation/Resources/PJ1/nature.bytes (숲, R4)·props.bytes (지형 소품, R8: Rock_Medium_1~3·Bush_Common·Bush_Common_Flowers·Grass_Wispy_Tall·Plant_1_Big·Flower_3_Group·Flower_4_Group·Grass_Common_Tall·Grass_Common_Short·Fern_1·Pebble_Round_1·Pebble_Round_3·Pebble_Square_4) — 나무·덤불·풀·꽃·바위 | Quaternius "Stylized Nature MegaKit" Standard (무료판, 68종; `Stylized Nature MegaKit[Standard].zip`, 99MB) — https://quaternius.itch.io/stylized-nature-megakit . 원본 zip 은 저장소 밖 C:\Users\user\Desktop\PJ1-assets-raw | Quaternius | CC0 1.0 (묶음 안 License_Standard.txt) | 2026-12-21 | — |
 | 지형 무늬·높이 (R5): Grass_02·Grass_03·Dirt_03·Stone_04·Stone_01 를 512² 로 줄여 무늬·높이만 굽고(tools/terrain-tex) `Resources/PJ1/terrain_mats.bytes` 에 넣음. 나머지 11장은 받아만 둠 — 풀·돌·물·흙 수채 텍스처 16장 1024² | Voxel Core Lab "Hand-Painted Watercolor Terrain Textures" (`VoxelCoreLab_Watercolor_Terrain_Textures_1024px.zip`, 28MB) — https://voxelcorelab.itch.io/watercolor-terrain-textures . 원본 zip 은 위와 같은 폴더 | Jonas Voland (Voxel Core Lab GmbH) | CC0 1.0 (묶음 안 LICENCE.txt, 출처 표기 선택: "Jonas Voland") | 2026-12-21 | — |
 
-## 가져오기·내보내기
-- 두 그림은 `.import` 설정(VRAM 압축 + 밉맵)으로 가져온 텍스처를 `GD.Load` 로 쓴다. 내보낸 게임에도 압축본이 들어간다.
-- 가져오기 전(에디터를 열거나 `--headless --import` 를 하기 전)에는 PNG 를 직접 읽고 "[지형] 가져오기 전 그림을 직접 읽음" 을 출력한다.
+## 라이선스 다시 확인 (2026-12-25, 세션 5)
+| 자료 | 결과 |
+|---|---|
+| KayKit Adventurers·Character Animations, Quaternius Horse·Stylized Nature MegaKit, Voxel Core Lab 수채 텍스처 | 받은 페이지에서 **CC0** 다시 확인. 상업 게임에 쓸 수 있고 출처 표기는 의무가 아님. KayKit 은 "고치지 않은 원본을 되팔지 말아 달라"는 부탁이 있음 (우리는 가공해서 게임에 넣음) |
+| pixelfx (효과 그림) | **MIT**. 저작권 줄과 허가 문구 전체를 게임과 함께 배포해야 함 |
+| Terrain Tiles (양평 높이 자료) | **출처 표기 필요**: Mapzen, "SRTM terrain data courtesy of the U.S. Geological Survey" |
+| OpenGameArt 풀 무늬(terrain_grass)·땅 무늬(terrain_detail) | 페이지가 자동 접속을 막아(403) **다시 확인하지 못함**. 받을 때(2026-12-14) 기록은 CC0. 지금도 지형에 쓰므로 출시 전에 사람이 페이지를 열어 확인한다 |
+
+- 게임 안 표시: 첫 화면 "만든 이" (`Presentation/Menu/Credits.cs`). 위 두 의무 항목이 빠지지 않는지 `ScreenOptionsTests` 가 확인한다. 외부 파일을 더하거나 빼면 이 문서와 `Credits.cs` 를 함께 고친다.
