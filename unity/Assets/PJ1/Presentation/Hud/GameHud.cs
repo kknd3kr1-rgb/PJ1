@@ -1131,7 +1131,7 @@ namespace PJ1.Presentation
             {
                 var squad = roster.Squads[i];
                 var cell = CardRect(i + 2);
-                var (health, combat, all) = squad.Count > 0 ? _cardCache.Get(em, i, squad.Units, selected) : (0f, false, false);
+                var (health, combat, hill, hillFighting, all) = squad.Count > 0 ? _cardCache.Get(em, i, squad.Units, selected) : (0f, false, 0, false, false);
                 var card = new SquadCard
                 {
                     Title = KeyBindings.SquadName(i) + new string('★', squad.Veterancy),   // 부대 숙련 별 (13-6 A)
@@ -1143,6 +1143,7 @@ namespace PJ1.Presentation
                     Food = squad.FoodCapacity > 0f ? Mathf.Clamp01(squad.Food / squad.FoodCapacity) : 0f,
                     Formation = squad.Formation,
                     Selected = all, Starving = squad.Starving, Starvation = squad.StarvationStage, InCombat = combat,
+                    HillGuard = hill, HillFighting = hillFighting,
                     RearHit = RearHitMarks.Current != null ? RearHitMarks.Current.SquadFlash(i) : 0f,
                 };
                 SquadCardView.Draw(cell, card, Scale);

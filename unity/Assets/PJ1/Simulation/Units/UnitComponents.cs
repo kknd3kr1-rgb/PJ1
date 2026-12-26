@@ -82,6 +82,10 @@ namespace PJ1.Simulation
         /// <summary>굶주림 단계 0·1·2: 공격 속도 ×0.9·×0.8 (<see cref="EconomyRules.StarvingAttackSpeed"/>). 이동 속도는 그대로.</summary>
         public byte StarvationStage;
 
+        /// <summary>지키는 언덕 번호 (0 = 없음)와, 지금 언덕 지킴 보너스를 받는 자리인지 (<see cref="HillGuardRules"/>, 0.25초마다 갱신). 근접 병력만.</summary>
+        public int GuardedHill;
+        public bool HillGuard;
+
         /// <summary>보급 수레만 쓰는 칸 (<see cref="SupplyCartRules"/>): 실은 식량, 맡은 부대(번호 + 1, 0 = 없음), 비어서 돌아가는 중인지.</summary>
         public bool IsCart;
         public float CartLoad;

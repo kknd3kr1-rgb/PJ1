@@ -394,6 +394,8 @@ namespace PJ1.EditorTools
             var stageProp = typeof(Squad).GetProperty("StarvationStage");
             starving.SetValue(roster.Squads[3], true); stageProp.SetValue(roster.Squads[3], (byte)2);   // F4 심한 굶주림
             starving.SetValue(roster.Squads[4], true); stageProp.SetValue(roster.Squads[4], (byte)1);   // F5 굶주림
+            GuardHill(field.EntityManager, roster.Squads[0], enemyRoster.Squads[0].Units[0], true);    // F1 언덕 지킴, 싸우는 중
+            GuardHill(field.EntityManager, roster.Squads[2], enemyRoster.Squads[0].Units[0], false);   // F3 언덕 지킴, 준비 중
             game.Selection.SetSelection(roster.Squads[1].Units);
 
             var banners = new GameObject("Squad Banners").AddComponent<SquadBanners>();
@@ -442,6 +444,22 @@ namespace PJ1.EditorTools
             Object.DestroyImmediate(banners.gameObject);
         }
 
+        /// <summary>언덕 지킴 표시를 켠다 (규칙이 켜는 값을 직접 넣음). fighting 이면 앞 20기를 교전 중으로.</summary>
+        static void GuardHill(EntityManager em, Squad squad, Entity enemy, bool fighting)
+        {
+            int n = 0;
+            foreach (var e in squad.Units)
+            {
+                var s = em.GetComponentData<UnitStrategy>(e);
+                s.HillGuard = true;
+                em.SetComponentData(e, s);
+                if (!fighting || n++ >= 20) continue;
+                var c = em.GetComponentData<UnitCombat>(e);
+                c.Target = enemy; c.TimeSinceAttack = 0.5f;
+                em.SetComponentData(e, c);
+            }
+        }
+
         /// <summary>
         /// 부대 카드 상태: F1 고름, F4 교전, F6 반쯤 죽음, F7 체력 40%, F8 굶주림, F9 비어 있음 (나머지 가득, 대표 병종은 구성마다 다름).
         /// 카드 줄만 크게 잘라 cards_*.png 로, 카드 줄 그리기 시간도 잰다.
@@ -472,6 +490,8 @@ namespace PJ1.EditorTools
                 c.Target = enemy; c.TimeSinceAttack = 0.5f;
                 em.SetComponentData(e, c);
             }
+            GuardHill(em, sq[3], enemy, true);    // F4 언덕 지킴, 싸우는 중
+            GuardHill(em, sq[1], enemy, false);   // F2 언덕 지킴, 준비 중
             game.Selection.SetSelection(sq[0].Units);
             for (int i = 0; i < sq.Count; i++)
                 Debug.Log($"[HudPreview] F{i + 1}: {sq[i].Preset?.Name} {sq[i].Count}기, 대표 {SquadCardMath.Lead(sq[i].CountsByType)?.Name}, 체력 {SquadCardMath.HealthFraction(em, sq[i].Units):P0}");
@@ -480,6 +500,7 @@ namespace PJ1.EditorTools
             Vector2 CardCenter(int cell) => hud.CardRect(cell).center;
 
             shot("cards_hover_f2", CardCenter(3));
+            shot("cards_hover_f4", CardCenter(5));
             shot("cards_hover_f8", CardCenter(9));
 
             // 그리기 시간: 카드 줄만 200번 (체력 합은 10번에 한 번 다시 셈 — 실제와 같음)

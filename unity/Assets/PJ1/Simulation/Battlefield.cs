@@ -146,6 +146,7 @@ namespace PJ1.Simulation
             _visions.Clear();
             // 게임을 끌 때는 Entities 가 모든 World 를 먼저 정리하므로, 아직 있을 때만 정리한다 (두 번 정리하면 예외)
             if (World.IsCreated) World.Dispose();
+            DisposeHillGuard();
             _grid.Dispose();
             _flowHeaders.Dispose();
             _flowCosts.Dispose();
@@ -731,6 +732,7 @@ namespace PJ1.Simulation
             // 요충지 주둔, 숲 은신, 팀별 시야는 몇 틱에 한 번만 (사람 눈에는 충분히 자주, 수천 기에서도 싸게)
             if (TickNumber % FrontTurnIntervalTicks == 4 && _rosters.Count > 0) UpdateSquadFronts();   // 교전 중 부대 앞 돌리기
             if (TickNumber % HoldIntervalTicks == 2 && (Strategic != null || _garrisonApplied || HasGarrisonBuilding())) ApplyHolds();
+            if (TickNumber % HillGuardRules.IntervalTicks == HillGuardRules.Phase) UpdateHillGuard();   // 언덕 지킴 보너스
             if (TickNumber % VisionIntervalTicks == 1)
             {
                 Profile?.Add(Profile.Length - 1, ref t0);

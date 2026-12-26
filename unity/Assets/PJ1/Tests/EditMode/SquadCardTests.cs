@@ -62,5 +62,40 @@ namespace PJ1.Tests
             em.SetComponentData(a, c);
             Assert.IsFalse(SquadCardMath.InCombat(em, list), "오래전 공격");
         }
+
+        [Test]
+        public void 언덕_지킴_표시는_지키는_병사가_있으면_준비_그_병사가_싸우면_적용_중()
+        {
+            using var field = OpenField();
+            var em = field.EntityManager;
+            var guard = field.Spawn(UnitCatalog.Swordsman, 0, new float2(0, 0), new float2(0, 1));
+            var other = field.Spawn(UnitCatalog.Archer, 0, new float2(3, 0), new float2(0, 1));
+            var enemy = field.Spawn(UnitCatalog.Swordsman, 1, new float2(30, 30), new float2(0, -1));
+            var list = new List<Entity> { other, guard };
+            void Guard(Entity e, bool on) { var s = em.GetComponentData<UnitStrategy>(e); s.HillGuard = on; em.SetComponentData(e, s); }
+            void Fight(Entity e, bool on)
+            {
+                var c = em.GetComponentData<UnitCombat>(e);
+                c.Target = on ? enemy : Entity.Null; c.TimeSinceAttack = 0.5f;
+                em.SetComponentData(e, c);
+            }
+            void Expect(int count, bool combat, bool fighting, int state, string why)
+            {
+                var m = SquadCardMath.Measure(em, list);
+                Assert.AreEqual((count, combat, fighting), (m.HillGuard, m.InCombat, m.HillFighting), why);
+                Assert.AreEqual(state, SquadCardMath.HillGuardState(em, list), why + " (깃발)");
+            }
+
+            Guard(guard, false); Fight(guard, false); Fight(other, false);
+            Expect(0, false, false, 0, "지키는 병사 없음");
+            Guard(guard, true);
+            Expect(1, false, false, 1, "준비 중");
+            Fight(other, true);   // 보너스가 없는 궁병만 싸우면 적용 중이 아니다
+            Expect(1, true, false, 1, "궁병만 싸움");
+            Fight(guard, true);
+            Expect(1, true, true, 2, "지키는 병사가 싸움");
+            em.SetComponentData(guard, new Health { Value = 0f });
+            Expect(0, true, false, 0, "지키던 병사가 죽음");
+        }
     }
 }

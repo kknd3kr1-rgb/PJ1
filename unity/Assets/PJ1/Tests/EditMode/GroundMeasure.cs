@@ -338,6 +338,68 @@ namespace PJ1.Tests
             Write("ground-balance.md", "# 고지대·산성·보급 측정\n" + Ground);
         }
 
+        /// <summary>
+        /// 언덕 지킴 보너스 (HillGuardRules, 사용자 결정 2026-12-26) 확인: 양쪽 모두 부대, 병사 간격 0.54m, 계단형 2단계 언덕.
+        /// 켜기: PJ1_SIMHILLGUARD=1, 결과 unity/Logs/hill-guard.md. 목표 = 근접끼리 1.35배까지 버팀.
+        /// </summary>
+        [Test]
+        public void 측정_언덕_지킴_보너스()
+        {
+            if (Off("PJ1_SIMHILLGUARD")) return;
+            const int Guards = 40, Repeat = 5;
+            const float Gap = 0.54f;
+            var ratios = new[] { 1f, 1.2f, 1.35f, 1.5f, 1.75f };
+            var report = new StringBuilder($"# 언덕 지킴 보너스: {Guards}기 부대가 2단계 언덕을 지킴 ({Repeat}판, 최대 180초, 간격 {Gap}m)\n\n"
+                + "칸 = 지키는 쪽이 이긴 판 수 (남은 지킴이 / 남은 공격). 꼭대기 끝은 y=-24.\n\n"
+                + "| 지킴 | 공격 | 보너스 | 자리 | " + string.Join(" | ", ratios.Select(x => $"{x}배")) + " |\n|---|---|---|---|" + string.Concat(ratios.Select(_ => "---|")) + "\n");
+            var sword = UnitCatalog.Swordsman; var spear = UnitCatalog.Spearman; var archer = UnitCatalog.Archer;
+            // 마지막 둘: 궁병이 섞인 지킴(근접만 받는지), 아래에서 궁병으로 치기(여전히 답이 되는지)
+            var fights = new (string Name, UnitType[] Guard, UnitType[] Foe)[]
+            {
+                ("검병 | 검병", new[] { sword }, new[] { sword }), ("창병 | 창병", new[] { spear }, new[] { spear }),
+                ("검병·궁병 반반 | 검병·궁병 반반", new[] { sword, archer }, new[] { sword, archer }), ("검병 | 궁병", new[] { sword }, new[] { archer }),
+            };
+            // 첫 줄이 앞, 섞인 부대는 앞 병종부터 앞줄에
+            List<Entity> Squad(Battlefield field, UnitType[] types, int n, byte team, float2 front, float2 facing)
+            {
+                var units = Enumerable.Range(0, n).Select(i => field.Spawn(types[i * types.Length / n], team,
+                    front + new float2(i % 20 - (math.min(n, 20) - 1) * 0.5f, 0) * Gap - facing * (i / 20 * Gap), facing)).ToList();
+                foreach (var u in units) field.SquadsOf(team).EnlistNew(u, _ => true, 0);
+                field.SetSquadFront(units, facing);
+                return units;
+            }
+            foreach (var (name, guardTypes, foeTypes) in fights)
+                foreach (bool on in new[] { false, true })
+                    foreach (var (place, front) in new[] { ("끝에서 6m 안쪽", -18f), ("끝에 붙어 섬", -23f) })
+                    {
+                        var cells = new List<string>();
+                        foreach (float ratio in ratios)
+                        {
+                            int held = 0;
+                            float guardLeft = 0, foeLeft = 0;
+                            for (int round = 0; round < Repeat; round++)
+                            {
+                                using var field = new Battlefield(Hill(12, 2, true)) { HillGuardOn = on };
+                                var guards = Squad(field, guardTypes, Guards, 0, new float2(0, front), -Up);
+                                var foes = Squad(field, foeTypes, (int)math.round(Guards * ratio), 1, new float2((round - (Repeat - 1) * 0.5f) * 2.5f, -65f), Up);
+                                field.IssueAttackMove(foes, new float2(0, front));
+                                for (int t = 0; t < 180 * 60; t++)
+                                {
+                                    field.Tick();
+                                    if (t % 30 == 0 && (Alive(field, guards) == 0 || Alive(field, foes) == 0)) break;
+                                }
+                                int g = Alive(field, guards), f = Alive(field, foes);
+                                guardLeft += g;
+                                foeLeft += f;
+                                if (g > 0 && f == 0) held++;
+                            }
+                            cells.Add($"{held}/{Repeat} ({guardLeft / Repeat:F0} / {foeLeft / Repeat:F0})");
+                        }
+                        report.AppendLine($"| {name} | {(on ? "켬" : "끔")} | {place} | {string.Join(" | ", cells)} |");
+                    }
+            Write("hill-guard.md", report.ToString());
+        }
+
         [Test]
         public void 측정_보급_밖_굶주림까지()
         {

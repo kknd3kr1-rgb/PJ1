@@ -398,7 +398,8 @@ namespace PJ1.Simulation
                 rear = false;
                 if (!Strategies.TryGetComponent(target, out var s)) return 1f;
                 float facing = s.HasFront ? CombatRules.FacingDamageTaken(s.Formation, attacker, Starts[target].Value, s.Front, out rear) : 1f;
-                return s.DamageTakenMultiplier * facing * CombatRules.VeterancyTaken(s.Veterancy) * TroopResearch.Taken(s.Research);   // 부대 숙련, 병영 연구
+                return s.DamageTakenMultiplier * facing * CombatRules.VeterancyTaken(s.Veterancy) * TroopResearch.Taken(s.Research)   // 부대 숙련, 병영 연구
+                       * HillGuardRules.Taken(s.HillGuard);   // 언덕 지킴
             }
 
             /// <summary>지형 높이와 요충지(고지) 주둔 보너스를 반영한 시야.</summary>
@@ -711,6 +712,7 @@ namespace PJ1.Simulation
                     float damage = CombatRules.ComputeDamage(stats, targetStats, myTerrain, Terrain.InfoAt(Starts[target].Value), charging)
                                    * CombatRules.FormationChargeMultiplier(me.HasFront, me.Formation, charging, stats, targetStats, myTerrain)   // 추행진 돌격
                                    * CombatRules.VeterancyAttack(me.Veterancy) * TroopResearch.Attack(me.Research)   // 부대 숙련, 병영 연구
+                                   * HillGuardRules.Attack(me.HillGuard && Cores.HasComponent(target))   // 언덕 지킴 (유닛을 칠 때만)
                                    * TakenMultiplier(target, start, out bool rear)
                                    * SiegeMultiplier(stats, target);
                     Damage.Enqueue(new DamageEvent

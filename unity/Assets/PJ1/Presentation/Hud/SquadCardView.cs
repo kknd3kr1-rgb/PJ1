@@ -17,6 +17,8 @@ namespace PJ1.Presentation
         public FormationKind? Formation;
         public bool Selected, Starving, InCombat;
         public float RearHit;         // 뒤에서 맞은 뒤 테두리 주황 세기 1 → 0 (0.5초, RearHitMarks.SquadFlash)
+        public int HillGuard;         // 언덕 지킴 보너스 자리에 있는 근접 병사 수 (UnitStrategy.HillGuard, 사용자 결정 2026-12-26)
+        public bool HillFighting;     // 그 가운데 싸우는 병사가 있어 보너스가 실제로 걸리는 중
         public byte Starvation;       // 굶주림 단계 0·1·2 (Squad.StarvationStage, 사용자 결정 2026-12-18: 1단계 공격 속도 ×0.9, 2단계 ×0.8)
 
         /// <summary>표시할 굶주림 단계 (단계가 안 채워졌는데 굶주리면 1).</summary>
@@ -26,7 +28,7 @@ namespace PJ1.Presentation
     /// <summary>
     /// 부대 카드 (graphics-plan 7단계 17번): 카드 한 장 = 부대 하나. 위에 대표 병종 초상(내 스킨 3D, <see cref="UnitIcons"/>),
     /// 오른쪽 위 F 번호, 왼쪽 위 진형 아이콘, 아래 "남은 수/정원"과 체력·식량 막대 두 줄.
-    /// 테두리: 고름 금색, 굶주림 1단계 노랑·2단계 빨강 (초상 아래에 "굶주림"·"심한 굶주림" 띠). 교전 중이면 칼 표시. 병종별 인원은 마우스를 올린 설명 상자로.
+    /// 테두리: 고름 금색, 굶주림 1단계 노랑·2단계 빨강 (초상 아래에 "굶주림"·"심한 굶주림" 띠). 교전 중이면 칼 표시, 언덕 지킴 보너스면 진형 아이콘 아래 방패(싸우는 중 금색, 준비 중 흐림). 병종별 인원은 마우스를 올린 설명 상자로.
     /// 부대 체력·교전은 <see cref="SquadCardCache"/> 가 몇 프레임마다 모아 둔다 (9부대 × 200기를 매 프레임 돌지 않게).
     /// </summary>
     public static class SquadCardView
@@ -92,6 +94,11 @@ namespace PJ1.Presentation
             // 오른쪽 위 F 번호, 왼쪽 위 진형 아이콘 (초상 위에)
             GUI.Label(new Rect(inner.x, inner.y - 1f * scale, inner.width - 2f * scale, 18f * scale), c.Title, _title);
             if (c.Formation is FormationKind f) GUI.DrawTexture(new Rect(inner.x, inner.y, fi, fi), FormationIcons.Of(f), ScaleMode.ScaleToFit);
+            if (c.HillGuard > 0)   // 진형 아이콘 바로 아래
+            {
+                float s = 19f * scale;
+                DrawHillGuard(new Rect(inner.x, inner.y + fi, s, s), c.HillFighting);
+            }
             if (stage > 0)   // 식량 막대 바로 위, 초상 아래쪽에 단계 띠
             {
                 float hh = 14f * scale;
@@ -146,6 +153,9 @@ namespace PJ1.Presentation
                 _ => $"<color=#ff5040>심한 굶주림</color> — 공격 속도 ×0.8 (식량 {c.Food * 100f:0}%)",
             });
             if (c.Formation is FormationKind f) tip.Line($"진형 {Formation.Name(f)}");
+            if (c.HillGuard > 0)
+                tip.Line($"<color=#ffd060>언덕 지킴</color> — 근접 병력이 주는 피해 +{(HillGuardRules.Bonus - 1f) * 100f:0}%, 받는 피해 −{(1f - 1f / HillGuardRules.Bonus) * 100f:0}% "
+                         + (c.HillFighting ? $"({c.HillGuard}기 적용 중)" : $"({c.HillGuard}기 준비, 싸우면 적용)"));
             if (c.InCombat) tip.Line("<color=#ff9070>교전 중</color>");
             return tip;
         }
@@ -187,6 +197,46 @@ namespace PJ1.Presentation
             }
         }
 
+        /// <summary>언덕 지킴 표시 (부대 카드·전장 깃발 공통): 싸우는 중이면 밝은 금색, 준비 중이면 흐린 회색.</summary>
+        public static void DrawHillGuard(Rect r, bool fighting)
+        {
+            var old = GUI.color;
+            GUI.color = HudArt.Gui(fighting ? new Color(1f, 0.82f, 0.25f) : new Color(0.72f, 0.75f, 0.78f, 0.75f));
+            GUI.DrawTexture(r, HillShield);
+            GUI.color = old;
+        }
+
+        static Texture2D _hillShield;
+
+        /// <summary>산봉우리를 새긴 방패 (48px, 코드로 그림): 흰 바탕에 검은 테두리라 GUI.color 로 색을 입힌다.</summary>
+        static Texture2D HillShield
+        {
+            get
+            {
+                if (_hillShield != null) return _hillShield;
+                const int n = 48;
+                const float rim = 3f;
+                var px = new Color[n * n];
+                for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                    {
+                        float gx = Mathf.Abs(x + 0.5f - n / 2f), gy = y + 0.5f;   // 아래가 0
+                        // 방패: 위는 곧고 아래로 갈수록 좁아져 뾰족하게
+                        float half = gy > 26f ? 18f : 18f * Mathf.Pow(Mathf.Clamp01((gy - 3f) / 23f), 0.6f);
+                        float d = Mathf.Max(gx - half, gy - 44f);
+                        // 방패 안의 산봉우리 둘 (검게 파냄)
+                        float peak = Mathf.Max(30f - Mathf.Abs(x + 0.5f - 20f) * 1.25f, 24f - Mathf.Abs(x + 0.5f - 31f) * 1.25f);
+                        float hill = Mathf.Clamp01(peak - gy + 0.5f) * Mathf.Clamp01(gy - 14.5f);
+                        float fill = Mathf.Clamp01(0.5f - d) * (1f - hill);
+                        px[y * n + x] = new Color(fill, fill, fill, Mathf.Clamp01(rim + 0.5f - d));
+                    }
+                _hillShield = new Texture2D(n, n, TextureFormat.RGBA32, true) { name = "PJ1 Hill Guard", filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
+                _hillShield.SetPixels(px);
+                _hillShield.Apply(true, true);
+                return _hillShield;
+            }
+        }
+
         static void Styles(float scale)
         {
             if (_title != null && Mathf.Approximately(_styleScale, scale)) return;
@@ -209,7 +259,7 @@ namespace PJ1.Presentation
     /// </summary>
     public sealed class SquadCardCache
     {
-        readonly Dictionary<int, (float Health, bool InCombat)> _values = new();
+        readonly Dictionary<int, (float Health, bool InCombat, int HillGuard, bool HillFighting)> _values = new();
         readonly Dictionary<int, bool> _selected = new();
         int _selectionVersion = -1, _next = -1, _cursor, _calls;
         bool _selectionDirty = true;
@@ -225,8 +275,8 @@ namespace PJ1.Presentation
             return _selectionDirty;
         }
 
-        /// <summary>key(부대 번호)의 체력·교전·전원 고름. 체력·교전은 차례가 온 부대(또는 처음 보는 부대)만 다시 센다.</summary>
-        public (float Health, bool InCombat, bool Selected) Get(EntityManager em, int key, IReadOnlyList<Entity> units, HashSet<Entity> selected)
+        /// <summary>key(부대 번호)의 체력·교전·언덕 지킴·전원 고름. 체력·교전·언덕 지킴은 차례가 온 부대(또는 처음 보는 부대)만 다시 센다.</summary>
+        public (float Health, bool InCombat, int HillGuard, bool HillFighting, bool Selected) Get(EntityManager em, int key, IReadOnlyList<Entity> units, HashSet<Entity> selected)
         {
             if (key == _next || !_values.TryGetValue(key, out var v))
                 _values[key] = v = SquadCardMath.Measure(em, units);
@@ -237,7 +287,7 @@ namespace PJ1.Presentation
                     if (!selected.Contains(units[i]) && em.Exists(units[i])) all = false;
                 _selected[key] = all;
             }
-            return (v.Health, v.InCombat, all);
+            return (v.Health, v.InCombat, v.HillGuard, v.HillFighting, all);
         }
     }
 
@@ -260,11 +310,12 @@ namespace PJ1.Presentation
             return max > 0 ? (float)(hp / max) : 0f;
         }
 
-        /// <summary>체력 비율과 교전을 한 번에 (병사마다 컴포넌트 세 번 읽기 — 카드 줄용).</summary>
-        public static (float Health, bool InCombat) Measure(EntityManager em, IReadOnlyList<Entity> units)
+        /// <summary>체력 비율·교전·언덕 지킴(병사 수, 그 가운데 싸우는 병사가 있는지)을 한 번에 (병사마다 컴포넌트 서너 번 읽기 — 카드 줄용).</summary>
+        public static (float Health, bool InCombat, int HillGuard, bool HillFighting) Measure(EntityManager em, IReadOnlyList<Entity> units)
         {
             double hp = 0, max = 0;
-            bool combat = false;
+            bool combat = false, hillFighting = false;
+            int hill = 0;
             for (int i = 0; i < units.Count; i++)
             {
                 var e = units[i];
@@ -273,13 +324,36 @@ namespace PJ1.Presentation
                 if (h <= 0f) continue;
                 hp += h;
                 max += em.GetComponentData<UnitCore>(e).Stats.MaxHp;
-                if (!combat)
+                bool guard = em.GetComponentData<UnitStrategy>(e).HillGuard;
+                if (guard) hill++;
+                if (!combat || (guard && !hillFighting))
                 {
-                    var c = em.GetComponentData<UnitCombat>(e);
-                    combat = c.Target != Entity.Null && c.TimeSinceAttack < 2f;
+                    bool fights = Fights(em, e);
+                    combat |= fights;
+                    hillFighting |= guard && fights;
                 }
             }
-            return (max > 0 ? (float)(hp / max) : 0f, combat);
+            return (max > 0 ? (float)(hp / max) : 0f, combat, hill, hillFighting);
+        }
+
+        static bool Fights(EntityManager em, Entity e)
+        {
+            var c = em.GetComponentData<UnitCombat>(e);
+            return c.Target != Entity.Null && c.TimeSinceAttack < 2f;
+        }
+
+        /// <summary>전장 깃발용 언덕 지킴 상태: 0 없음, 1 준비 중, 2 싸우는 중. 싸우는 병사를 찾으면 바로 끝낸다.</summary>
+        public static int HillGuardState(EntityManager em, IReadOnlyList<Entity> units)
+        {
+            int state = 0;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var e = units[i];
+                if (!em.Exists(e) || em.GetComponentData<Health>(e).Value <= 0f || !em.GetComponentData<UnitStrategy>(e).HillGuard) continue;
+                if (Fights(em, e)) return 2;
+                state = 1;
+            }
+            return state;
         }
 
         /// <summary>교전 중: 병사 하나라도 적을 노리고 최근 2초 안에 공격했으면.</summary>
