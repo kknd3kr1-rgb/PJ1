@@ -842,7 +842,7 @@ namespace PJ1.Presentation
             if (_cursorHint != null && Mouse.current != null)
             {
                 var g = Gui(Mouse.current.position.ReadValue());
-                HudArt.FloatingLabel(new Rect(g.x + 18f, g.y + 8f, 420f * Scale, 26f * Scale), _cursorHint, _label);
+                GUI.Label(new Rect(g.x + 18f, g.y + 8f, 420f * Scale, 26f * Scale), _cursorHint, _label);
             }
         }
 
@@ -859,7 +859,7 @@ namespace PJ1.Presentation
             byte me = _game.PlayerTeam;
             var r = TopRect;
             if (!f.GameOver && f.DefeatCountdown(me) is float left)
-                HudArt.FloatingLabel(new Rect(r.width * 0.5f - 260f * Scale, r.height + 6f * Scale, 520f * Scale, 26f * Scale),
+                GUI.Label(new Rect(r.width * 0.5f - 260f * Scale, r.height + 6f * Scale, 520f * Scale, 26f * Scale),
                     $"<color=#ff7060>사령부가 없습니다: {Mathf.CeilToInt(Mathf.Max(0f, left))}초 안에 새 사령부를 짓기 시작하지 않으면 패배</color>", _lineCenter);
             switch (Result.ViewFor(f.GameOver))
             {
