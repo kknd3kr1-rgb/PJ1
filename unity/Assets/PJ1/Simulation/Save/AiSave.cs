@@ -57,6 +57,41 @@ namespace PJ1.Simulation
             w.Float(_firstAttackWaitStart);
             w.Int(RallySquadsSent);
             w.Int(FirstAttackHolds);
+
+            // 본진 방어의 기억 (TeamAiDefense.cs): 빠지면 불러온 AI 가 보던 적을 처음 본 것으로 여겨 판단을 앞당긴다
+            w.Float(_clock);
+            w.List(_homes, w.Float2);
+            w.Map(_homeSeen, w.Ref, s =>
+            {
+                w.Float(s.Time);
+                w.Float2(s.Position);
+            });
+            // 같은 틱의 타격은 병렬로 모아 순서가 매번 다르다. 쓰는 쪽은 순서를 보지 않으므로 저장할 때만 맞춘다
+            _homeHits.Sort((a, b) => a.Time != b.Time ? a.Time.CompareTo(b.Time)
+                : a.Position.x != b.Position.x ? a.Position.x.CompareTo(b.Position.x) : a.Position.y.CompareTo(b.Position.y));
+            w.List(_homeHits, h =>
+            {
+                w.Float(h.Time);
+                w.Float2(h.Position);
+            });
+            w.Int(HomeDefendersSent);
+
+            // 단계 전진 (TeamAiAdvance.cs)
+            w.Float(_advanceWaitStart);
+            w.Int(_advanceSources);
+            w.Bool(_advanceAim.HasValue);
+            w.Float2(_advanceAim ?? default);
+            w.Map(_forwardScouts, w.Ref, w.Float2);
+            w.Map(_guardOrders, w.Ref, x => w.List(x, w.Ref));
+            w.Int(AdvanceHolds);
+            w.Int(AdvanceGiveUps);
+            w.Int(ForwardScoutsSent);
+            w.Int(FrontGuardsSent);
+
+            // 본진 파수 (TeamAiSentry.cs)
+            w.Bool(AllowSentries);
+            w.Map(_sentries, w.Ref, w.Int);
+            w.Int(SentriesSent);
         }
 
         internal static TeamAi LoadFrom(Battlefield world, SaveReader r)
@@ -114,6 +149,28 @@ namespace PJ1.Simulation
             _firstAttackWaitStart = r.Float();
             RallySquadsSent = r.Int();
             FirstAttackHolds = r.Int();
+
+            _clock = r.Float();
+            _homes.AddRange(r.List(r.Float2));
+            r.Map(_homeSeen, r.Ref, () => (r.Float(), r.Float2()));
+            _homeHits.AddRange(r.List(() => (r.Float(), r.Float2())));
+            HomeDefendersSent = r.Int();
+
+            _advanceWaitStart = r.Float();
+            _advanceSources = r.Int();
+            bool aims = r.Bool();
+            var aim = r.Float2();
+            _advanceAim = aims ? aim : (Unity.Mathematics.float2?)null;
+            r.Map(_forwardScouts, r.Ref, r.Float2);
+            r.Map(_guardOrders, r.Ref, () => r.List(r.Ref));
+            AdvanceHolds = r.Int();
+            AdvanceGiveUps = r.Int();
+            ForwardScoutsSent = r.Int();
+            FrontGuardsSent = r.Int();
+
+            AllowSentries = r.Bool();
+            r.Map(_sentries, r.Ref, r.Int);
+            SentriesSent = r.Int();
         }
     }
 

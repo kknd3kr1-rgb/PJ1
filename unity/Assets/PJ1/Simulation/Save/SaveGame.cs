@@ -19,7 +19,7 @@ namespace PJ1.Simulation
     public static class SaveGame
     {
         /// <summary>저장 형식 번호. 다르면 불러오지 않는다.</summary>
-        public const int Version = 10;   // 4: 결과 화면 통계 (2026-12-26), 5: 합류 중 표시 UnitOrder.Joining (2026-12-26), 6: 성에서 나가 싸우는 중 UnitOrder.Sally (2026-12-26), 7: 언덕 지킴 UnitStrategy.GuardedHill·HillGuard (2026-12-26), 8: AI 집결 부대·첫 공격 비교 (2026-12-26), 9: 제자리로 돌아오기 UnitOrder.HasPost·Post·Returning (2026-12-26), 10: 도전과제용 통계 TeamStats.ScoutKills·CartKills·HillKills·LostCommand (2026-12-26)
+        public const int Version = 12;   // 4: 결과 화면 통계 (2026-12-26), 5: 합류 중 표시 UnitOrder.Joining (2026-12-26), 6: 성에서 나가 싸우는 중 UnitOrder.Sally (2026-12-26), 7: 언덕 지킴 UnitStrategy.GuardedHill·HillGuard (2026-12-26), 8: AI 집결 부대·첫 공격 비교 (2026-12-26), 9: 제자리로 돌아오기 UnitOrder.HasPost·Post·Returning (2026-12-26), 10: 도전과제용 통계 TeamStats.ScoutKills·CartKills·HillKills·LostCommand (2026-12-26), 12: AI 본진 방어·단계 전진·파수의 기억 (2026-12-27)
         const int Magic = 0x53314A50;   // "PJ1S"
 
         public static byte[] Save(PlaySession session) => Pack(Capture(session));

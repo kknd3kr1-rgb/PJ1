@@ -455,6 +455,9 @@ namespace PJ1.Simulation
             if (forts.Count == 0) return;
             var idleSet = new HashSet<Entity>(idle.Select(u => u.Entity));
             bool Fighter(in UnitView u) => u.Team == Team && !u.Stats.IsScout && !IsWorker(u);
+            foreach (var going in _fortressOrders.Values)   // 떼어 보낸 병력은 본대가 대기여도 가던 길을 간다
+                foreach (var id in going)
+                    if (_world.IsAlive(id) && _world.OrderOf(id).Kind != OrderKind.None) idleSet.Remove(id);
 
             foreach (var f in forts)
             {
@@ -476,8 +479,8 @@ namespace PJ1.Simulation
                                      || math.distancesq(_world.PositionOf(id), pos) <= r2);
                 int need = target - inside - sent.Count;
                 if (need <= 0) continue;
-                var go = TakeWholeSquads(idle.Where(u => Fighter(u)).OrderBy(u => math.distancesq(u.Position, pos)).ThenBy(u => u.Id), need, idleSet, idle)
-                    .Select(u => u.Entity).ToList();   // 부대째로 보낸다 (부대 단위 운용)
+                var go = TakeWholeSquads(idle.Where(u => Fighter(u)).OrderBy(u => mine && u.Strategy.HasGarrison).ThenBy(u => math.distancesq(u.Position, pos)).ThenBy(u => u.Id), need, idleSet, idle, split: mine)
+                    .Select(u => u.Entity).ToList();   // 지키기는 큰 부대에서 필요한 수만, 점령은 부대째로
                 if (go.Count == 0) continue;
                 _world.IssueMove(go, pos);   // 이동 명령: 싸우며 밀고 가지 않고 성문으로 들어가 자리를 잡는다
                 sent.AddRange(go);

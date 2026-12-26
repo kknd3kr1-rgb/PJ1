@@ -6,6 +6,7 @@ using NUnit.Framework;
 using PJ1.Simulation;
 using Unity.Collections;
 using Unity.Entities;
+using Unity.Mathematics;
 using UnityEngine;
 
 namespace PJ1.Tests
@@ -90,6 +91,31 @@ namespace PJ1.Tests
                 Assert.AreEqual(a.EconomyOf(t).Food, b.EconomyOf(t).Food, $"{after}틱 뒤 팀 {t} 식량");
                 Assert.AreEqual(a.EconomyOf(t).Wood, b.EconomyOf(t).Wood, $"{after}틱 뒤 팀 {t} 나무");
             }
+        }
+
+        /// <summary>판단할 때마다 새로 채우거나 다시 만들어 저장하지 않는 AI 값. 새 값이 여기에도 저장에도 없으면 아래 시험이 잡는다.</summary>
+        static readonly string[] AiNotSaved = { "_world", "_vision", "_sightings", "_siteThreats", "_resourceSites", "_rallyHomes", "_defending", "_advanceRelease", "_advanceReleased" };
+
+        /// <summary>불러온 AI 가 기억을 모두 이어받는지: 값은 같은지, 목록은 수가 같은지 (2026-12-27, 본진 방어의 기억이 빠져 불러온 AI 가 판단을 앞당기던 것).</summary>
+        [Test]
+        public void LoadedAi_KeepsEveryField()
+        {
+            const System.Reflection.BindingFlags All = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+            string Show(object v) => v is System.Collections.ICollection c ? c.Count + "개" : v?.ToString() ?? "없음";
+            using var original = Played(1500);
+            // 사령부 바로 앞에 적을 세워 본진 방어의 기억이 차게 한다 (시야·전투 흐름에 기대지 않게)
+            var field = original.Battlefield;
+            var home = field.PositionOf(field.BuildingsOf(0).First(b => field.BuildingOf(b).Kind == BuildingKind.CommandCenter));
+            for (int i = 0; i < 3; i++) field.Spawn(UnitCatalog.Swordsman, 1, home + new float2(12f, i * 2f));
+            for (int i = 0; i < 180 && original.Ais[0].HomeThreat == 0; i++) original.Tick();
+            Assert.Greater(original.Ais[0].HomeThreat, 0, "본진 가까이에서 본 적이 있는 판이어야 뜻이 있다");
+            using var loaded = SaveGame.Load(SaveGame.Save(original));
+            var differ = new List<string>();
+            for (int k = 0; k < original.Ais.Count; k++)
+                foreach (var f in typeof(TeamAi).GetFields(All))
+                    if (Array.IndexOf(AiNotSaved, f.Name) < 0 && Show(f.GetValue(original.Ais[k])) != Show(f.GetValue(loaded.Ais[k])))
+                        differ.Add($"AI {k} {f.Name}: {Show(f.GetValue(original.Ais[k]))} / {Show(f.GetValue(loaded.Ais[k]))}");
+            Assert.IsEmpty(differ, string.Join("\n", differ));
         }
 
         [Test]

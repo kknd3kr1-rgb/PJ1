@@ -106,6 +106,7 @@ namespace PJ1.Simulation
             if (_huntTimer <= 0f)
             {
                 _huntTimer += HuntInterval;
+                if (_homes.Count > 0) WatchHomeSeen(_world.Units());
                 if (HuntsScouts) HuntScouts();
             }
             _timer -= dt;
@@ -184,7 +185,7 @@ namespace PJ1.Simulation
                             float d2 = math.distancesq(u.Position, scout.Position);
                             if (d2 > r2 * 4f) continue;
                             if (d2 <= r2 && !u.Strategy.AutoExplore) inTerritory = true;
-                            if (!(IsIdle(u) || u.Strategy.AutoExplore) || u.Combat.Target != Entity.Null || _huntTargetOf.ContainsKey(u.Entity)) continue;
+                            if (!(IsIdle(u) || u.Strategy.AutoExplore) || u.Combat.Target != Entity.Null || _huntTargetOf.ContainsKey(u.Entity) || _sentries.ContainsKey(u.Entity)) continue;
                             near.Add((u, math.sqrt(d2) / math.max(u.Stats.MoveSpeed, 0.5f)));
                         }
                     }
@@ -296,6 +297,11 @@ namespace PJ1.Simulation
             if (enemyCells.Count == 0) AddKnownBuildingTargets(enemyCells, CellOf);   // 아는 적 유닛이 없으면 본 적 있는 적 건물
             KnownEnemyGroups = enemyCells.Count;
 
+            // 본진 파수: 조용할 때 네 자리를 채운다 (TeamAiSentry.cs)
+            UpdateHomes();
+            WatchHomeSeen(units);
+            ManageSentries(idle, units, army);
+
             // 본진 방어: 사령부 근처에 적이 오면 주둔보다 먼저 막는다 (TeamAiDefense.cs)
             DefendHome(idle, units);
             if (gather >= 0) idle.RemoveAll(u => _world.SquadsOf(Team).SquadOf(u.Entity) == gather);   // 모이는 중인 부대는 본진 방어에만 쓴다
@@ -310,7 +316,8 @@ namespace PJ1.Simulation
                 AssignGarrisons(_world.Strategic, idle, units, garrison, GarrisonPosts(army));
             if (Advances && hasArmy)
                 GuardFrontStorehouses(idle, units, garrison, GuardPosts(army, garrison.Count));
-            if (SeizeStrategicPoints || Advances)
+            foreach (var s in _sentries) garrison[s.Key] = _world.PositionOf(s.Key);   // 주둔 표시: 시야 밖까지 쫓아가지 않는다
+            if (SeizeStrategicPoints || Advances || SentriesSent > 0)
                 foreach (var u in units)   // 본대가 줄면 주둔을 풀어 남은 적을 끝까지 찾게 한다
                     if (u.Team == Team) _world.SetGarrison(u.Entity, garrison.TryGetValue(u.Entity, out var point) ? point : (float2?)null);
 
@@ -378,7 +385,7 @@ namespace PJ1.Simulation
                     bool stepped = false;
                     if (advancing)
                     {
-                        var step = AdvanceGoal(sources, goal);
+                        var step = AdvanceGoal(sources, goal, center);
                         stepped = math.any(step != goal);
                         held |= stepped;
                         goal = step;
@@ -410,7 +417,9 @@ namespace PJ1.Simulation
                 var at = e.Sum / e.Count;
                 if (advancing)
                 {
-                    var step = AdvanceGoal(sources, at);
+                    var from = float2.zero;
+                    foreach (var id in ids) from += _world.PositionOf(id) / ids.Count;
+                    var step = AdvanceGoal(sources, at, from);
                     held |= math.any(step != at);
                     at = step;
                 }
@@ -477,7 +486,11 @@ namespace PJ1.Simulation
                 sent.RemoveAll(id => !_world.IsAlive(id)
                                      || (_world.OrderOf(id).Kind == OrderKind.None && _world.TargetOf(id) == Entity.Null)
                                      || math.distancesq(_world.PositionOf(id), p.Position) <= r2);
-                foreach (var id in sent) garrison[id] = p.Position;
+                foreach (var id in sent)
+                {
+                    garrison[id] = p.Position;
+                    idleSet.Remove(id);   // 떼어 보낸 병력은 본대가 대기여도 가던 길을 간다
+                }
 
                 // 그 자리에 있는 대기 유닛은 주둔 병력으로 남긴다
                 int kept = 0;
@@ -490,8 +503,8 @@ namespace PJ1.Simulation
 
                 int need = GarrisonSize - present - sent.Count;
                 if (need <= 0) continue;
-                var go = TakeWholeSquads(idle.Where(u => !u.Stats.IsScout).OrderBy(u => math.distancesq(u.Position, p.Position)).ThenBy(u => u.Id),
-                    need, idleSet, idle);   // 부대째로 보낸다 (부대 단위 운용)
+                var go = TakeWholeSquads(idle.Where(u => !u.Stats.IsScout && !u.Strategy.HasGarrison).OrderBy(u => math.distancesq(u.Position, p.Position)).ThenBy(u => u.Id),
+                    need, idleSet, idle, split: true);   // 큰 부대에서는 필요한 수만 떼어 보낸다. 다른 자리를 지키는 병력은 빼 오지 않는다
                 if (go.Count == 0) continue;
                 foreach (var u in go)
                 {
@@ -524,33 +537,46 @@ namespace PJ1.Simulation
                 if (roster.SquadOf(u.Entity) is int s)
                 {
                     if (!seen.Add(s) || IsResting(roster.Squads[s])) continue;   // 후퇴한 부대는 잠시 쉰다
-                    var members = roster.Squads[s].Units.Where(mine.ContainsKey).Select(e => units[mine[e]]).Where(m => !m.Order.Joining).ToList();   // 부대로 가는 중인 병력은 닿은 뒤에
-                    if (members.Count(m => idleSet.Contains(m.Entity)) * 2 < members.Count) continue;   // 부대 대부분이 싸우거나 가는 중
+                    var members = roster.Squads[s].Units.Where(mine.ContainsKey).Select(e => units[mine[e]]).Where(m => !m.Order.Joining && !_sentries.ContainsKey(m.Entity)).ToList();   // 부대로 가는 중인 병력은 닿은 뒤에
+                    var main = members.Where(m => !m.Strategy.HasGarrison).ToList();   // 떼어 보낸 주둔 병력은 빼고 본대로 정한다
+                    if (main.Count == 0) main = members;
+                    if (main.Count(m => idleSet.Contains(m.Entity)) * 2 < main.Count) continue;   // 부대 대부분이 싸우거나 가는 중
                     result.AddRange(members.Where(m => !IsWorker(m) && !m.Strategy.AutoExplore && !_huntTargetOf.ContainsKey(m.Entity)));
                 }
-                else if (!_world.NearHome(Team, u.Position)) result.Add(u);
+                else if (!_sentries.ContainsKey(u.Entity) && !_world.NearHome(Team, u.Position)) result.Add(u);
             }
             idle.Clear();
             idle.AddRange(result);
         }
 
-        /// <summary>가까운 순 후보에서 need 기 이상이 될 때까지 부대째로 뽑는다 (부대 밖 유닛은 한 기씩). 뽑은 유닛은 idleSet 에서 뺀다.</summary>
-        List<UnitView> TakeWholeSquads(IEnumerable<UnitView> ordered, int need, HashSet<Entity> idleSet, List<UnitView> idle)
+        /// <summary>
+        /// 가까운 순 후보에서 need 기 이상이 될 때까지 부대째로 뽑는다 (부대 밖 유닛은 한 기씩). 뽑은 유닛은 idleSet 에서 뺀다.
+        /// split (지키기, 사용자 결정 2026-12-26): 필요한 수를 떼고도 <see cref="ArmyToAttack"/> 기 이상 남는 부대에서는 가까운 순으로 필요한 수만 뽑는다
+        /// (100기 부대가 8기 자리에 통째로 묶이지 않게). 떼어 낸 병력도 원래 부대에 그대로 들어 있어, 주둔이 풀리면 본대와 다시 움직인다.
+        /// </summary>
+        List<UnitView> TakeWholeSquads(IEnumerable<UnitView> ordered, int need, HashSet<Entity> idleSet, List<UnitView> idle, bool split = false)
         {
+            var splitting = new HashSet<int>();
             var roster = _world.SquadsOf(Team);
             var picked = new List<UnitView>();
             foreach (var u in ordered)
             {
                 if (picked.Count >= need) break;
                 if (!idleSet.Contains(u.Entity)) continue;
-                if (roster.SquadOf(u.Entity) is int s)
+                if (roster.SquadOf(u.Entity) is int s && !splitting.Contains(s))
                 {
-                    foreach (var m in idle)
-                        if (idleSet.Contains(m.Entity) && roster.SquadOf(m.Entity) == s)
-                        {
-                            picked.Add(m);
-                            idleSet.Remove(m.Entity);
-                        }
+                    var mates = idle.Where(m => idleSet.Contains(m.Entity) && roster.SquadOf(m.Entity) == s
+                                                && (!split || m.Strategy.HasGarrison == u.Strategy.HasGarrison)).ToList();
+                    if (split && mates.Count - (need - picked.Count) >= ArmyToAttack)
+                    {
+                        splitting.Add(s);
+                        mates = new List<UnitView> { u };
+                    }
+                    foreach (var m in mates)
+                    {
+                        picked.Add(m);
+                        idleSet.Remove(m.Entity);
+                    }
                 }
                 else
                 {

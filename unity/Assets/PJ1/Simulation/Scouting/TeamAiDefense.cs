@@ -9,6 +9,7 @@ namespace PJ1.Simulation
     /// AI 본진 방어 (2026-12-25, AI 재측정에서 병력 20기가 요충지에 선 채 사령부를 잃었다).
     /// 사령부 <see cref="HomeDefendRadius"/> 안에 아는 적 전투 유닛이 오면 요충지·저장소 주둔, 부대 편입을 기다리는 병력, 이동 중인 병력까지
     /// 가까운 순으로 부대째 불러 적 수의 <see cref="HomeDefendRatio"/> 배까지 보낸다. 싸우는 중인 유닛과 정찰·일꾼·공성은 부르지 않는다.
+    /// 가까운 병력이 적보다 적으면 더 먼 병력(주둔·전선 수비 포함)도 부르고, 본진 가까이에서 본 적은 시야에서 사라져도 <see cref="HomeSeenMemory"/> 초 동안 센다 (2026-12-26).
     /// 시야 밖이라도 본진에서 우리를 때린 적은 <see cref="HomeHitMemory"/> 초 동안 알고, 처음 맞으면 다음 판단을 앞당긴다 (2026-12-26).
     /// </summary>
     public sealed partial class TeamAi
@@ -16,7 +17,7 @@ namespace PJ1.Simulation
         /// <summary>사령부에서 이 거리 안의 적을 본진 위협으로 본다 (2026-12-26 사용자 결정, 80 → 150: 80m 에서는 부르는 사이 사령부가 무너졌다).</summary>
         public const float HomeDefendRadius = 150f;
 
-        /// <summary>이 거리 안의 병력만 부른다 (멀리 공격 나간 병력은 그대로 둔다).</summary>
+        /// <summary>이 거리 안의 병력부터 부른다. 그 수가 적보다 적을 때만 더 먼 병력도 부른다.</summary>
         public const float HomeCallRadius = 200f;
 
         public const int HomeDefendRatio = 2;
@@ -42,6 +43,11 @@ namespace PJ1.Simulation
         /// <summary>본진에서 처음 맞으면 다음 판단을 판단 주기의 이 몫 안으로 당긴다 (쉬움 2초·보통 1초·어려움 0.5초).</summary>
         const float HomeHitReactShare = 0.2f;
 
+        /// <summary>본진 가까이에서 본 적을 시야에서 사라진 뒤에도 세는 시간 (초).</summary>
+        public const float HomeSeenMemory = 15f;
+
+        /// <summary>본진 <see cref="HomeDefendRadius"/> 안에서 본 적 전투 유닛: 마지막으로 본 시각과 자리.</summary>
+        readonly Dictionary<Entity, (float Time, float2 Position)> _homeSeen = new Dictionary<Entity, (float, float2)>();
         readonly List<(float Time, float2 Position)> _homeHits = new List<(float, float2)>();
         readonly List<float2> _homes = new List<float2>();
         float _clock;
@@ -77,38 +83,57 @@ namespace PJ1.Simulation
             return false;
         }
 
+        /// <summary>지금 본진 위협으로 세는 적 수.</summary>
+        public int HomeThreat => _homeSeen.Count;
+
+        /// <summary>사령부 자리를 갱신한다 (판단마다).</summary>
+        void UpdateHomes()
+        {
+            _homes.Clear();
+            if (Economy == null) return;
+            _homes.AddRange(_world.BuildingsOf(Team).Where(b => _world.BuildingOf(b).Kind == BuildingKind.CommandCenter).Select(b => _world.PositionOf(b)));
+        }
+
+        /// <summary>1초마다·판단마다: 본진 가까이에서 아는 적을 기억한다. 조용하다가 처음 보면 다음 판단을 앞당긴다.</summary>
+        void WatchHomeSeen(IReadOnlyList<UnitView> units)
+        {
+            if (_homes.Count == 0) { _homeSeen.Clear(); return; }
+            bool wasQuiet = _homeSeen.Count == 0;
+            foreach (var u in units)
+            {
+                if (u.Team == Team || u.Stats.IsScout || IsWorker(u)) continue;
+                bool near = false;
+                foreach (var h in _homes) near |= math.distancesq(h, u.Position) <= HomeDefendRadius * HomeDefendRadius;
+                if (!near && !_homeSeen.ContainsKey(u.Entity)) continue;
+                if (!(Knows(u) || HitUsNearHome(u.Position))) continue;
+                if (near) _homeSeen[u.Entity] = (_clock, u.Position);
+                else _homeSeen.Remove(u.Entity);   // 물러난 것을 보았다
+            }
+            if (_homeSeen.Count == 0) return;
+            foreach (var e in _homeSeen.Where(s => _clock - s.Value.Time > HomeSeenMemory || !_world.IsAlive(s.Key)).Select(s => s.Key).ToList()) _homeSeen.Remove(e);
+            if (wasQuiet && _homeSeen.Count > 0) _timer = math.min(_timer, _interval * HomeHitReactShare);
+        }
+
         void DefendHome(List<UnitView> idle, IReadOnlyList<UnitView> units)
         {
             _defending.Clear();
-            if (Economy == null) return;
-            var homes = _world.BuildingsOf(Team).Where(b => _world.BuildingOf(b).Kind == BuildingKind.CommandCenter).Select(b => _world.PositionOf(b)).ToList();
-            _homes.Clear();
-            _homes.AddRange(homes);
-            if (homes.Count == 0) return;
-
-            var at = float2.zero;
-            int threat = 0;
-            foreach (var u in units)
-            {
-                if (u.Team == Team || u.Stats.IsScout || IsWorker(u) || !(Knows(u) || HitUsNearHome(u.Position))) continue;
-                bool near = false;
-                foreach (var h in homes) near |= math.distancesq(h, u.Position) <= HomeDefendRadius * HomeDefendRadius;
-                if (!near) continue;
-                at += u.Position;
-                threat++;
-            }
+            int threat = _homeSeen.Count;   // WatchHomeSeen 이 이번 판단에서 갱신했다
             if (threat == 0) return;
+            var at = float2.zero;
+            foreach (var s in _homeSeen.Values) at += s.Position;
             at /= threat;
 
             float going2 = HomeGoingRadius * HomeGoingRadius;
             var free = new List<UnitView>();
+            var far = new List<UnitView>();
             foreach (var u in units)
             {
-                if (u.Team != Team || u.Stats.IsScout || IsWorker(u) || u.Strategy.AutoExplore || _huntTargetOf.ContainsKey(u.Entity) || _forwardScouts.ContainsKey(u.Entity)) continue;
+                if (u.Team != Team || u.Stats.IsScout || IsWorker(u) || u.Strategy.AutoExplore || _huntTargetOf.ContainsKey(u.Entity) || _forwardScouts.ContainsKey(u.Entity) || _sentries.ContainsKey(u.Entity)) continue;
                 bool fighting = u.Combat.Target != Entity.Null;
                 if (fighting ? math.distancesq(u.Position, at) <= going2 : u.HasMoveOrder && math.distancesq(u.Order.Slot, at) <= going2) _defending.Add(u.Entity);
-                else if (!fighting && math.distancesq(u.Position, at) <= HomeCallRadius * HomeCallRadius) free.Add(u);
+                else if (!fighting) (math.distancesq(u.Position, at) <= HomeCallRadius * HomeCallRadius ? free : far).Add(u);
             }
+            if (_defending.Count + free.Count < threat) free.AddRange(far);   // 가까운 병력만으로는 적보다 적다
             int need = threat * HomeDefendRatio - _defending.Count;
             if (need > 0 && free.Count > 0)
             {

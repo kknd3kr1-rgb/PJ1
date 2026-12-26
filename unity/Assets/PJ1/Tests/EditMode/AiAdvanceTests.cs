@@ -52,7 +52,7 @@ namespace PJ1.Tests
         public void 보급망에서_먼_적에게는_보급_끝_바로_앞까지만_간다()
         {
             using var field = Setup(out var army);
-            var ai = new TeamAi(field, 0);
+            var ai = new TeamAi(field, 0) { AllowSentries = false };   // 부대 수만 본다 (파수는 AiDefenseTests 몫)
             ai.Think();
             Assert.That(ai.AdvanceHolds, Is.GreaterThan(0));
             Assert.That(army.All(e => field.OrderOf(e).Kind == OrderKind.AttackMove), "공격 이동");
@@ -89,26 +89,93 @@ namespace PJ1.Tests
             }
         }
 
-        [Test]
-        public void 보급망이_늘지_않은_채_오래_기다리면_그냥_공격하고_계속_공격한다()
+        /// <summary>army 를 전진 지점에 세워 두고, 처음 멈춘 때부터 <see cref="TeamAi.AdvanceMaxWait"/> 초가 지난 판.</summary>
+        static TeamAi WaitedAtHold(Battlefield field, List<Entity> army)
         {
-            using var field = Setup(out var army, wood: 0f);   // 나무가 없어 전선 저장소를 못 짓는다
             var ai = new TeamAi(field, 0);
             ai.Think();
-            int holds = ai.AdvanceHolds;
-            Assert.That(holds, Is.GreaterThan(0));
+            Assert.That(ai.AdvanceHolds, Is.GreaterThan(0));
             ScoutHelpers.Run(field, TeamAi.AdvanceMaxWait + 2f);
+            PutAt(field, army, new float2(HoldX, 0));
+            return ai;
+        }
+
+        static void PutAt(Battlefield field, List<Entity> units, float2 at)
+        {
+            field.Stop(units);
+            for (int i = 0; i < units.Count; i++)
+                field.EntityManager.SetComponentData(units[i], new Position { Value = at + new float2((i % 5) * 2f - 4f, (i / 5) * 2f - 4f) });
+            ScoutHelpers.Run(field, 0.1f);
+        }
+
+        [Test]
+        public void 오래_기다리면_한_번_곧장_공격하고_다음_부대는_다시_멈춘다()
+        {
+            using var field = Setup(out var army, wood: 0f);   // 나무가 없어 전선 저장소를 못 짓는다
+            var ai = WaitedAtHold(field, army);
             ai.Think();
             Assert.That(ai.AdvanceGiveUps, Is.EqualTo(1));
             Assert.That(SlotCenter(field, army).x, Is.GreaterThan(100f), "적에게 곧장");
 
-            // 포기한 뒤에는 대기 부대가 다시 생겨도 보급원이 늘 때까지 멈추지 않는다
-            field.Stop(army.Where(field.IsAlive).ToList());
-            ScoutHelpers.Run(field, 0.5f);
+            PutAt(field, army, Home + new float2(16, 0));   // 다음 부대가 본진에서 나간다
             ai.Think();
-            Assert.That(ai.AdvanceHolds, Is.EqualTo(holds));
             Assert.That(ai.AdvanceGiveUps, Is.EqualTo(1));
-            Assert.That(SlotCenter(field, army).x, Is.GreaterThan(100f));
+            Assert.That(SlotCenter(field, army).x, Is.EqualTo(HoldX).Within(10f), "다시 보급 끝에서 멈춘다");
+        }
+
+        [Test]
+        public void 기다리던_부대만_보내고_막_나온_부대는_멈춘다()
+        {
+            using var field = Setup(out var army, wood: 0f);
+            var ai = WaitedAtHold(field, army);
+            var fresh = army.Skip(10).ToList();
+            PutAt(field, fresh, Home + new float2(14, 0));
+            ai.Think();
+            Assert.That(ai.AdvanceGiveUps, Is.EqualTo(1));
+            Assert.That(SlotCenter(field, army.Take(10)).x, Is.GreaterThan(100f), "기다리던 부대는 적에게");
+            Assert.That(SlotCenter(field, fresh).x, Is.EqualTo(HoldX).Within(10f), "막 나온 부대는 보급 끝까지");
+        }
+
+        [Test]
+        public void 보급망_밖에서_적_가까이_있는_부대는_물러나지_않는다()
+        {
+            using var field = Setup(out var army, wood: 0f);
+            var ai = new TeamAi(field, 0);
+            PutAt(field, army, new float2(100f, 0));   // 적(150m)과 50m
+            field.Stop(army);
+            ai.Think();
+            Assert.That(ai.AdvanceHolds, Is.EqualTo(0));
+            Assert.That(SlotCenter(field, army).x, Is.GreaterThan(130f));
+        }
+
+        [Test]
+        public void 큰_부대에서는_필요한_수만_떼어_지키고_나머지는_공격한다()
+        {
+            using var field = Setup(out var small, wood: 0f);
+            var roster = field.SquadsOf(0);
+            var big = Enumerable.Range(0, 30).Select(i => field.Spawn(UnitCatalog.Swordsman, 0, Home + new float2(24 + (i % 6) * 2f, (i / 6) * 2f - 4f))).ToList();
+            foreach (var u in big) roster.EnlistNew(u, s => s.Index == 2);
+            var store = Home + new float2(80, 0);   // 큰 부대(x 24~34)가 저장소 보급 반경 30m 밖에 있어야 "지키는 병력 없음"이 된다
+            field.SpawnBuilding(BuildingKind.Storehouse, 0, store);
+            field.Stop(big);
+            ScoutHelpers.Run(field, 0.5f);
+            var all = small.Concat(big).ToList();
+            List<Entity> Guards() => all.Where(e => field.StrategyOf(e).HasGarrison).ToList();
+            var ai = new TeamAi(field, 0) { AllowSentries = false };   // 수비대 수만 본다 (파수는 AiDefenseTests 몫)
+            ai.Think();
+            var guards = Guards();
+            Assert.That(ai.FrontGuardsSent, Is.EqualTo(TeamAi.FrontGuardSize), "8기만");
+            Assert.That(guards.Count, Is.EqualTo(TeamAi.FrontGuardSize));
+            Assert.That(guards.All(big.Contains), "가까운 큰 부대에서");
+            Assert.That(guards.All(g => roster.SquadOf(g) == 2), "원래 부대에 그대로 들어 있다");
+
+            // 본대가 다시 대기가 되어도 가는 중인 수비대를 데려가거나 더 보내지 않는다
+            field.Stop(big.Except(guards).ToList());
+            ai.Think();
+            Assert.That(ai.FrontGuardsSent, Is.EqualTo(TeamAi.FrontGuardSize));
+            Assert.That(Guards(), Is.EquivalentTo(guards));
+            foreach (var g in guards) Assert.That(math.distance(field.OrderOf(g).Slot, store), Is.LessThan(15f), "저장소로 가던 길 그대로");
+            Assert.That(big.Except(guards).All(e => field.OrderOf(e).Kind == OrderKind.AttackMove), "본대는 나선다");
         }
 
         [Test]
@@ -143,7 +210,7 @@ namespace PJ1.Tests
             using var field = Setup(out var army, armySize: armySize);
             foreach (float y in new[] { -40f, 40f }) field.SpawnBuilding(BuildingKind.Storehouse, 0, Home + new float2(60, y));
             ScoutHelpers.Run(field, 0.5f);
-            new TeamAi(field, 0).Think();
+            new TeamAi(field, 0) { AllowSentries = false }.Think();   // 수비대 수만 본다 (파수는 AiDefenseTests 몫)
             var guards = army.Where(e => field.StrategyOf(e).HasGarrison).ToList();
             Assert.That(guards.Select(e => field.StrategyOf(e).GarrisonPoint).Distinct().Count(), Is.EqualTo(posts));
             Assert.That(guards.Count, Is.EqualTo(posts * 10), "10기 부대를 통째로");
@@ -156,7 +223,7 @@ namespace PJ1.Tests
             var store = Home + new float2(60, 0);   // 본진 반경 40 밖
             field.SpawnBuilding(BuildingKind.Storehouse, 0, store);
             ScoutHelpers.Run(field, 0.5f);
-            var ai = new TeamAi(field, 0);
+            var ai = new TeamAi(field, 0) { AllowSentries = false };   // 부대 수만 본다 (파수는 AiDefenseTests 몫)
             ai.Think();
             int sentCount = ai.FrontGuardsSent;
             Assert.That(sentCount, Is.EqualTo(10), "8기가 필요하면 10기 부대 하나를 통째로");

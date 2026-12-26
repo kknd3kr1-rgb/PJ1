@@ -48,10 +48,11 @@ namespace PJ1.Tests
         public void 시야_밖에서_본진_건물을_때리는_적도_막으러_간다()
         {
             using var field = Base();
-            var farm = field.SpawnBuilding(BuildingKind.Farm, 0, Home + new float2(0, 50));
+            // 사령부 시야 80m 밖(그러나 본진 방어 150m 안)의 밭을 시야 밖 적이 때린다
+            var farm = field.SpawnBuilding(BuildingKind.Farm, 0, Home + new float2(100, 0));
             var army = Line(field, 0, 10, Home + new float2(-30, -20));
             field.Stop(army);
-            var archers = Enumerable.Range(0, 4).Select(i => field.Spawn(UnitCatalog.Archer, 1, Home + new float2(i * 1.5f, 76))).ToList();
+            var archers = Enumerable.Range(0, 4).Select(i => field.Spawn(UnitCatalog.Archer, 1, Home + new float2(126, i * 1.5f))).ToList();
             var ai = new TeamAi(field, 0) { UseFog = true };
             ai.Think();   // 사령부 자리를 알아 둔다
             Assert.That(ai.HomeDefendersSent, Is.EqualTo(0), "아직 아무도 안 맞았고 적은 시야 밖");
@@ -82,6 +83,97 @@ namespace PJ1.Tests
             var ai2 = new TeamAi(quiet, 0);
             ai2.Think();
             Assert.That(ai2.HomeDefendersSent, Is.EqualTo(0), "적 정찰과 먼 적에는 부르지 않는다");
+        }
+
+        [Test]
+        public void 본진_둘레에_파수를_세우고_죽으면_채우고_병력이_적으면_세우지_않는다()
+        {
+            using var field = Base();
+            var army = Line(field, 0, 20, Home + new float2(20, 0));
+            for (int i = 0; i < army.Count; i++) field.SquadsOf(0).EnlistNew(army[i], s => s.Index == 0);
+            field.Stop(army);
+            var ai = new TeamAi(field, 0) { UseFog = true };
+            ai.Think();
+            var posts = TeamAi.SentryPosts(field.Terrain, Home).Where(p => p.HasValue).Select(p => p.Value).ToList();
+            Assert.That(posts.Count, Is.GreaterThanOrEqualTo(2));
+            Assert.That(ai.SentryUnits.Count, Is.EqualTo(posts.Count));
+            for (int i = 0; i < (int)(70f / SimTime.TickSeconds); i++)
+            {
+                ai.Update(SimTime.TickSeconds);
+                field.Tick();
+            }
+            foreach (var p in posts)
+                Assert.That(ai.SentryUnits.Min(u => math.distance(field.PositionOf(u), p)), Is.LessThan(8f), "자리에 서 있다");
+            Assert.That(army.Count(u => math.distance(field.PositionOf(u), Home) < 60f), Is.EqualTo(20 - posts.Count), "부대는 따라가지 않는다");
+
+            var dead = ai.SentryUnits.First();
+            field.AddDamage(dead, dead, 100000f);
+            ScoutHelpers.Run(field, 0.1f);
+            ai.Think();
+            Assert.That(ai.SentryUnits.Count, Is.EqualTo(posts.Count), "다시 채운다");
+            Assert.That(ai.SentryUnits, Has.No.Member(dead));
+
+            using var few = Base();
+            few.Stop(Line(few, 0, TeamAi.SentryMinArmy - 1, Home + new float2(20, 0)));
+            var ai2 = new TeamAi(few, 0) { UseFog = true };
+            ai2.Think();
+            Assert.That(ai2.SentryUnits.Count, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void 구석_본진의_파수_자리는_맵_안에서_한가운데_쪽을_본다()
+        {
+            var map = new TerrainMap(200, 200, 2f);
+            var home = new float2(154, -154);
+            var posts = TeamAi.SentryPosts(map, home);
+            Assert.That(posts.Length, Is.EqualTo(4));
+            foreach (var p in posts)
+            {
+                Assert.That(p.HasValue, Is.True);
+                Assert.That(math.distance(p.Value, home), Is.InRange(100f, 120f));
+                Assert.That(math.dot(math.normalize(p.Value - home), math.normalize(-home)), Is.GreaterThan(0.69f));
+            }
+            // 가장자리를 따라 오는 길 두 줄 (본진과 같은 x, 같은 y) 에도 하나씩 선다
+            Assert.That(posts.Min(p => math.distance(p.Value, home + new float2(-TeamAi.SentryDistance, 0))), Is.LessThan(5f));
+            Assert.That(posts.Min(p => math.distance(p.Value, home + new float2(0, TeamAi.SentryDistance))), Is.LessThan(5f));
+        }
+
+        [Test]
+        public void 본진_가까이에서_본_적은_시야에서_사라져도_잠시_센다()
+        {
+            using var field = Base();
+            var watcher = field.Spawn(UnitCatalog.Swordsman, 0, Home + new float2(90, 0));   // 사령부 시야 80m 밖, 본진 방어 150m 안
+            var foes = Line(field, 1, 4, Home + new float2(98, 0));
+            ScoutHelpers.Run(field, 0.1f);
+            var ai = new TeamAi(field, 0) { UseFog = true };
+            ai.Think();
+            Assert.That(ai.HomeThreat, Is.EqualTo(4), "보인다");
+            field.AddDamage(watcher, watcher, 100000f);
+            ScoutHelpers.Run(field, 0.1f);
+            field.Stop(foes);
+            ScoutHelpers.Run(field, 1f);
+            Assert.That(foes.Any(ai.Knows), Is.False, "보던 병력이 죽어 시야 밖");
+            void Pass(float seconds)
+            {
+                for (int i = 0; i < (int)(seconds / SimTime.TickSeconds); i++) ai.Update(SimTime.TickSeconds);
+            }
+            Pass(TeamAi.HomeSeenMemory - 3f);
+            Assert.That(ai.HomeThreat, Is.EqualTo(4), "잠시 기억한다");
+            Pass(6f);
+            Assert.That(ai.HomeThreat, Is.EqualTo(0), "오래되면 잊는다");
+        }
+
+        [Test]
+        public void 가까운_병력이_적보다_적으면_먼_병력도_부른다()
+        {
+            using var field = Base();
+            var near = Line(field, 0, 4, Home + new float2(-20, 0));
+            var far = Line(field, 0, 30, Home + new float2(TeamAi.HomeCallRadius + 80f, 0));
+            field.Stop(near.Concat(far));
+            Line(field, 1, 10, Home + new float2(30, 0));
+            var ai = new TeamAi(field, 0);
+            ai.Think();
+            Assert.That(ai.HomeDefendersSent, Is.EqualTo(10 * TeamAi.HomeDefendRatio));
         }
 
         [Test]
