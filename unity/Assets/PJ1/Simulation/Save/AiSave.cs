@@ -50,6 +50,13 @@ namespace PJ1.Simulation
             w.Int(CommandCentersRebuilt);
             w.Int(CaptureUnitsSent);
             w.Int(UnitsTrained);
+
+            // 집결 부대·첫 공격 비교 (TeamAiRally.cs)
+            w.Int(_gatherSquad);
+            w.Float(_gatherStart);
+            w.Float(_firstAttackWaitStart);
+            w.Int(RallySquadsSent);
+            w.Int(FirstAttackHolds);
         }
 
         internal static TeamAi LoadFrom(Battlefield world, SaveReader r)
@@ -101,6 +108,12 @@ namespace PJ1.Simulation
             CommandCentersRebuilt = r.Int();
             CaptureUnitsSent = r.Int();
             UnitsTrained = r.Int();
+
+            _gatherSquad = r.Int();
+            _gatherStart = r.Float();
+            _firstAttackWaitStart = r.Float();
+            RallySquadsSent = r.Int();
+            FirstAttackHolds = r.Int();
         }
     }
 

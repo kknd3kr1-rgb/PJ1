@@ -212,6 +212,7 @@ namespace PJ1.Simulation
             ManageEconomy();   // 경제가 있는 팀만: 건설·훈련 (TeamAiEconomy.cs)
             UpdateKnownBuildings();
             RetreatBrokenSquads();   // 13-16 (TeamAiRetreat.cs)
+            int gather = ManageRally();   // 가. 집결 부대 (TeamAiRally.cs)
             int cols = Cols;
             int CellOf(float2 p)
             {
@@ -296,6 +297,7 @@ namespace PJ1.Simulation
 
             // 본진 방어: 사령부 근처에 적이 오면 주둔보다 먼저 막는다 (TeamAiDefense.cs)
             DefendHome(idle, units);
+            if (gather >= 0) idle.RemoveAll(u => _world.SquadsOf(Team).SquadOf(u.Entity) == gather);   // 모이는 중인 부대는 본진 방어에만 쓴다
 
             // 산성: 자기 산성 지키기·성문 열린 적 산성 점령 (요충지보다 먼저, TeamAiEconomy.cs)
             ManageFortresses(idle, units);
@@ -355,11 +357,22 @@ namespace PJ1.Simulation
                         bestCell = kv.Key;
                     }
                 }
-                if (Economy != null && !defending) HasAttacked = true;
                 if (cell < 0)   // 부대는 부대마다 한 번 명령한다
                 {
                     var enemyAt = enemyCells[bestCell].Sum / enemyCells[bestCell].Count;
                     var supply = defending ? null : SupplyTarget(center, math.sqrt(best));
+                    // 나. 첫 공격 비교: 모자라면 단계 전진과 같은 자리(보급망 끝)에서 다음 부대를 기다린다 (TeamAiRally.cs)
+                    if (!defending && supply == null && HoldsFirstAttack(center, enemyAt, idle, enemyCells))
+                    {
+                        if (FirstAttackHoldSpot(sources, enemyAt) is float2 spot && math.distancesq(center, spot) > FirstAttackGatherRadius * FirstAttackGatherRadius * 0.25f)
+                        {
+                            AttackInFormation(roster.Squads[-1 - cell], group, spot);
+                            OrdersIssued++;
+                            UnitsOrdered += group.Count;
+                        }
+                        continue;
+                    }
+                    if (Economy != null && !defending) HasAttacked = true;
                     var goal = supply ?? enemyAt;
                     bool stepped = false;
                     if (advancing)
@@ -384,6 +397,7 @@ namespace PJ1.Simulation
                     UnitsOrdered += group.Count;
                     continue;
                 }
+                if (Economy != null && !defending) HasAttacked = true;
                 if (!ordersByTarget.TryGetValue(bestCell, out var ids)) ordersByTarget[bestCell] = ids = new List<Entity>();
                 foreach (var u in group) ids.Add(u.Entity);
             }

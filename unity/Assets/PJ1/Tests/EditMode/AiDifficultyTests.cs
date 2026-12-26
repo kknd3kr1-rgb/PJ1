@@ -60,11 +60,12 @@ namespace PJ1.Tests
 
             var (field, army) = Setup(12);
             using var _ = field;
-            Enemies(field, 12, new float2(100, 0));
+            Enemies(field, 9, new float2(100, 0));
             var ai = new TeamAi(field, 0) { Difficulty = AiDifficulty.Hard };
             ai.Think();
-            Assert.That(ai.UnitsOrdered, Is.EqualTo(12), "첫 공격은 병력 비교 없이");
+            Assert.That(ai.UnitsOrdered, Is.EqualTo(12), "첫 공격: 12 ≥ 9 × 1.3 (첫 공격 비교, AiRallyTests)");
             Assert.IsTrue(ai.HasAttacked);
+            Enemies(field, 3, new float2(100, 6));
             field.Stop(army);
             ai.Think();
             Assert.That(ai.UnitsOrdered, Is.EqualTo(12), "12 < 12 × 1.3: 미룸");
