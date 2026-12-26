@@ -15,6 +15,7 @@ itch.io 무료 묶음은 `itch.sh <게임 주소> <폴더>` 로 받을 수 있�
 python -I bake.py <이 폴더 절대 경로> <원본 폴더> <출력 units.bytes>   # 약 1분
 python -I cart.py <units.bytes>                                     # 보급 수레 부품 더하기 (bake.py 다음에 꼭 돌린다)
 python -I siege.py <units.bytes>                                    # 공성 병기 뼈·동작·부품 더하기 (cart.py 다음)
+python -I proportion.py <units.bytes> <새 units.bytes>                # 사람 비율을 약 6등신으로 (siege.py 다음, 한 번만)
 python -I preview.py <units.bytes> <그림.png> [mounted|cart|siege]       # 유니티 없이 자세·말·수레·LOD 확인
 ```
 필요: Python 3, numpy, Pillow.

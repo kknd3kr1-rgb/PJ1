@@ -95,9 +95,15 @@ namespace PJ1.Presentation
         /// </summary>
         public static float BodyScale(UnitType type)
         {
-            if (type.Id == UnitCatalog.Worker.Id) return 0.92f;
-            return type.Stats.Armor switch { ArmorType.Light => 0.96f, ArmorType.Medium => 1.02f, _ => 1.12f };
+            if (type.Id == UnitCatalog.Worker.Id) return 0.92f * ViewScale;
+            return ViewScale * type.Stats.Armor switch { ArmorType.Light => 0.96f, ArmorType.Medium => 1.02f, _ => 1.12f };
         }
+
+        /// <summary>모든 병종을 화면에서 이만큼 크게 그린다 (2026-12-26: 사실적인 비율로 가늘어져 기본 줌에서 작아 보임).</summary>
+        public const float ViewScale = 1.2f;
+
+        /// <summary>팀 색 면의 가장 어두운 밝기 (sRGB 배율): 멀리서는 몇 픽셀뿐이라 음영보다 팀 구분이 먼저다.</summary>
+        public static float TeamFloor(int lod) => lod switch { 0 => 0.6f, 1 => 0.78f, _ => 0.88f };
 
         /// <summary>무기 굵기 배율: 사람 비율이 사실에 가까워져(2026-12-25) 가까이서는 가늘게, 멀리 볼수록 굵게 그려 한두 픽셀로 사라지지 않게 (R10 ③).</summary>
         public static float WeaponScale(int lod) => lod switch { 0 => 0.65f, 1 => 0.85f, _ => 1f };
@@ -216,8 +222,9 @@ namespace PJ1.Presentation
             private void Body(string who, Color? metal = null, bool teamMetal = false, bool tabard = false)
             {
                 Add(who + "_Body", metal, teamMetal, tabard);
-                Add(who + "_ArmLeft", metal);
-                Add(who + "_ArmRight", metal);
+                bool sleeve = Simple && (teamMetal || tabard);   // 멀리서는 갑옷 소매도 팀 색 (은빛 팔이 팀 구분을 가림)
+                Add(who + "_ArmLeft", metal, sleeve);
+                Add(who + "_ArmRight", metal, sleeve);
             }
 
             private void Bottom(SkinBottom b) => Legs(b switch
@@ -492,8 +499,11 @@ namespace PJ1.Presentation
                         break;
                     case SkinWeapon.Trident:
                         Bar(new Vector3(0, -1.0f, 0), new Vector3(0, 1.6f, 0), 0.09f, Wood);
-                        Bar(new Vector3(-0.2f, 1.6f, 0), new Vector3(0.2f, 1.6f, 0), 0.07f, Metal);
-                        for (int i = -1; i <= 1; i++) Bar(new Vector3(0.2f * i, 1.58f, 0), new Vector3(0.2f * i, 1.95f, 0), 0.06f, Metal);
+                        // 멀리서는 날을 좁고 어둡게: 넓고 밝으면 병사 옆에 흰 "m" 조각이 떠 있는 것처럼 보인다
+                        float gap = _lod == 0 ? 0.2f : 0.13f, prong = _lod == 0 ? 0.06f : 0.045f;
+                        var steel = _lod == 0 ? Metal : Metal * 0.72f;
+                        Bar(new Vector3(-gap, 1.6f, 0), new Vector3(gap, 1.6f, 0), prong + 0.01f, steel);
+                        for (int i = -1; i <= 1; i++) Bar(new Vector3(gap * i, 1.58f, 0), new Vector3(gap * i, 1.95f, 0), prong, steel);
                         break;
                     case SkinWeapon.Lance:
                         Bar(new Vector3(0, -0.9f, 0), new Vector3(0, 2.4f, 0), 0.11f, Wood);
@@ -682,7 +692,7 @@ namespace PJ1.Presentation
                 Band(n, 0.42f, 0.52f, 0.27f, 0.82f, bowl);
                 Band(n, 0.27f, 0.82f, 0f, 1.04f, bowl);
                 float flare = heavy ? 0.66f : 0.5f;
-                Band(Round(8, 6, 3), flare, heavy ? 0.02f : 0.08f, 0.42f, 0.46f, Leather, false, 140f, 400f);
+                Band(Round(8, 6, 3), flare, heavy ? 0.02f : 0.08f, 0.42f, 0.46f, Simple ? Color.white : Leather, Simple, 140f, 400f);   // 멀리서는 드림도 팀 색
                 if (!Simple) Band(Round(8, 6, 3), flare + 0.02f, heavy ? -0.04f : 0.02f, flare, heavy ? 0.05f : 0.11f, heavy ? Color.white : Bronze, heavy, 140f, 400f);   // 드림 밑단
                 if (heavy && !Simple) Band(4, 0.6f, 0.44f, 0.42f, 0.5f, Bronze, false, 45f, 135f);   // 챙
                 Crest(w, 1.0f);
@@ -744,7 +754,7 @@ namespace PJ1.Presentation
                     return;
                 }
                 var plate = t == SkinTop.Scale ? Bronze * 0.8f : t == SkinTop.Chain ? DarkMetal : Leather;
-                if (Simple) { Band(n, 0.365f, 0.18f, 0.31f, 0.45f, plate); return; }
+                if (Simple) { Band(n, 0.365f, 0.18f, 0.31f, 0.45f, Color.white, true); return; }   // 멀리서는 치마 전체를 팀 색으로
                 Band(n, 0.35f, 0.245f, 0.31f, 0.45f, plate);
                 Band(n, 0.365f, 0.18f, 0.35f, 0.245f, Color.white, true);
             }
@@ -753,8 +763,8 @@ namespace PJ1.Presentation
             private void Shoulders(SkinTop t, SkinWeapon w)
             {
                 bool heavy = t is SkinTop.Plate or SkinTop.Surcoat;
+                if (Simple) { FarShoulders(heavy); return; }
                 if (!heavy && (t is not (SkinTop.Chain or SkinTop.Scale) || Pole(w) || Ranged(w))) return;
-                if (Simple && !heavy) return;
                 float x1 = heavy ? 0.37f : Blunt(w) ? 0.36f : 0.34f, z = heavy ? 0.14f : 0.12f, x0 = 0.19f;
                 var col = heavy ? Bronze : Blunt(w) ? Leather : DarkMetal;
                 _local = Matrix4x4.identity;
@@ -766,10 +776,25 @@ namespace PJ1.Presentation
                     Vector3 P(float x, float y, float zz) => new(x * side, y, zz);
                     void Face4(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color k, bool team) { if (side > 0) Quad(a, b, c, d, k, team); else Quad(d, c, b, a, k, team); }
                     Face4(P(x0, 1.01f, -z), P(x0, 1.01f, z), P(x1, 0.98f, z), P(x1, 0.98f, -z), col, false);
-                    if (Simple) continue;
                     Face4(P(x0, 1.01f, z), P(x0, 0.86f, z + 0.02f), P(x1, 0.83f, z + 0.02f), P(x1, 0.98f, z), col, false);
                     Face4(P(x1, 0.98f, -z), P(x1, 0.83f, -z - 0.02f), P(x0, 0.86f, -z - 0.02f), P(x0, 1.01f, -z), col, false);
                     Face4(P(x1, 0.98f, z), P(x1 + 0.03f, 0.92f, z), P(x1 + 0.03f, 0.92f, -z), P(x1, 0.98f, -z), Color.white, true);   // 팀 색 끝단
+                }
+            }
+
+            /// <summary>먼 모델의 어깨: 내려다볼 때 가장 잘 보이는 어깨 윗면을 병종과 상관없이 팀 색으로 (한쪽에 네모 하나). 말 탄 병종은 말 덮개가 넓어 중장갑만.</summary>
+            private void FarShoulders(bool heavy)
+            {
+                if (_mounted && !heavy) return;
+                float x0 = 0.12f, x1 = heavy ? 0.37f : 0.32f, z = heavy ? 0.15f : 0.13f;
+                _local = Matrix4x4.identity;
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    int bone = _d.Bone("upperarm.r");
+                    if (_d.HumanBind[bone].m03 * side < 0f) bone = _d.Bone("upperarm.l");
+                    _localBone = HumanBone(bone);
+                    Vector3 a = new(x0 * side, 1.02f, -z), b = new(x0 * side, 1.02f, z), c = new(x1 * side, 0.99f, z), d = new(x1 * side, 0.99f, -z);
+                    if (side > 0) Quad(a, b, c, d, Color.white, true); else Quad(d, c, b, a, Color.white, true);
                 }
             }
 
@@ -781,6 +806,14 @@ namespace PJ1.Presentation
                 var clips = new List<Vector4>(_pos.Count);
                 var moves = new List<Vector4>(_pos.Count);
                 for (int k = 0; k < _pos.Count; k++) { clips.Add(clip); moves.Add(mv); }
+                byte floor = (byte)(TeamFloor(_lod) * 255f);
+                for (int k = 0; k < _col.Count; k++)
+                {
+                    var c = _col[k];
+                    if (c.a < 128) continue;
+                    byte most = System.Math.Max(c.r, System.Math.Max(c.g, c.b));
+                    if (most < floor) _col[k] = new Color32(floor, floor, floor, 255);
+                }
                 var mesh = new Mesh { name = name };
                 if (_pos.Count > 65535) mesh.indexFormat = IndexFormat.UInt32;
                 mesh.SetVertices(_pos);

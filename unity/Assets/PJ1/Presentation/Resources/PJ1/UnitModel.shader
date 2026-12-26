@@ -36,8 +36,11 @@ Shader "PJ1/UnitModel"
                 float flash = saturate((inst.anim.w - 0.73) / 0.27);
                 // 발 쪽은 어둡고 머리·어깨 쪽은 밝게 (겹친 무리에서도 한 명씩 보이게, G3). 모델 키 1.8 × 크기 배율, 시체는 누워 있어 고르게
                 float tall = saturate((world.y - inst.posYaw.y) / max(1.8 * inst.color.a, 0.01));
-                float form = inst.anim.x < -0.5 ? 0.9 : lerp(0.62, 1.12, tall);
-                o.color = col * FormShade(wn) * form * (1.0 + 0.45 * flash) + float3(0.07, 0.05, 0.03) * flash;   // 맞음: 제 색 그대로 잠깐 밝아진다 (R9b 사용자 지적: 흰색 70% 는 교전 무리가 하얀 덩어리가 돼 팀·병종을 가림)
+                float form = inst.anim.x < -0.5 ? 0.9 : lerp(0.82, 1.12, tall);
+                // 팀 색 면은 그늘에서도 색이 읽히게: 빛의 절반을 고른 밝기로 바꾸고 조금 밝힌다 (2026-12-26). 나머지는 그늘만 살짝 덜 어둡게
+                float3 light = FormShade(wn);
+                light = v.color.a > 0.5 ? lerp(light, 1.0, 0.5) * 1.25 : lerp(light, SunShade(wn), 0.35);
+                o.color = col * light * form * (1.0 + 0.45 * flash) + float3(0.07, 0.05, 0.03) * flash;   // 맞음: 제 색 그대로 잠깐 밝아진다 (R9b 사용자 지적: 흰색 70% 는 교전 무리가 하얀 덩어리가 돼 팀·병종을 가림)
                 o.fog = SoftFogLod(inst.posYaw.xz, 0);
                 return o;
             }

@@ -648,8 +648,8 @@ namespace PJ1.Presentation
                             LoadKeys[ln] = (w & WorkStone) != 0 ? 1 : 0;
                             Loads[ln++] = new InstanceData
                             {
-                                PosYaw = new float4(back.x, h + 1.02f, back.y, yaw),
-                                Color = new float4(1f, 1f, 1f, 1f),
+                                PosYaw = new float4(back.x, h + 1.02f * UnitMeshes.ViewScale, back.y, yaw),
+                                Color = new float4(1f, 1f, 1f, UnitMeshes.ViewScale),
                                 Anim = new float4(0f, 1f, 0f, 0f),
                             };
                         }

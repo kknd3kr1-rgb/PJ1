@@ -91,6 +91,24 @@ namespace PJ1.Tests
             Debug.Log(log.ToString());
         }
 
+        /// <summary>2026-12-26: 걷는 병종은 먼 모델에서 팀 색 몫이 가까운 모델보다 크다 (기본 줌에서 팀 구분).</summary>
+        [Test]
+        public void 먼_모델은_팀_색_면이_더_넓다()
+        {
+            var log = new System.Text.StringBuilder("[먼 모델 팀 색 몫]");
+            foreach (var type in UnitCatalog.All)
+            {
+                var skin = UnitSkinCatalog.ByType[type.Id].Default;
+                Mesh near = UnitMeshes.Build(type, skin, 0), far = UnitMeshes.Build(type, skin, UnitMeshes.LodCount - 1);
+                float a = TeamAreaShare(near), b = TeamAreaShare(far);
+                log.Append($" {type.Key} {a:0.00}→{b:0.00}");
+                UnityEngine.Object.DestroyImmediate(near);
+                UnityEngine.Object.DestroyImmediate(far);
+                if (!type.Stats.Mounted) Assert.Greater(b, a, type.Name);
+            }
+            Debug.Log(log.ToString());
+        }
+
         /// <summary>G2 (2026-12-25): 새 머리·모자·옷자락을 넣은 뒤에도 고치기 전 가장 무거운 조합보다 무거워지지 않는다 (LOD 마다).</summary>
         [Test]
         public void 삼각형_수가_LOD마다_한도_안이다()
