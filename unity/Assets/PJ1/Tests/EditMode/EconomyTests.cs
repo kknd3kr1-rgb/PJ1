@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using PJ1.Simulation;
@@ -10,6 +11,48 @@ namespace PJ1.Tests
     /// <summary>자원·건물 1차: 건물 자리·건설·밭·저장소·훈련·보급·굶주림 (docs/game-design.md 10장).</summary>
     public class EconomyTests
     {
+        [Test]
+        public void 유닛_목록은_같은_틱에는_고치지_않고_다음_틱에_다시_쓴다()
+        {
+            using var field = new Battlefield(new TerrainMap(60, 60, 2f));
+            var a = field.Spawn(UnitCatalog.Swordsman, 0, float2.zero);
+            var first = field.Units();
+            field.IssueMove(new[] { a }, new float2(20f, 0));
+            var second = field.Units();
+            Assert.That(second, Is.Not.SameAs(first), "명령 뒤에는 새 목록");
+            Assert.That(first[0].HasMoveOrder, Is.False, "돌고 있던 목록은 그대로");
+            Assert.That(second[0].HasMoveOrder, Is.True);
+            field.Tick();
+            var third = field.Units();
+            Assert.That(ReferenceEquals(third, first) || ReferenceEquals(third, second), Is.True, "지난 틱의 메모리를 다시 쓴다");
+            Assert.That(third.Count, Is.EqualTo(1));
+            Assert.That(third[0].Position.x, Is.EqualTo(field.PositionOf(a).x));
+        }
+
+        [Test]
+        public void 자리_찾기_묶음_안에서도_자리_확인_결과가_같다()
+        {
+            using var field = new Battlefield(new TerrainMap(80, 80, 2f));
+            field.StartEconomy(0);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, float2.zero);
+            field.SpawnBuilding(BuildingKind.Farm, 0, new float2(24f, 6f));
+            for (int i = 0; i < 30; i++) field.Tick();
+            var kinds = new[] { BuildingKind.Farm, BuildingKind.Barracks, BuildingKind.PlainFort };
+            var seen = new HashSet<PlaceResult>();
+            for (float x = -40f; x <= 40f; x += 4f)
+                foreach (var kind in kinds)
+                {
+                    var alone = field.CanPlace(0, kind, new float2(x, 6f));
+                    seen.Add(alone);
+                    using (field.BeginSiteSearch())
+                        Assert.That(field.CanPlace(0, kind, new float2(x, 6f)), Is.EqualTo(alone), $"{kind} x={x}");
+                }
+            Assert.That(seen, Is.SupersetOf(new[] { PlaceResult.Ok, PlaceResult.Overlap, PlaceResult.Unexplored }), "되는 자리와 안 되는 자리를 모두 견줬다");
+            var spot = new float2(-13f, 0);   // 사령부 시야(20m) 안
+            Assert.That(field.PlaceBuilding(0, BuildingKind.Farm, spot, out _), Is.EqualTo(PlaceResult.Ok));
+            Assert.That(field.CanPlace(0, BuildingKind.Farm, spot), Is.EqualTo(PlaceResult.Overlap), "묶음이 끝나면 새 건물을 본다");
+        }
+
         static Battlefield Open() => new Battlefield(new TerrainMap(100, 100, 2f));   // 200m 들판
 
         static void Run(Battlefield field, float seconds) => ScoutHelpers.Run(field, seconds);

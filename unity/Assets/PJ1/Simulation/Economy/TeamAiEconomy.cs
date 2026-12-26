@@ -147,6 +147,7 @@ namespace PJ1.Simulation
             }
 
             _siteThreats.Clear();
+            _resourceSites.Clear();
             foreach (var u in _world.Units())
                 if (u.Team != Team && !u.Stats.IsScout && !IsWorker(u) && Knows(u)) _siteThreats.Add(u.Position);
 
@@ -189,6 +190,7 @@ namespace PJ1.Simulation
             float woodKept = 0f, stoneKept = 0f;
             // 전선 저장소 (13-14, TeamAiSupply.cs): 끊긴 보급망 잇기·주력 쪽으로 넓히기가 다른 건물보다 먼저
             // 병영이 있는데 벌목장을 모두 잃었으면 나무가 안 들어와 저장소를 기다려도 못 지으므로 벌목장부터 (2026-12-26)
+            _resourceSites.Clear();   // 위에서 성을 짓거나 키웠을 수 있다
             bool lostLumber = buildings.Any(b => b.Info.Kind == BuildingKind.Barracks) && !buildings.Any(b => b.Info.Kind == BuildingKind.LumberCamp)
                 && FindResourceSite(BuildingKind.LumberCamp, home) != null;
             var frontSpot = unfinished.Count < slots && !lostLumber ? FrontStorehouseSpot(buildings) : null;
@@ -206,6 +208,8 @@ namespace PJ1.Simulation
                 woodKept = BuildingCatalog.Of(waiting).WoodCost;
                 stoneKept = BuildingCatalog.Of(waiting).StoneCost;
             }
+
+            _resourceSites.Clear();
 
             // ②-2 길: 짓는 길이 없고 병영이 있고 식량이 넉넉하면 하나
             bool roadInProgress = _world.RoadSites.Any(r => r.Team == Team && !r.Complete);
@@ -327,8 +331,18 @@ namespace PJ1.Simulation
         /// <summary>벌목장·채석장 자리: 본진에서 가까운 고리부터 숲·산 곁의 지을 수 있는 자리 (비용은 보지 않음). 적이 가까운 자리는 건너뛴다. 없으면 null.</summary>
         float2? FindResourceSite(BuildingKind kind, float2 home)
         {
+            if (!_resourceSites.TryGetValue(kind, out var site)) _resourceSites[kind] = site = SearchResourceSite(kind, home);
+            return site;
+        }
+
+        /// <summary>이번 판단에서 찾은 벌목장·채석장 자리 (한 판단에 여러 번 묻는다). 건물이 바뀔 수 있는 곳마다 비운다.</summary>
+        readonly Dictionary<BuildingKind, float2?> _resourceSites = new Dictionary<BuildingKind, float2?>();
+
+        float2? SearchResourceSite(BuildingKind kind, float2 home)
+        {
             var type = BuildingCatalog.Of(kind);
             if (type.Needs is not ResourceKind need) return null;
+            using var search = _world.BeginSiteSearch();
             for (float r = 12f; r <= ResourceSiteRadius; r += 5f)
             {
                 int n = math.max(16, (int)(r * math.PI * 2f / 8f));   // 고리 위 8m 마다
@@ -337,11 +351,18 @@ namespace PJ1.Simulation
                     float a = i * math.PI * 2f / n;
                     var p = home + new float2(math.cos(a), math.sin(a)) * r;
                     if (!_world.ResourceNear(need, p, type.Radius + EconomyRules.ResourceReach)) continue;
-                    if (_siteThreats.Any(t => math.distancesq(t, p) < ResourceSiteEnemyRadius * ResourceSiteEnemyRadius)) continue;
-                    if (_world.CanPlace(Team, kind, p) is PlaceResult.Ok or PlaceResult.NotEnoughFood or PlaceResult.NotEnoughWood or PlaceResult.NotEnoughStone) return p;
+                    if (!SiteOk(_world.CanPlace(Team, kind, p)) || ThreatNear(p)) continue;   // 적 확인은 유닛 수만큼 들어 맨 뒤에
+                    return p;
                 }
             }
             return null;
+        }
+
+        bool ThreatNear(float2 p)
+        {
+            foreach (var t in _siteThreats)
+                if (math.distancesq(t, p) < ResourceSiteEnemyRadius * ResourceSiteEnemyRadius) return true;
+            return false;
         }
 
         /// <summary>
@@ -351,6 +372,7 @@ namespace PJ1.Simulation
         float2? FindSpot(BuildingKind kind, float2 home)
         {
             if (BuildingCatalog.Of(kind).Needs != null) return FindResourceSite(kind, home);
+            using var search = _world.BeginSiteSearch();
             float keep = BuildingCatalog.Of(kind).Radius + BuildingCatalog.Quarry.Radius + EconomyRules.ResourceReach;
             float2? beside = null;
             for (float r = 14f; r <= 44f; r += 6f)
@@ -381,6 +403,7 @@ namespace PJ1.Simulation
                     var p = map.CenterOf(x, y);
                     candidates.Add((math.distancesq(p, home), p));
                 }
+            using var search = _world.BeginSiteSearch();
             foreach (var c in candidates.OrderBy(c => c.Dist).ThenBy(c => c.Pos.x).ThenBy(c => c.Pos.y).Take(MaxFortressSiteChecks))
                 if (_world.CanPlace(Team, BuildingKind.Fortress, c.Pos) == PlaceResult.Ok) return c.Pos;
             return null;
@@ -413,6 +436,7 @@ namespace PJ1.Simulation
                         if (math.distance(p, f.Pos) + f.Radius + 1f <= radius) inside++;
                     if (inside >= MinPlainFortFarms) candidates.Add((inside, math.distancesq(p, home), p));
                 }
+            using var search = _world.BeginSiteSearch();
             foreach (var c in candidates.OrderByDescending(c => c.Farms).ThenBy(c => c.Dist).ThenBy(c => c.Pos.x).ThenBy(c => c.Pos.y).Take(MaxFortressSiteChecks))
                 if (_world.CanPlace(Team, BuildingKind.PlainFort, c.Pos) == PlaceResult.Ok) return c.Pos;
             return null;

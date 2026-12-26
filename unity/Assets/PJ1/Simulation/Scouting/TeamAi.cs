@@ -129,20 +129,9 @@ namespace PJ1.Simulation
         {
             int cols = Cols, rows = Rows;
             var units = _world.Units();
-            var ownCells = new Dictionary<int, List<UnitView>>();
             List<UnitView> enemyScouts = null;
             foreach (var u in units)
-            {
-                if (u.Team != Team)
-                {
-                    if (u.Stats.IsScout && Knows(u)) (enemyScouts ??= new List<UnitView>()).Add(u);
-                    continue;
-                }
-                var c = ClusterOf(u.Position);
-                int cell = c.y * cols + c.x;
-                if (!ownCells.TryGetValue(cell, out var own)) ownCells[cell] = own = new List<UnitView>();
-                own.Add(u);
-            }
+                if (u.Team != Team && u.Stats.IsScout && Knows(u)) (enemyScouts ??= new List<UnitView>()).Add(u);
 
             // 끝난 사냥은 지우고, 출발점에서 너무 멀어진 사냥꾼은 멈춘다 (빠른 정찰대를 끝없이 쫓지 않게)
             List<Entity> giveUp = null;
@@ -159,6 +148,17 @@ namespace PJ1.Simulation
             }
             if (giveUp != null) _world.Stop(giveUp);
             if (enemyScouts == null) return;
+
+            var ownCells = new Dictionary<int, List<int>>();   // 칸 → units 안 번호 (유닛 사본은 408바이트라 옮겨 담지 않는다)
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Team != Team) continue;
+                var c = ClusterOf(u.Position);
+                int cell = c.y * cols + c.x;
+                if (!ownCells.TryGetValue(cell, out var own)) ownCells[cell] = own = new List<int>();
+                own.Add(i);
+            }
 
             var hunted = new HashSet<Entity>(_huntTargetOf.Values.Select(v => v.Target));
             int hunts = 0;
@@ -178,8 +178,9 @@ namespace PJ1.Simulation
                         int nx = sc.x + dx, ny = sc.y + dy;
                         if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
                         if (!ownCells.TryGetValue(ny * cols + nx, out var own)) continue;
-                        foreach (var u in own)
+                        foreach (int i in own)
                         {
+                            var u = units[i];
                             float d2 = math.distancesq(u.Position, scout.Position);
                             if (d2 > r2 * 4f) continue;
                             if (d2 <= r2 && !u.Strategy.AutoExplore) inTerritory = true;
@@ -497,9 +498,9 @@ namespace PJ1.Simulation
         {
             var roster = _world.SquadsOf(Team);
             var idleSet = new HashSet<Entity>(idle.Select(u => u.Entity));
-            var mine = new Dictionary<Entity, UnitView>();
-            foreach (var u in units)
-                if (u.Team == Team) mine[u.Entity] = u;
+            var mine = new Dictionary<Entity, int>();   // units 안 번호
+            for (int i = 0; i < units.Count; i++)
+                if (units[i].Team == Team) mine[units[i].Entity] = i;
             var result = new List<UnitView>();
             var seen = new HashSet<int>();
             foreach (var u in idle)
@@ -507,7 +508,7 @@ namespace PJ1.Simulation
                 if (roster.SquadOf(u.Entity) is int s)
                 {
                     if (!seen.Add(s) || IsResting(roster.Squads[s])) continue;   // 후퇴한 부대는 잠시 쉰다
-                    var members = roster.Squads[s].Units.Where(mine.ContainsKey).Select(e => mine[e]).Where(m => !m.Order.Joining).ToList();   // 부대로 가는 중인 병력은 닿은 뒤에
+                    var members = roster.Squads[s].Units.Where(mine.ContainsKey).Select(e => units[mine[e]]).Where(m => !m.Order.Joining).ToList();   // 부대로 가는 중인 병력은 닿은 뒤에
                     if (members.Count(m => idleSet.Contains(m.Entity)) * 2 < members.Count) continue;   // 부대 대부분이 싸우거나 가는 중
                     result.AddRange(members.Where(m => !IsWorker(m) && !m.Strategy.AutoExplore && !_huntTargetOf.ContainsKey(m.Entity)));
                 }

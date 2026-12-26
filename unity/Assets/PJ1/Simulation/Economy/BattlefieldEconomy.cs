@@ -119,11 +119,37 @@ namespace PJ1.Simulation
             return Afford(economy, type.Cost);
         }
 
+        List<BuildingInfo> _siteBuildings;
+
+        /// <summary>
+        /// 자리 찾기 묶음: 끝날 때까지 건물 목록 하나를 함께 쓴다 (후보 자리마다 목록을 새로 만들고 정렬하면 AI 판단 한 번이 수십 ms 까지 튄다).
+        /// 안에서는 자리를 확인만 하고 건물을 짓거나 부수지 않는다.
+        /// </summary>
+        public SiteSearch BeginSiteSearch() => new SiteSearch(this);
+
+        public readonly struct SiteSearch : System.IDisposable
+        {
+            readonly Battlefield _field;
+            readonly bool _outer;
+
+            internal SiteSearch(Battlefield field)
+            {
+                _field = field;
+                _outer = field._siteBuildings == null;   // 안쪽 묶음은 바깥 목록을 그대로 쓴다
+                if (_outer) field._siteBuildings = field.AllBuildings();
+            }
+
+            public void Dispose()
+            {
+                if (_outer) _field._siteBuildings = null;
+            }
+        }
+
         /// <summary>팀의 이 종류 건물 수 (짓는 중 포함, completeOnly 면 완성된 것만).</summary>
         public int CountBuildings(byte team, BuildingKind kind, bool completeOnly = false)
         {
             int n = 0;
-            foreach (var b in AllBuildings())
+            foreach (var b in _siteBuildings ?? AllBuildings())
                 if (b.Team == team && b.Building.Kind == kind && (b.Building.Complete || !completeOnly)) n++;
             return n;
         }
@@ -240,7 +266,7 @@ namespace PJ1.Simulation
         PlaceResult CheckOverlap(BuildingType type, float2 position, float radius, Entity ignore)
         {
             bool newIsFort = EconomyRules.IsFort(type.Kind);
-            foreach (var b in AllBuildings())
+            foreach (var b in _siteBuildings ?? AllBuildings())
             {
                 if (b.Entity == ignore) continue;
                 var other = BuildingCatalog.Of(b.Building.Kind);

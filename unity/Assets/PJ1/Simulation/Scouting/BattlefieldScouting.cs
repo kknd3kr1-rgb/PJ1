@@ -48,6 +48,28 @@ namespace PJ1.Simulation
         List<UnitView> _views;
         int _viewsVersion = -1, _version;
 
+        /// <summary><see cref="Units"/> 가 만든 목록들과 만든 틱. 목록 하나가 8,000기에서 3MB 라 매번 새로 만들면 메모리 청소가 잦아진다.</summary>
+        readonly List<(List<UnitView> List, int Tick)> _viewPool = new List<(List<UnitView>, int)>();
+
+        const int MaxPooledViews = 4;
+
+        /// <summary>담을 빈 목록: 이번 틱에 준 목록은 아직 돌고 있을 수 있으므로 지난 틱 것만 다시 쓴다.</summary>
+        List<UnitView> TakeViewList(int capacity)
+        {
+            for (int i = 0; i < _viewPool.Count; i++)
+            {
+                var (old, tick) = _viewPool[i];
+                if (tick == TickNumber) continue;
+                _viewPool[i] = (old, TickNumber);
+                old.Clear();
+                if (old.Capacity < capacity) old.Capacity = capacity;
+                return old;
+            }
+            var list = new List<UnitView>(capacity);
+            if (_viewPool.Count < MaxPooledViews) _viewPool.Add((list, TickNumber));   // 넘치면 보관하지 않는다 (일시정지 중 명령을 계속 내려도 늘지 않게)
+            return list;
+        }
+
         void CreateScoutingQueries()
         {
             var em = EntityManager;
@@ -61,7 +83,8 @@ namespace PJ1.Simulation
 
         /// <summary>
         /// 살아 있는 모든 유닛의 사본, 만든 순서(Id) 순. 상태가 바뀌지 않았으면 같은 목록을 돌려준다
-        /// (목록은 새로 만들 뿐 고치지 않으므로, 돌면서 명령을 내려도 안전하다).
+        /// (같은 틱에는 준 목록을 고치지 않으므로, 돌면서 명령을 내려도 안전하다). 다음 틱부터는 같은 메모리를 다시 쓰므로
+        /// 틱을 넘겨 들고 있으려면 ToList 로 옮겨 담는다.
         /// </summary>
         public IReadOnlyList<UnitView> Units()
         {
@@ -80,7 +103,7 @@ namespace PJ1.Simulation
             var order = new int[entities.Length];
             for (int i = 0; i < ids.Length; i++) { ids[i] = cores[i].Id; order[i] = i; }
             System.Array.Sort(ids, order);
-            var list = new List<UnitView>(entities.Length);
+            var list = TakeViewList(entities.Length);
             foreach (int i in order)
                 list.Add(new UnitView
                 {

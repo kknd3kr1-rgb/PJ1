@@ -104,6 +104,7 @@ namespace PJ1.Simulation
             float own = BuildingCatalog.Storehouse.SupplyRadius;
             float covered = sources.Min(s => math.distance(s.Position, target) - s.Radius);   // 지금 보급망 끝에서 남은 거리
             List<float2> enemies = null;
+            using var search = _world.BeginSiteSearch();
             foreach (var s in sources.OrderBy(s => math.distance(s.Position, target) - s.Radius).ThenBy(s => s.Position.x).ThenBy(s => s.Position.y).Take(maxSources))
             {
                 var dir = math.normalizesafe(target - s.Position);
