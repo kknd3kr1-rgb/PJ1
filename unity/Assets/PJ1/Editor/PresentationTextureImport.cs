@@ -10,6 +10,16 @@ namespace PJ1.EditorTools
     {
         void OnPreprocessTexture()
         {
+            if (assetPath.StartsWith("Assets/PJ1/Presentation/Resources/PJ1/menu_"))
+            {
+                // 첫 화면 배경 (tools/menu-backdrop/make.py): 원래 크기 그대로, 밉맵 없이, 어두운 곳에 띠가 덜 생기는 고품질 압축
+                var menu = (TextureImporter)assetImporter;
+                menu.npotScale = TextureImporterNPOTScale.None;
+                menu.mipmapEnabled = false;
+                menu.wrapMode = UnityEngine.TextureWrapMode.Clamp;
+                menu.textureCompression = TextureImporterCompression.CompressedHQ;
+                return;
+            }
             if (!assetPath.StartsWith("Assets/PJ1/Presentation/Resources/PJ1/terrain_")) return;
             var importer = (TextureImporter)assetImporter;
             importer.sRGBTexture = false;

@@ -87,7 +87,7 @@ namespace PJ1.Presentation
                 yield return null;
             }
 
-            _backdrop = MenuBackdrop.Make(960, 540, 20241217);
+            LoadBackdrop();
             Step(0.35f, "스킨 불러오기");
             yield return null;
 
@@ -236,13 +236,23 @@ namespace PJ1.Presentation
             Destroy(gameObject);
         }
 
+        private bool _ownBackdrop;   // 코드로 만든 그림만 지운다 (읽어 온 그림은 지우면 안 됨)
+
+        /// <summary>배경 그림. 그림 파일이 없으면 코드로 그린다.</summary>
+        private void LoadBackdrop()
+        {
+            _backdrop = Resources.Load<Texture2D>("PJ1/menu_backdrop");
+            _ownBackdrop = _backdrop == null;
+            if (_ownBackdrop) _backdrop = MenuBackdrop.Make(960, 540, 20241217);
+        }
+
         private void OnDestroy()
         {
             if (_dirty) SkinSettings.Save();
             _lineup?.Dispose();
             _portrait?.Dispose();
             foreach (var m in _meshes.Values) Destroy(m);
-            if (_backdrop != null) Destroy(_backdrop);
+            if (_ownBackdrop) Destroy(_backdrop);
         }
 
         // ── 그리기 ───────────────────────────────────────────
