@@ -181,4 +181,5 @@ def main():
     sheet.save(os.path.join(out, "icon_sheet.png"))
 
 
-main()
+if __name__ == "__main__":
+    main()
