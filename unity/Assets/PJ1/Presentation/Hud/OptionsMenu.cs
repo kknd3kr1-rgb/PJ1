@@ -3,8 +3,10 @@ using UnityEngine;
 namespace PJ1.Presentation
 {
     /// <summary>
-    /// ESC 옵션창 (사용자 요청 2026-12-20): [게임] 일시정지·계속·종료, [그래픽] 화면·해상도·품질 3단계·그림자 켜기/끄기, [소리], [조작] 키 바꾸기 (13-21).
+    /// ESC 옵션창 (사용자 요청 2026-12-20): [게임] 일시정지·계속·저장·종료, [그래픽] 화면·해상도·품질·그림자·가려진 유닛, [소리], [조작] 키 바꾸기 (13-21).
     /// 첫 화면에서도 연다 (2026-12-25): 게임 중이 아니면 [게임] 탭 없이.
+    /// 다듬기 (사용자 결정 2026-12-26 "옵션창·메뉴 다듬기"): 모든 탭이 같은 창 크기(작은 화면에서는 화면에 맞게 줄임), 나무·청동 탭(<see cref="HudArt.Tab"/>)과 소제목(<see cref="HudArt.Section"/>),
+    /// 고른 단추는 눌린 그림, 아래 줄은 모든 탭에서 같은 자리 — 왼쪽 아래 "닫기"(ESC), 오른쪽 아래 "기본값으로"(그 탭만). 바꾼 값은 누르는 즉시 적용·저장된다 (적용·취소 단추 없음).
     /// 일시정지는 Time.timeScale = 0 (시뮬레이션은 PlayGame 이 Time.deltaTime 으로 돈다). 창이 떠 있는 동안 HUD 가 클릭을 가져간다.
     /// </summary>
     public sealed class OptionsMenu : MonoBehaviour
@@ -15,8 +17,17 @@ namespace PJ1.Presentation
         private bool _open;
         private bool _saved;   // 이번에 창을 연 뒤 저장했는지 (창을 다시 열면 지움)
         private int _tab;   // 0 게임, 1 그래픽, 2 소리, 3 조작
-        private GUIStyle _title, _label, _button, _on, _on2;
+        private GUIStyle _title, _label, _small, _button, _on, _track, _thumb, _bar, _center;
         private float _styleScale = -1f;
+
+        /// <summary>기본값 (각 옵션 파일이 PlayerPrefs 에 값이 없을 때 쓰는 값과 같다).</summary>
+        private const int DefaultQuality = 2;
+        private const float DefaultMaster = 0.8f, DefaultEffects = 0.8f, DefaultMusic = 0.5f;
+
+        private static readonly string[] TabNames = { "게임", "그래픽", "소리", "조작" };
+
+        /// <summary>창 크기 (기준 1080 줄 화면에서). 조작 탭 네 줄기가 들어가는 크기를 모든 탭에 쓴다.</summary>
+        private const float BaseW = 900f, BaseH = 700f;
 
         public static void Toggle()
         {
@@ -30,12 +41,16 @@ namespace PJ1.Presentation
 
         private void OnDestroy() { if (_instance == this) { _instance = null; Time.timeScale = 1f; } }
 
+        /// <summary>창 배율: 화면 높이 배율(0.75~1.6)이되 창이 화면 안에 들어가게 (640×480 창 크기에서도).</summary>
+        private static float K => Mathf.Min(Mathf.Clamp(GameHud.ScreenHeight / 1080f, 0.75f, 1.6f),
+            Mathf.Min(GameHud.ScreenWidth / (BaseW + 40f), GameHud.ScreenHeight / (BaseH + 40f)));
+
         private void OnGUI()
         {
             if (Paused && !_open)   // 일시정지 중임을 화면 위에 알린다
             {
                 Styles();
-                GUI.Label(new Rect(0, 40f * S, GameHud.ScreenWidth, 40f * S), "일시정지 — Pause 키로 풀기, ESC 로 옵션", new GUIStyle(_title) { alignment = TextAnchor.MiddleCenter });
+                HudArt.FloatingLabel(new Rect(0, 44f * K, GameHud.ScreenWidth, 40f * K), "일시정지 — Pause 키로 풀기, ESC 로 옵션", _center);
             }
             if (!_open) return;
             Styles();
@@ -43,82 +58,155 @@ namespace PJ1.Presentation
             GUI.color = new Color(0, 0, 0, 0.45f);
             GUI.DrawTexture(new Rect(0, 0, GameHud.ScreenWidth, GameHud.ScreenHeight), Texture2D.whiteTexture);
             GUI.color = Color.white;
-            float w = (_tab == 3 ? 900f : 520f) * S, h = (_tab == 3 ? 700f : 494f) * S;
-            var r = new Rect((GameHud.ScreenWidth - w) / 2f, (GameHud.ScreenHeight - h) / 2f, w, h);
-            HudArt.Panel(r, S);
-            float pad = 18f * S, x = r.x + pad, y = r.y + pad, cw = r.width - 2 * pad, rowH = 40f * S;
-            GUI.Label(new Rect(x, y, cw, 36f * S), "옵션", _title);
-            y += 46f * S;
-            float tw = (cw - 24f * S) / 4f;
-            int tab = _tab;
-            if (PlayGame.Current == null)   // 첫 화면: 게임 탭 자리에 닫기
+
+            float w = BaseW * K, h = BaseH * K;
+            var r = new Rect(Mathf.Round((GameHud.ScreenWidth - w) / 2f), Mathf.Round((GameHud.ScreenHeight - h) / 2f), w, h);
+            HudArt.Panel(r, K);
+            float pad = 22f * K, x = r.x + pad, y = r.y + pad * 0.8f, cw = r.width - 2 * pad, rowH = 40f * K;
+            GUI.Label(new Rect(x, y, cw, 40f * K), "옵션", _title);
+            y += 46f * K;
+
+            // 탭: 게임 중이 아니면 [게임] 탭 없음
+            bool inGame = PlayGame.Current != null;
+            if (!inGame && _tab == 0) _tab = 1;
+            int first = inGame ? 0 : 1, count = TabNames.Length - first, before = _tab;
+            float gap = 8f * K, tw = Mathf.Min(170f * K, (cw - gap * (count - 1)) / count);
+            for (int i = 0; i < count; i++)
             {
-                if (_tab == 0) _tab = 1;
-                if (GUI.Button(new Rect(x, y, tw, rowH), "닫기", _button)) _open = false;
+                int t = first + i;
+                if (HudArt.Tab(new Rect(x + i * (tw + gap), y, tw, rowH), TabNames[t], _tab == t, K)) _tab = t;
             }
-            else if (GUI.Button(new Rect(x, y, tw, rowH), "게임", _tab == 0 ? _on : _button)) _tab = 0;
-            if (GUI.Button(new Rect(x + tw + 8f * S, y, tw, rowH), "그래픽", _tab == 1 ? _on : _button)) _tab = 1;
-            if (GUI.Button(new Rect(x + 2f * (tw + 8f * S), y, tw, rowH), "소리", _tab == 2 ? _on : _button)) _tab = 2;
-            if (GUI.Button(new Rect(x + 3f * (tw + 8f * S), y, tw, rowH), "조작", _tab == 3 ? _on : _button)) _tab = 3;
-            if (_tab != tab) { KeyBindings.CancelCapture(); return; }   // 창 크기가 달라지므로 다음 그리기부터
-            y += rowH + 16f * S;
-            if (_tab == 0)
+            if (_tab != before) KeyBindings.CancelCapture();
+            y += rowH + 4f * K;
+            Line(new Rect(x, y, cw, 2f * K));
+            y += 18f * K;
+
+            float footY = r.yMax - pad - rowH;
+            string hint = null;
+            System.Action reset = null;
+            if (_tab == 0) hint = Game(x, y, cw, rowH);
+            else if (_tab == 1) { Graphics(x, y, cw, rowH); reset = ResetGraphics; hint = "바꾼 값은 바로 적용되고 저장됩니다"; }
+            else if (_tab == 2) { Sound(x, y, cw, rowH); reset = ResetSound; hint = "바꾼 값은 바로 적용되고 저장됩니다"; }
+            else { Keys(x, y, cw, footY - 8f * K); reset = KeyBindings.ResetAll; hint = KeyBindings.Message ?? "바꿀 칸을 누른 뒤 새 키를 누르세요 (ESC: 그만두기). 마우스 버튼은 바꿀 수 없습니다"; }
+
+            // 아래 줄: 왼쪽 닫기 · 가운데 안내 · 오른쪽 기본값으로 (모든 탭 같은 자리, 세션 7 메뉴와 같은 배치)
+            Line(new Rect(x, footY - 10f * K, cw, 2f * K));
+            float bw = 150f * K;
+            if (GUI.Button(new Rect(x, footY, bw, rowH), "닫기", _button)) { _open = false; KeyBindings.CancelCapture(); }
+            float hintX = x + bw + 12f * K, hintW = cw - 2f * bw - 24f * K;
+            if (hint != null) GUI.Label(new Rect(hintX, footY, hintW, rowH), hint, HudArt.Fit(_small, hint, hintW));
+            if (reset != null && GUI.Button(new Rect(x + cw - bw, footY, bw, rowH), "기본값으로", _button)) reset();
+        }
+
+        // ── 탭 내용 ──────────────────────────────────────────
+
+        /// <summary>게임 탭: 가운데 한 줄기 큰 단추. 아래 줄 안내에 저장 결과를 돌려준다.</summary>
+        private string Game(float x, float y, float cw, float rowH)
+        {
+            float colW = Mathf.Min(cw, 460f * K), cx = x + (cw - colW) / 2f, step = rowH + 12f * K;
+            HudArt.Section(new Rect(cx, y, colW, 30f * K), "게임", K);
+            y += 42f * K;
+            if (GUI.Button(new Rect(cx, y, colW, rowH), Paused ? "일시정지 풀기" : "일시정지", Paused ? _on : _button)) SetPaused(!Paused);
+            y += step;
+            if (GUI.Button(new Rect(cx, y, colW, rowH), "계속하기 (창 닫기)", _button)) _open = false;
+            y += step;
+            var game = PlayGame.Current;
+            GUI.enabled = game != null && game.Session != null && !game.Battlefield.GameOver;
+            if (GUI.Button(new Rect(cx, y, colW, rowH), "저장", _button))
             {
-                if (GUI.Button(new Rect(x, y, cw, rowH), Paused ? "다시 시작 (일시정지 풀기)" : "일시정지", _button)) SetPaused(!Paused);
-                y += rowH + 8f * S;
-                if (GUI.Button(new Rect(x, y, cw, rowH), "계속하기 (창 닫기)", _button)) _open = false;
-                y += rowH + 8f * S;
-                var game = PlayGame.Current;
-                GUI.enabled = game != null && game.Session != null && !game.Battlefield.GameOver;
-                if (GUI.Button(new Rect(x, y, cw, rowH), "저장", _button))
-                {
-                    SaveFiles.Save(game.Session, auto: false);
-                    _saved = true;
-                }
-                GUI.enabled = true;
-                y += rowH + 8f * S;
-                if (GUI.Button(new Rect(x, y, cw, rowH), "게임 종료", _button)) Quit();
-                y += rowH + 4f * S;
-                GUI.Label(new Rect(x, y, cw, 30f * S), _saved ? SaveFiles.LastResult : "5분마다 자동 저장됩니다", _label);
+                SaveFiles.Save(game.Session, auto: false);
+                _saved = true;
             }
-            else if (_tab == 3) Keys(x, y, cw);
-            else if (_tab == 2)
+            GUI.enabled = true;
+            y += step + 18f * K;
+            if (GUI.Button(new Rect(cx, y, colW, rowH), "게임 종료", _button)) Quit();
+            return _saved ? SaveFiles.LastResult : "5분마다 자동 저장됩니다";
+        }
+
+        /// <summary>그래픽 탭: [화면] 화면·해상도, [그림] 품질·그림자·가려진 유닛 + 설명.</summary>
+        private void Graphics(float x, float y, float cw, float rowH)
+        {
+            float colW = Mathf.Min(cw, 680f * K), cx = x + (cw - colW) / 2f, labelW = 170f * K, gap = 8f * K, step = rowH + 10f * K;
+            float left = cx + labelW, rest = colW - labelW;
+            HudArt.Section(new Rect(cx, y, colW, 30f * K), "화면", K);
+            y += 42f * K;
+            bool windowed = ScreenOptions.Windowed;
+            Choice2(cx, y, labelW, rest, rowH, "화면", "전체 화면", "창", !windowed, () => ScreenOptions.SetWindowed(false), () => ScreenOptions.SetWindowed(true));
+            y += step;
+            GUI.Label(new Rect(cx, y, labelW, rowH), windowed ? "창 크기" : "해상도", _label);
+            if (GUI.Button(new Rect(left, y, rowH, rowH), "<", _button)) ScreenOptions.Step(-1);
+            if (GUI.Button(new Rect(cx + colW - rowH, y, rowH, rowH), ">", _button)) ScreenOptions.Step(1);
+            GUI.Label(new Rect(left + rowH, y, rest - 2f * rowH, rowH), $"{ScreenOptions.Current.x} × {ScreenOptions.Current.y}", _center);
+            y += step + 8f * K;
+
+            HudArt.Section(new Rect(cx, y, colW, 30f * K), "그림", K);
+            y += 42f * K;
+            GUI.Label(new Rect(cx, y, labelW, rowH), "품질", _label);
+            int n = GraphicsOptions.QualityNames.Length;
+            float qw = (rest - gap * (n - 1)) / n;
+            for (int q = 0; q < n; q++)
+                if (GUI.Button(new Rect(left + q * (qw + gap), y, qw, rowH), GraphicsOptions.QualityNames[q], GraphicsOptions.Quality == q ? _on : _button))
+                    GraphicsOptions.SetQuality(q);
+            y += step;
+            Choice2(cx, y, labelW, rest, rowH, "그림자", "켜기", "끄기", GraphicsOptions.Shadows, () => GraphicsOptions.SetShadows(true), () => GraphicsOptions.SetShadows(false));
+            y += step;
+            Choice2(cx, y, labelW, rest, rowH, "가려진 유닛", "켜기", "끄기", GraphicsOptions.Silhouettes, () => GraphicsOptions.SetSilhouettes(true), () => GraphicsOptions.SetSilhouettes(false));
+            y += step + 4f * K;
+            const string help = "품질 낮음: 후처리를 끄고 가볍게 그립니다 · 높음: 가장자리를 부드럽게(MSAA)\n그림자 끄기: 유닛 발밑·산·숲 그림자를 모두 끕니다\n가려진 유닛: 나무·건물 뒤에 가린 유닛을 팀 색으로 비춥니다";
+            GUI.Label(new Rect(cx, y, colW, 80f * K), help, new GUIStyle(_small) { wordWrap = true, alignment = TextAnchor.UpperLeft });
+        }
+
+        /// <summary>둘 중 하나를 고르는 줄: 이름 · [첫째] [둘째]. firstOn 이면 첫째가 눌린 그림.</summary>
+        private void Choice2(float x, float y, float labelW, float rest, float rowH, string name, string a, string b, bool firstOn, System.Action onA, System.Action onB)
+        {
+            float gap = 8f * K, bw = (rest - gap) / 2f;
+            GUI.Label(new Rect(x, y, labelW, rowH), name, _label);
+            if (GUI.Button(new Rect(x + labelW, y, bw, rowH), a, firstOn ? _on : _button)) onA();
+            if (GUI.Button(new Rect(x + labelW + bw + gap, y, bw, rowH), b, firstOn ? _button : _on)) onB();
+        }
+
+        private static void ResetGraphics()
+        {
+            GraphicsOptions.SetQuality(DefaultQuality);
+            GraphicsOptions.SetShadows(true);
+            GraphicsOptions.SetSilhouettes(true);
+        }
+
+        /// <summary>소리 탭: 크기 막대 세 줄.</summary>
+        private void Sound(float x, float y, float cw, float rowH)
+        {
+            float colW = Mathf.Min(cw, 680f * K), cx = x + (cw - colW) / 2f;
+            HudArt.Section(new Rect(cx, y, colW, 30f * K), "소리 크기", K);
+            y += 42f * K;
+            float master = Volume("전체", SoundOptions.Master, cx, ref y, colW, rowH);
+            float effects = Volume("효과음", SoundOptions.Effects, cx, ref y, colW, rowH);
+            float music = Volume("음악", SoundOptions.Music, cx, ref y, colW, rowH);
+            SoundOptions.Set(master, effects, music);
+        }
+
+        private static void ResetSound() => SoundOptions.Set(DefaultMaster, DefaultEffects, DefaultMusic);
+
+        /// <summary>소리 크기 한 줄: 이름 · 나무·청동 막대 · 퍼센트.</summary>
+        private float Volume(string name, float value, float x, ref float y, float cw, float rowH)
+        {
+            float labelW = 170f * K, pctW = 70f * K;
+            GUI.Label(new Rect(x, y, labelW, rowH), name, _label);
+            var slot = new Rect(x + labelW, y + (rowH - _thumb.fixedHeight) / 2f, cw - labelW - pctW - 12f * K, _thumb.fixedHeight);
+            if (Event.current.type == EventType.Repaint)
             {
-                float master = Volume("전체", SoundOptions.Master, x, ref y, cw, rowH);
-                float effects = Volume("효과음", SoundOptions.Effects, x, ref y, cw, rowH);
-                float music = Volume("음악", SoundOptions.Music, x, ref y, cw, rowH);
-                SoundOptions.Set(master, effects, music);
+                float barH = Mathf.Round(12f * K), half = _thumb.fixedWidth / 2f;
+                var bar = new Rect(slot.x, slot.center.y - barH / 2f, slot.width, barH);
+                _bar.Draw(bar, false, false, false, false);
+                var old = GUI.color;
+                GUI.color = HudArt.Gui(new Color(0.85f, 0.68f, 0.33f, 0.9f));   // 채운 부분: 청동빛
+                float fill = (slot.width - 2f * half) * value + half;
+                GUI.DrawTexture(new Rect(bar.x + 3f, bar.y + 3f, Mathf.Max(0f, fill - 3f), bar.height - 6f), Texture2D.whiteTexture);
+                GUI.color = old;
             }
-            else
-            {
-                float left = x + 120f * S, bw = (cw - 120f * S - 8f * S) / 2f;
-                bool windowed = ScreenOptions.Windowed;
-                GUI.Label(new Rect(x, y, 120f * S, rowH), "화면", _label);
-                if (GUI.Button(new Rect(left, y, bw, rowH), "전체 화면", windowed ? _button : _on)) ScreenOptions.SetWindowed(false);
-                if (GUI.Button(new Rect(left + bw + 8f * S, y, bw, rowH), "창", windowed ? _on : _button)) ScreenOptions.SetWindowed(true);
-                y += rowH + 12f * S;
-                GUI.Label(new Rect(x, y, 120f * S, rowH), windowed ? "창 크기" : "해상도", _label);
-                if (GUI.Button(new Rect(left, y, rowH, rowH), "<", _button)) ScreenOptions.Step(-1);
-                if (GUI.Button(new Rect(x + cw - rowH, y, rowH, rowH), ">", _button)) ScreenOptions.Step(1);
-                GUI.Label(new Rect(left + rowH, y, cw - 120f * S - 2f * rowH, rowH), $"{ScreenOptions.Current.x} × {ScreenOptions.Current.y}", new GUIStyle(_label) { alignment = TextAnchor.MiddleCenter });
-                y += rowH + 12f * S;
-                GUI.Label(new Rect(x, y, 120f * S, rowH), "품질", _label);
-                bw = (cw - 120f * S - 16f * S) / 3f;
-                for (int q = 0; q < GraphicsOptions.QualityNames.Length; q++)
-                    if (GUI.Button(new Rect(x + 120f * S + q * (bw + 8f * S), y, bw, rowH), GraphicsOptions.QualityNames[q], GraphicsOptions.Quality == q ? _on : _button))
-                        GraphicsOptions.SetQuality(q);
-                y += rowH + 12f * S;
-                GUI.Label(new Rect(x, y, 120f * S, rowH), "그림자", _label);
-                bw = (cw - 120f * S - 8f * S) / 2f;
-                if (GUI.Button(new Rect(x + 120f * S, y, bw, rowH), "켜기", GraphicsOptions.Shadows ? _on : _button)) GraphicsOptions.SetShadows(true);
-                if (GUI.Button(new Rect(x + 120f * S + bw + 8f * S, y, bw, rowH), "끄기", GraphicsOptions.Shadows ? _button : _on)) GraphicsOptions.SetShadows(false);
-                y += rowH + 12f * S;
-                GUI.Label(new Rect(x, y, 120f * S, rowH), "가려진 유닛", _label);
-                if (GUI.Button(new Rect(x + 120f * S, y, bw, rowH), "켜기", GraphicsOptions.Silhouettes ? _on : _button)) GraphicsOptions.SetSilhouettes(true);
-                if (GUI.Button(new Rect(x + 120f * S + bw + 8f * S, y, bw, rowH), "끄기", GraphicsOptions.Silhouettes ? _button : _on)) GraphicsOptions.SetSilhouettes(false);
-                y += rowH + 12f * S;
-                GUI.Label(new Rect(x, y, cw, 80f * S), "낮음: 후처리 끔·가벼운 렌더 설정  ·  높음: 가장자리 부드럽게(MSAA)\n그림자 끄기: 유닛 발밑·산·숲 그림자를 모두 끕니다\n가려진 유닛: 나무·건물 뒤 유닛을 팀 색으로 비춥니다", new GUIStyle(_label) { fontSize = Mathf.RoundToInt(13f * S), wordWrap = true });
-            }
+            value = GUI.HorizontalSlider(slot, value, 0f, 1f, _track, _thumb);
+            GUI.Label(new Rect(x + cw - pctW, y, pctW, rowH), $"{Mathf.RoundToInt(value * 100f)}%", new GUIStyle(_label) { alignment = TextAnchor.MiddleRight });
+            y += rowH + 12f * K;
+            return value;
         }
 
         private static readonly (string Title, GameKey First, int Count)[] KeyColumns =
@@ -126,58 +214,66 @@ namespace PJ1.Presentation
             ("스킬·후퇴·속도", GameKey.Skill1, 7), ("부대", GameKey.Squad1, 9), ("특수 칸 (` 다음)", GameKey.Scout1, 9), ("건설 판", GameKey.Farm, 13),
         };
 
-        /// <summary>조작 탭: 네 줄기로 늘어놓은 키. 칸을 누르고 새 키를 누르면 바뀐다.</summary>
-        private void Keys(float x, float y, float cw)
+        /// <summary>조작 탭: 네 줄기로 늘어놓은 키. 칸을 누르고 새 키를 누르면 바뀐다. 가장 긴 줄기(13줄)가 bottom 안에 들어가게 줄 높이를 정한다.</summary>
+        private void Keys(float x, float y, float cw, float bottom)
         {
-            float gap = 16f * S, colW = (cw - 3f * gap) / 4f, row = 36f * S, keyW = 96f * S;
+            float gap = 16f * K, colW = (cw - 3f * gap) / 4f, keyW = Mathf.Min(110f * K, colW * 0.45f);
+            float titleH = 34f * K, row = Mathf.Min(36f * K, (bottom - y - titleH) / 13f);
             for (int c = 0; c < KeyColumns.Length; c++)
             {
                 var (title, first, count) = KeyColumns[c];
                 float cx = x + c * (colW + gap);
-                GUI.Label(new Rect(cx, y, colW, 28f * S), title, _on2);
+                HudArt.Section(new Rect(cx, y, colW, titleH - 6f * K), title, K);
                 for (int i = 0; i < count; i++)
                 {
                     var key = first + i;
-                    float cy = y + 32f * S + i * row;
+                    float cy = y + titleH + i * row;
                     bool waiting = KeyBindings.IsCapturing(key);
-                    GUI.Label(new Rect(cx, cy, colW - keyW, row - 4f * S), KeyMap.NameOf(key), _label);
-                    if (GUI.Button(new Rect(cx + colW - keyW, cy, keyW, row - 4f * S), waiting ? "키 누름…" : KeyBindings.Label(key), waiting ? _on : _button))
+                    string name = KeyMap.NameOf(key), label = waiting ? "키 누름…" : KeyBindings.Label(key);
+                    float nameW = colW - keyW - 6f * K;
+                    GUI.Label(new Rect(cx, cy, nameW, row - 4f * K), name, HudArt.Fit(_label, name, nameW));
+                    if (GUI.Button(new Rect(cx + colW - keyW, cy, keyW, row - 4f * K), label, HudArt.Fit(waiting ? _on : _button, label, keyW - 8f * K)))
                     {
                         if (waiting) KeyBindings.CancelCapture();
                         else KeyBindings.StartCapture(key);
                     }
                 }
             }
-            float by = y + 32f * S + 13f * row + 8f * S;
-            if (GUI.Button(new Rect(x + cw - 150f * S, by, 150f * S, 36f * S), "기본값으로", _button)) KeyBindings.ResetAll();
-            GUI.Label(new Rect(x, by, cw - 170f * S, 36f * S), KeyBindings.Message ?? "바꿀 칸을 누른 뒤 새 키를 누르세요 (ESC: 그만두기). 마우스 버튼은 바꿀 수 없습니다", _label);
         }
 
-        /// <summary>소리 크기 한 줄: 이름·막대·퍼센트.</summary>
-        private float Volume(string name, float value, float x, ref float y, float cw, float rowH)
+        // ── 모양 ─────────────────────────────────────────────
+
+        /// <summary>청동 가는 선 (탭 줄 아래·아래 줄 위).</summary>
+        private static void Line(Rect r)
         {
-            GUI.Label(new Rect(x, y, 120f * S, rowH), name, _label);
-            value = GUI.HorizontalSlider(new Rect(x + 120f * S, y + rowH * 0.35f, cw - 190f * S, rowH), value, 0f, 1f);
-            GUI.Label(new Rect(x + cw - 60f * S, y, 60f * S, rowH), $"{Mathf.RoundToInt(value * 100f)}%", _label);
-            y += rowH + 12f * S;
-            return value;
+            if (Event.current.type != EventType.Repaint) return;
+            var old = GUI.color;
+            GUI.color = HudArt.Gui(new Color(0.66f, 0.52f, 0.3f, 0.7f));
+            GUI.DrawTexture(new Rect(r.x, r.y, r.width, Mathf.Max(1f, r.height * 0.5f)), Texture2D.whiteTexture);
+            GUI.color = old;
         }
-
-        private static float S => Mathf.Clamp(GameHud.ScreenHeight / 1080f, 0.75f, 1.6f);
 
         private void Styles()
         {
-            if (_title != null && Mathf.Approximately(_styleScale, S)) return;
-            _styleScale = S;
-            _title = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(24f * S), fontStyle = FontStyle.Bold };
+            if (_title != null && Mathf.Approximately(_styleScale, K)) return;
+            float k = _styleScale = K;
+            _title = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(26f * k), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
             _title.normal.textColor = new Color(1f, 0.92f, 0.7f);
-            _label = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(17f * S), alignment = TextAnchor.MiddleLeft };
+            _label = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(17f * k), alignment = TextAnchor.MiddleLeft, wordWrap = false };
             _label.normal.textColor = Color.white;
-            _on2 = new GUIStyle(_label) { fontStyle = FontStyle.Bold };   // 조작 탭 줄기 제목
-            _on2.normal.textColor = _title.normal.textColor;
-            _button = HudArt.Button(new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(17f * S), alignment = TextAnchor.MiddleCenter });
-            _on = new GUIStyle(_button);
-            _on.normal.textColor = _on.hover.textColor = new Color(0.55f, 1f, 0.5f);
+            _center = new GUIStyle(_label) { alignment = TextAnchor.MiddleCenter };
+            _small = new GUIStyle(_label) { fontSize = Mathf.Max(11, Mathf.RoundToInt(15f * k)) };
+            _small.normal.textColor = new Color(0.86f, 0.82f, 0.72f);
+            _button = HudArt.Button(new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(17f * k), alignment = TextAnchor.MiddleCenter, wordWrap = false });
+            _on = HudArt.Selected(_button);
+            _thumb = HudArt.Button(new GUIStyle(GUI.skin.horizontalSliderThumb));
+            _thumb.fixedWidth = Mathf.Round(18f * k);
+            _thumb.fixedHeight = Mathf.Round(26f * k);
+            _thumb.border = new RectOffset(5, 5, 5, 5);
+            // 막대: 홈(_bar)·채운 부분은 따로 그리고, 슬라이더 자체 바탕은 비운다
+            _track = new GUIStyle { fixedHeight = Mathf.Round(26f * k) };
+            _bar = new GUIStyle { border = new RectOffset(6, 6, 6, 6) };
+            _bar.normal.background = _button.normal.background;
         }
 
         private static void Quit()

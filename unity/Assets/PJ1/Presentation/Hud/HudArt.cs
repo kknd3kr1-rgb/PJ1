@@ -80,6 +80,62 @@ namespace PJ1.Presentation
             return s;
         }
 
+        static GUIStyle _tab, _tabOn, _section;
+        static float _tabScale = -1f;
+
+        /// <summary>
+        /// 탭 단추 (옵션창·메뉴 공용, 2026-12-26): 안 고른 탭 = 보통 버튼, 고른 탭 = 눌린 그림(금색 테두리) + 금색 굵은 글자.
+        /// 눌렀으면 true. 글자가 넓으면 줄여서 칸에 맞춘다.
+        /// </summary>
+        public static bool Tab(Rect r, string text, bool on, float scale)
+        {
+            TabStyles(scale);
+            return GUI.Button(r, text, Fit(on ? _tabOn : _tab, text, r.width - 10f * scale));
+        }
+
+        /// <summary>패널 안 소제목 줄: 금색 굵은 글자 + 아래 청동 선 (옵션창·메뉴 공용, 2026-12-26).</summary>
+        public static void Section(Rect r, string title, float scale)
+        {
+            TabStyles(scale);
+            GUI.Label(r, title, _section);
+            if (Event.current.type != EventType.Repaint) return;
+            var old = GUI.color;
+            GUI.color = Gui(Bronze);
+            GUI.DrawTexture(new Rect(r.x, r.yMax - 2f * scale, r.width, Mathf.Max(1f, 1.5f * scale)), Texture2D.whiteTexture);
+            GUI.color = Gui(new Color(0f, 0f, 0f, 0.6f));
+            GUI.DrawTexture(new Rect(r.x, r.yMax - 0.5f * scale, r.width, Mathf.Max(1f, 1f * scale)), Texture2D.whiteTexture);
+            GUI.color = old;
+        }
+
+        /// <summary>글자가 width 보다 넓으면 글자 크기를 줄인 사본 (최소 9). 맞으면 그대로.</summary>
+        public static GUIStyle Fit(GUIStyle style, string text, float width)
+        {
+            if (string.IsNullOrEmpty(text) || style.CalcSize(new GUIContent(text)).x <= width) return style;
+            var s = new GUIStyle(style);
+            while (s.fontSize > 9 && s.CalcSize(new GUIContent(text)).x > width) s.fontSize--;
+            return s;
+        }
+
+        /// <summary>고른 상태 버튼: 눌린 그림(금색 테두리) + 금색 글자. 켜기/끄기·품질처럼 하나를 고르는 단추에 쓴다.</summary>
+        public static GUIStyle Selected(GUIStyle button)
+        {
+            var s = new GUIStyle(button);
+            s.normal.background = s.hover.background = s.focused.background = button.onNormal.background;
+            s.normal.textColor = s.hover.textColor = s.focused.textColor = s.active.textColor = new Color(1f, 0.86f, 0.5f);
+            return s;
+        }
+
+        static void TabStyles(float scale)
+        {
+            if (_tab != null && Mathf.Approximately(_tabScale, scale)) return;
+            _tabScale = scale;
+            _tab = Button(new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(17f * scale), alignment = TextAnchor.MiddleCenter });
+            _tabOn = Selected(_tab);
+            _tabOn.fontStyle = FontStyle.Bold;
+            _section = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(17f * scale), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
+            _section.normal.textColor = new Color(1f, 0.86f, 0.5f);
+        }
+
         static Texture2D ButtonTexture(string name, float lift, bool pressed)
         {
             const int n = 24;
