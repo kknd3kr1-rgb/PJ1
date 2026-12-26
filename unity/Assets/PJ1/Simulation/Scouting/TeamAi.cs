@@ -101,6 +101,7 @@ namespace PJ1.Simulation
         public void Update(float dt)
         {
             Sightings?.Update(dt);
+            WatchHomeHits(dt);   // 본진에서 맞으면 시야 밖 적도 알고 판단을 앞당긴다 (TeamAiDefense.cs)
             _huntTimer -= dt;
             if (_huntTimer <= 0f)
             {

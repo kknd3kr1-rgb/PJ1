@@ -407,13 +407,11 @@ namespace PJ1.Simulation
 
             /// <summary>함께 싸우기: 부대원이 싸우는 동안 명령 없이 서 있는 유닛이 적을 찾는 거리 배수 (<see cref="SquadRules.AlertSightScale"/>).</summary>
             float AlertScale(Entity self, in UnitOrder order, byte myTeam, float2 start)
-            {
-                if (order.Kind != OrderKind.None) return 1f;
-                var me = Strategies[self];
-                if (!me.SquadFighting || me.HasGarrison) return 1f;
-                if (InOwnFort(myTeam, start, out _)) return 1f;   // 성을 비우고 나가지 않는다
-                return SquadRules.AlertSightScale;
-            }
+                => Strategies[self].SquadFighting && StandsReady(self, order, myTeam, start) ? SquadRules.AlertSightScale : 1f;
+
+            /// <summary>동료와 함께 나설 수 있는 유닛인지: 명령 없이 서 있고, 요충지 주둔·자기 성 안(비우고 나가지 않는다)·부대 합류 중이 아님.</summary>
+            bool StandsReady(Entity self, in UnitOrder order, byte myTeam, float2 start)
+                => order.Kind == OrderKind.None && !order.Joining && !Strategies[self].HasGarrison && !InOwnFort(myTeam, start, out _);
 
             /// <summary>공격 대상을 정리하고 돌려준다. 없으면 새로 찾고, 자동 대상이면 더 가까운 적으로 바꾼다.</summary>
             Entity CurrentTarget(Entity self, ref UnitCombat combat, in UnitOrder order, in UnitCore core, byte myTeam, float2 start)
@@ -449,6 +447,10 @@ namespace PJ1.Simulation
                         ? float.MaxValue : Sight(self, core.Stats, start) * AlertScale(self, order, myTeam, start);
                     target = FindNearestEnemy(combat, core.Stats, myTeam, start, range);
                     if (target == Entity.Null && holding) target = NearestToFort(combat, core.Stats, myTeam, start, fort);   // 반대편 목책을 치는 적도 막는다
+                    // 부대(앞 방향이 있는 유닛)는 싸움이 나기 전에도 멀리서 다가오는 적 병력을 알아채고 나선다
+                    if (target == Entity.Null && range < SquadRules.NoticeRange && Strategies[self].HasFront && !core.Stats.IsScout
+                        && StandsReady(self, order, myTeam, start) && GridUnitCounts[UnitGridSystem.TotalSlot] > GridUnitCounts[myTeam])
+                        target = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, SquadRules.NoticeRange, TargetFilter.EnemyTroop, myTeam, combat.Ignored, core.Stats);
                     if (target != Entity.Null) UnitCombatRules.SetAutoTarget(ref combat, target);
                     else
                     {

@@ -9,6 +9,7 @@ namespace PJ1.Simulation
     /// AI 본진 방어 (2026-12-25, AI 재측정에서 병력 20기가 요충지에 선 채 사령부를 잃었다).
     /// 사령부 <see cref="HomeDefendRadius"/> 안에 아는 적 전투 유닛이 오면 요충지·저장소 주둔, 부대 편입을 기다리는 병력, 이동 중인 병력까지
     /// 가까운 순으로 부대째 불러 적 수의 <see cref="HomeDefendRatio"/> 배까지 보낸다. 싸우는 중인 유닛과 정찰·일꾼·공성은 부르지 않는다.
+    /// 시야 밖이라도 본진에서 우리를 때린 적은 <see cref="HomeHitMemory"/> 초 동안 알고, 처음 맞으면 다음 판단을 앞당긴다 (2026-12-26).
     /// </summary>
     public sealed partial class TeamAi
     {
@@ -28,18 +29,67 @@ namespace PJ1.Simulation
         /// <summary>본진을 막으러 보낸 유닛 수 (누적).</summary>
         public int HomeDefendersSent { get; private set; }
 
+        /// <summary>
+        /// 본진에서 맞은 기억 (초). 사령부 <see cref="HomeDefendRadius"/> 안에서 우리 건물·유닛을 때린 적은 시야에 없어도 이 시간 동안 안다
+        /// (2026-12-26 econ4 진단: 적 24기가 벌목장을 부수는 동안 시야 밖이라 방어를 부르지 않았다).
+        /// </summary>
+        public const float HomeHitMemory = 5f;
+
+        /// <summary>맞은 기억의 때린 자리에서 이 거리(m) 안의 적을 그 공격자로 본다.</summary>
+        const float HomeHitRevealRadius = 8f;
+
+        /// <summary>본진에서 처음 맞으면 다음 판단을 판단 주기의 이 몫 안으로 당긴다 (쉬움 2초·보통 1초·어려움 0.5초).</summary>
+        const float HomeHitReactShare = 0.2f;
+
+        readonly List<(float Time, float2 Position)> _homeHits = new List<(float, float2)>();
+        readonly List<float2> _homes = new List<float2>();
+        float _clock;
+
+        /// <summary>틱마다: 본진에서 우리 건물·유닛을 때린 적 자리를 기억한다. 사령부 자리는 판단 때 갱신한다.</summary>
+        void WatchHomeHits(float dt)
+        {
+            _clock += dt;
+            if (_homeHits.Count > 0) _homeHits.RemoveAll(h => _clock - h.Time > HomeHitMemory);
+            if (_homes.Count == 0 || Economy == null) return;
+            bool wasQuiet = _homeHits.Count == 0;
+            var hits = _world.HitsThisTick;
+            var em = _world.EntityManager;
+            float r2 = HomeDefendRadius * HomeDefendRadius;
+            for (int i = 0; i < hits.Count; i++)
+            {
+                var hit = hits[i];
+                if (hit.AttackerType < 0) continue;
+                bool near = false;
+                foreach (var h in _homes) near |= math.distancesq(h, hit.AttackerPosition) <= r2;
+                if (!near || !em.Exists(hit.Target) || !em.HasComponent<Team>(hit.Target) || em.GetComponentData<Team>(hit.Target).Value != Team) continue;
+                _homeHits.Add((_clock, hit.AttackerPosition));
+            }
+            if (wasQuiet && _homeHits.Count > 0) _timer = math.min(_timer, _interval * HomeHitReactShare);
+        }
+
+        /// <summary>본진에서 우리를 때린 적인지 (맞은 기억의 자리 가까이).</summary>
+        bool HitUsNearHome(float2 p)
+        {
+            float r2 = HomeHitRevealRadius * HomeHitRevealRadius;
+            foreach (var h in _homeHits)
+                if (math.distancesq(h.Position, p) <= r2) return true;
+            return false;
+        }
+
         void DefendHome(List<UnitView> idle, IReadOnlyList<UnitView> units)
         {
             _defending.Clear();
             if (Economy == null) return;
             var homes = _world.BuildingsOf(Team).Where(b => _world.BuildingOf(b).Kind == BuildingKind.CommandCenter).Select(b => _world.PositionOf(b)).ToList();
+            _homes.Clear();
+            _homes.AddRange(homes);
             if (homes.Count == 0) return;
 
             var at = float2.zero;
             int threat = 0;
             foreach (var u in units)
             {
-                if (u.Team == Team || u.Stats.IsScout || IsWorker(u) || !Knows(u)) continue;
+                if (u.Team == Team || u.Stats.IsScout || IsWorker(u) || !(Knows(u) || HitUsNearHome(u.Position))) continue;
                 bool near = false;
                 foreach (var h in homes) near |= math.distancesq(h, u.Position) <= HomeDefendRadius * HomeDefendRadius;
                 if (!near) continue;

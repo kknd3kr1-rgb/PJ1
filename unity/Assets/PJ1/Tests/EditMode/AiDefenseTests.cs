@@ -45,6 +45,26 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 시야_밖에서_본진_건물을_때리는_적도_막으러_간다()
+        {
+            using var field = Base();
+            var farm = field.SpawnBuilding(BuildingKind.Farm, 0, Home + new float2(0, 50));
+            var army = Line(field, 0, 10, Home + new float2(-30, -20));
+            field.Stop(army);
+            var archers = Enumerable.Range(0, 4).Select(i => field.Spawn(UnitCatalog.Archer, 1, Home + new float2(i * 1.5f, 76))).ToList();
+            var ai = new TeamAi(field, 0) { UseFog = true };
+            ai.Think();   // 사령부 자리를 알아 둔다
+            Assert.That(ai.HomeDefendersSent, Is.EqualTo(0), "아직 아무도 안 맞았고 적은 시야 밖");
+            field.IssueAttack(archers, farm);
+            for (int i = 0; i < (int)(12f / SimTime.TickSeconds) && ai.HomeDefendersSent == 0; i++)
+            {
+                ai.Update(SimTime.TickSeconds);
+                field.Tick();
+            }
+            Assert.That(ai.HomeDefendersSent, Is.GreaterThanOrEqualTo(4 * TeamAi.HomeDefendRatio), "맞은 자리로 공격자를 알고 두 배를 부른다");
+        }
+
+        [Test]
         public void 본진_방어는_적_수의_두_배까지만_부르고_정찰은_막지_않는다()
         {
             using var field = Base();

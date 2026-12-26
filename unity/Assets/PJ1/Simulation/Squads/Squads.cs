@@ -154,6 +154,13 @@ namespace PJ1.Simulation
         /// </summary>
         public const float AlertSightScale = 2f;
 
+        /// <summary>
+        /// 멀리서 알아채기 (사용자 결정 2026-12-26, m): 명령 없이 서 있는 부대원은 싸움이 나기 전에도 이 거리 안의 적 병력을 알아채고 나선다.
+        /// 근접 병력의 시야(14m)만 보면 대열(26m)의 일부만 먼저 붙어 같은 수의 공격을 막지 못했다. 시야가 더 넓은 유닛은 자기 시야 그대로.
+        /// 적 정찰대·건물에는 나서지 않는다. 빼는 병력은 <see cref="AlertSightScale"/> 와 같다.
+        /// </summary>
+        public const float NoticeRange = 28f;
+
         /// <summary>1° 보다 작은 차이는 돌리지 않는다.</summary>
         public const float FrontTurnDeadZoneRadians = 0.0175f;
 

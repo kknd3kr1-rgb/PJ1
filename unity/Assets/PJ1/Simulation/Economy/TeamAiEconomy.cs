@@ -42,6 +42,9 @@ namespace PJ1.Simulation
         public const int MinPlainFortFarms = 2;
 
         public const int MaxLumberCamps = 4;
+
+        /// <summary>벌목장이 이보다 적으면(부서져서) 초반이 끝난 뒤에도 밭·숙소보다 먼저 다시 짓는다.</summary>
+        public const int MinLumberCamps = 3;
         public const int MaxQuarries = 2;
 
         public const int MaxAiRoads = 2;
@@ -53,6 +56,12 @@ namespace PJ1.Simulation
         readonly List<float2> _roadTargets = new List<float2>();
         /// <summary>벌목장·채석장 자리를 본진에서 이 거리(m) 안에서 찾는다.</summary>
         public const float ResourceSiteRadius = 150f;
+
+        /// <summary>아는 적 전투 유닛이 이 거리(m) 안에 있는 자리에는 벌목장·채석장을 짓지 않는다 (짓자마자 부서진다).</summary>
+        public const float ResourceSiteEnemyRadius = 40f;
+
+        /// <summary>이번 판단에서 아는 적 전투 유닛 자리 (벌목장·채석장 자리 고르기용).</summary>
+        readonly List<float2> _siteThreats = new List<float2>();
 
         /// <summary>산성 자리 후보: 이만큼 칸을 건너뛰며 고르고, 본진에서 가까운 순으로 최대 이만큼만 자리 확인.</summary>
         const int FortressSiteStride = 3;
@@ -75,7 +84,7 @@ namespace PJ1.Simulation
         public const int MinScouts = 2;
 
         /// <summary>
-        /// 처음 짓는 차례 (2026-12-25): 나무가 가장 모자라므로 값이 싼 벌목장 셋을 먼저 지어 병영과 밭을 앞당긴다.
+        /// 처음 짓는 차례 (2026-12-25): 나무가 가장 모자라므로 벌목장 셋을 먼저 지어 병영과 밭을 앞당긴다.
         /// 같은 종류가 n 번째 나오면 그 건물이 n 채보다 적을 때 짓는다. 둘 자리가 없는 벌목장·채석장은 건너뛴다. 숙소 하나는 시작할 때 있다.
         /// </summary>
         static readonly BuildingKind[] Opening =
@@ -137,6 +146,10 @@ namespace PJ1.Simulation
                 }
             }
 
+            _siteThreats.Clear();
+            foreach (var u in _world.Units())
+                if (u.Team != Team && !u.Stats.IsScout && !IsWorker(u) && Knows(u)) _siteThreats.Add(u.Position);
+
             // ② 건물: 짓는 중인 것(증설 중인 산성 포함)이 동시 건설 수보다 적을 때만 하나 더. 산성은 병영이 있고 식량이 넉넉할 때 먼저
             var unfinished = buildings.Where(b => !b.Info.Complete || b.Info.Upgrading).Select(b => b.Entity).ToList();
             int slots = _world.BuildSlotsOf(Team);
@@ -175,7 +188,10 @@ namespace PJ1.Simulation
             // 나무 모아두기 (2026-12-19 사용자 결정): 다음 건물을 못 지은 채 남으면 그 나무·돌 값은 ④ 훈련에 쓰지 않는다
             float woodKept = 0f, stoneKept = 0f;
             // 전선 저장소 (13-14, TeamAiSupply.cs): 끊긴 보급망 잇기·주력 쪽으로 넓히기가 다른 건물보다 먼저
-            var frontSpot = unfinished.Count < slots ? FrontStorehouseSpot(buildings) : null;
+            // 병영이 있는데 벌목장을 모두 잃었으면 나무가 안 들어와 저장소를 기다려도 못 지으므로 벌목장부터 (2026-12-26)
+            bool lostLumber = buildings.Any(b => b.Info.Kind == BuildingKind.Barracks) && !buildings.Any(b => b.Info.Kind == BuildingKind.LumberCamp)
+                && FindResourceSite(BuildingKind.LumberCamp, home) != null;
+            var frontSpot = unfinished.Count < slots && !lostLumber ? FrontStorehouseSpot(buildings) : null;
             var next = frontSpot != null ? BuildingKind.Storehouse : NextBuilding(buildings, economy, home);
             if (unfinished.Count < slots && next is BuildingKind kind
                 && economy.CanAfford(BuildingCatalog.Of(kind).Cost) && (frontSpot ?? FindSpot(kind, home)) is float2 spot
@@ -286,6 +302,7 @@ namespace PJ1.Simulation
             bool Site(BuildingKind k) => k == BuildingKind.Quarry
                 ? quarrySite ??= FindResourceSite(k, home) != null
                 : lumberSite ??= FindResourceSite(k, home) != null;
+            if (lumber == 0 && barracks > 0 && Site(BuildingKind.LumberCamp)) return BuildingKind.LumberCamp;   // 모두 부서졌으면 무엇보다 먼저
             if (barracks < BarracksBeforeStable)   // 병영이 둘이면 초반은 끝났다
                 for (int i = 0; i < Opening.Length; i++)
                 {
@@ -294,6 +311,7 @@ namespace PJ1.Simulation
                     for (int j = 0; j < i; j++) if (Opening[j] == k) turn++;
                     if (Count(k) < turn && (BuildingCatalog.Of(k).Needs == null || Site(k))) return k;
                 }
+            if (lumber < MinLumberCamps && Site(BuildingKind.LumberCamp)) return BuildingKind.LumberCamp;   // 부서진 벌목장부터 채운다
             if (lodges < 2) return BuildingKind.Lodge;
             if (economy.Food >= economy.Capacity * 0.9f && stores < MaxStorehouses) return BuildingKind.Storehouse;
             if (barracks >= BarracksBeforeStable && Count(BuildingKind.Stable) < MaxStables) return BuildingKind.Stable;
@@ -306,7 +324,7 @@ namespace PJ1.Simulation
             return null;
         }
 
-        /// <summary>벌목장·채석장 자리: 본진에서 가까운 고리부터 숲·산 곁의 지을 수 있는 자리 (비용은 보지 않음). 없으면 null.</summary>
+        /// <summary>벌목장·채석장 자리: 본진에서 가까운 고리부터 숲·산 곁의 지을 수 있는 자리 (비용은 보지 않음). 적이 가까운 자리는 건너뛴다. 없으면 null.</summary>
         float2? FindResourceSite(BuildingKind kind, float2 home)
         {
             var type = BuildingCatalog.Of(kind);
@@ -319,6 +337,7 @@ namespace PJ1.Simulation
                     float a = i * math.PI * 2f / n;
                     var p = home + new float2(math.cos(a), math.sin(a)) * r;
                     if (!_world.ResourceNear(need, p, type.Radius + EconomyRules.ResourceReach)) continue;
+                    if (_siteThreats.Any(t => math.distancesq(t, p) < ResourceSiteEnemyRadius * ResourceSiteEnemyRadius)) continue;
                     if (_world.CanPlace(Team, kind, p) is PlaceResult.Ok or PlaceResult.NotEnoughFood or PlaceResult.NotEnoughWood or PlaceResult.NotEnoughStone) return p;
                 }
             }

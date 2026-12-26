@@ -106,6 +106,9 @@ namespace PJ1.EditorTools
             // -toggle silhouettes: 소품은 늘 켜고 가려진 유닛 실루엣(GraphicsOptions.Silhouettes)을 끔→켬→끔으로 바꾼다
             bool silToggle = Arg("-toggle", "props") == "silhouettes";
             bool fxToggle = Arg("-toggle", "props") == "softfx";
+            // -speed <배율>: 프레임마다 시뮬레이션도 (1/60초 × 배율)만큼 돌려 함께 잰다 (게임 속도 13-20 성능 확인). 없으면 그리기만.
+            float speed = float.Parse(Arg("-speed", "0"), System.Globalization.CultureInfo.InvariantCulture);
+            double simMs = 0, simMax = 0; long simTicks = 0; double dropped = 0;
             bool silBefore = GraphicsOptions.Silhouettes, softBefore = FxEffects.SoftMode;
             string what = fxToggle ? "부드러운 효과" : silToggle ? "실루엣" : "소품";
             FxEffects fx = null;
@@ -172,6 +175,12 @@ namespace PJ1.EditorTools
                         FeedFx();
                     }
                     var sw = Stopwatch.StartNew();
+                    if (speed > 0f)
+                    {
+                        int n = game.Session.Advance(speed / 60f); ticks += n;
+                        double sm = sw.Elapsed.TotalMilliseconds;
+                        if (frame >= Warmup) { simMs += sm; simMax = System.Math.Max(simMax, sm); simTicks += n; dropped += game.Session.DroppedTime; }
+                    }
                     Late(forest);
                     if (on || silToggle || fxToggle) Late(props);
                     Late(units);
@@ -199,10 +208,11 @@ namespace PJ1.EditorTools
                     double med = samples[samples.Count / 2];
                     tsv.Append($"{zoom}\t{(on ? 1 : 0)}\t{units.DrawnCount}\t{avg:F2}\t{med:F2}\t{max:F2}\t{min:F2}\t{dc}\t{bc}\t{tc / 1e6:F2}{(fxToggle ? $"\t{fxUpdate / Frames:F3}\t{fxDraw / Frames:F3}\t{fxAlive / Frames}" : "")}\n");
                     string line = $"[ScenePerf] 줌 {zoom} {what} {(on ? "켬" : "끔")}: 평균 {avg:F2}ms · 중앙 {med:F2}ms · 최대 {max:F2}ms · 최소 {min:F2}ms, 그린 유닛 {units.DrawnCount} (LOD{units.Lod}), 그리기 호출 {dc} · 배치 {bc} · 삼각형 {tc / 1e6:F2}M (기록기 값은 직접 cam.Render 를 못 세어 참고만)";
+                    if (speed > 0f) line += $" / 속도 ×{speed}: 시뮬레이션 평균 {simMs / Frames:F2}ms · 최대 {simMax:F2}ms, 프레임당 {(double)simTicks / Frames:F2}틱, 버린 게임 시간 {dropped:F2}초, 게임 시간 {game.Session.GameTime:F1}초, 살아 있는 유닛 {field.Units().Count}";
                     if (fxToggle) line += $" / 효과만: 갱신 {fxUpdate / Frames:F3}ms · 그리기 준비 {fxDraw / Frames:F3}ms · 떠 있는 {(on ? "알" : "그림")} {fxAlive / Frames}개";
                     Debug.Log(line);
                     summary.AppendLine(line);
-                    step++; frame = 0; sum = 0; samples.Clear(); max = 0; min = double.MaxValue; dc = bc = tc = 0; fxUpdate = fxDraw = 0; fxAlive = 0;
+                    step++; frame = 0; sum = 0; samples.Clear(); max = 0; min = double.MaxValue; dc = bc = tc = 0; fxUpdate = fxDraw = 0; fxAlive = 0; simMs = simMax = dropped = 0; simTicks = 0;
                 }
                 catch (System.Exception e) { Debug.LogException(e); EditorApplication.update -= Tick; EditorApplication.Exit(1); }
             }

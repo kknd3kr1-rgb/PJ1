@@ -18,6 +18,9 @@ namespace PJ1.Simulation
 
         /// <summary>다른 팀 건물만 (근처에 적 유닛이 없을 때). 다른 방식은 건물을 빼고 찾는다.</summary>
         EnemyBuilding,
+
+        /// <summary>정찰대가 아닌 다른 팀 유닛만 (부대가 멀리서 알아채기: 정찰대 하나에 부대가 끌려 나가지 않게).</summary>
+        EnemyTroop,
     }
 
     /// <summary>
@@ -86,6 +89,7 @@ namespace PJ1.Simulation
                             if ((e.HiddenFrom & (1 << (myTeam & 31))) != 0) continue;   // 숲에 숨은 적은 못 본다
                             if (e.IsBuilding != (filter == TargetFilter.EnemyBuilding)) continue;
                             if (filter == TargetFilter.EnemyScout && !e.IsScout) continue;
+                            if (filter == TargetFilter.EnemyTroop && e.IsScout) continue;
                             if (filter == TargetFilter.Unreserved)
                             {
                                 if (e.Incoming >= e.Hp) continue;

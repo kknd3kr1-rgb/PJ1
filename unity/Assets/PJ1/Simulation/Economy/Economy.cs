@@ -190,10 +190,10 @@ namespace PJ1.Simulation
             MaxPerTeam = EconomyRules.MaxLodges,
         };
 
-        /// <summary>벌목장·채석장 (수치 임시값, 13-18). 예전 일꾼 한 기가 쉬지 않고 캐던 양과 같다.</summary>
+        /// <summary>벌목장·채석장 (수치 임시값, 13-18). 예전 일꾼 한 기가 쉬지 않고 캐던 양과 같다. 벌목장은 나무 없이 짓는다 (2026-12-26 사용자 결정, 모두 잃어도 다시 지을 수 있게).</summary>
         public static readonly BuildingType LumberCamp = new BuildingType
         {
-            Kind = BuildingKind.LumberCamp, Name = "벌목장", FoodCost = 60, WoodCost = 20, BuildSeconds = 25, MaxHp = 400, Radius = 3, Sight = 10, Solid = true,
+            Kind = BuildingKind.LumberCamp, Name = "벌목장", FoodCost = 80, BuildSeconds = 25, MaxHp = 400, Radius = 3, Sight = 10, Solid = true,
             WoodPerSecond = 0.5f, Needs = ResourceKind.Wood,
         };
 

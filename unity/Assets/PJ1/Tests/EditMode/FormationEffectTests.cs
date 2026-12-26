@@ -178,6 +178,28 @@ namespace PJ1.Tests
             Assert.That(field.TargetOf(far), Is.EqualTo(Unity.Entities.Entity.Null), "너무 멀면 그대로 서 있는다");
         }
 
+        [TestCase(true, 22f, false, true, TestName = "서_있는_부대는_시야_밖_28m_안의_적을_알아챈다")]
+        [TestCase(true, 34f, false, false, TestName = "서_있는_부대도_28m_밖의_적은_모른다")]
+        [TestCase(true, 22f, true, false, TestName = "서_있는_부대는_시야_밖_적_정찰대에_끌려_나가지_않는다")]
+        [TestCase(false, 22f, false, false, TestName = "부대_밖_유닛은_시야_밖_적을_모른다")]
+        public void 멀리서_알아채기(bool inSquad, float distance, bool scout, bool notices)
+        {
+            using var field = new Battlefield(new TerrainMap(100, 100, 2f));
+            var guard = Tough(field, UnitCatalog.Swordsman, 0, float2.zero);
+            if (inSquad)
+            {
+                field.SquadsOf(0).EnlistNew(guard, s => s.Index == 0);
+                field.SetSquadFront(new[] { guard }, North);
+            }
+            var stats = UnitCatalog.Swordsman.Stats;
+            stats.IsScout = scout;
+            stats.MoveSpeed = 0f;
+            stats.SightRange = 1f;   // 먼저 다가오지 않게
+            var enemy = field.Spawn(stats, 1, new float2(0, distance), -North);
+            for (int i = 0; i < 60; i++) field.Tick();
+            Assert.That(field.TargetOf(guard), Is.EqualTo(notices ? enemy : Unity.Entities.Entity.Null));
+        }
+
         [Test]
         public void 성_안의_부대원은_성을_비우고_나가지_않는다()
         {
