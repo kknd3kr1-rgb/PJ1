@@ -57,15 +57,15 @@ namespace PJ1.Simulation
 
         /// <summary>주둔 시 붙는 능력치 (화면 표시용).</summary>
         public string BonusLabel => Kind == StrategicKind.HighGround
-            ? $"주둔 시 시야 +{StrategicPoints.HighGroundSightBonus * 100:0}%"
-            : $"주둔 시 받는 피해 -{StrategicPoints.PassDamageReduction * 100:0}%";
+            ? Lang.F($"주둔 시 시야 +{StrategicPoints.HighGroundSightBonus * 100:0}%")
+            : Lang.F($"주둔 시 받는 피해 -{StrategicPoints.PassDamageReduction * 100:0}%");
 
         /// <summary>화면 표시용 이름.</summary>
         public string Label => Kind switch
         {
-            StrategicKind.HighGround => $"고지 {Value}단계",
-            StrategicKind.Pass => $"협로 폭 {Value}m",
-            _ => $"협곡 폭 {Value}m",
+            StrategicKind.HighGround => Lang.F($"고지 {Value}단계"),
+            StrategicKind.Pass => Lang.F($"협로 폭 {Value}m"),
+            _ => Lang.F($"협곡 폭 {Value}m"),
         };
     }
 

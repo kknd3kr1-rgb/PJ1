@@ -135,7 +135,7 @@ namespace PJ1.EditorTools
             // 3 경고: 본진 공격(위험) — 글자 줄과 미니맵 깜빡임
             hud.Alerts.Raise(AlertKind.BuildingDone, start + new float2(60f, 0f), "병영 완성");
             hud.Alerts.Raise(AlertKind.BaseAttacked, start, "본진이 공격받고 있습니다");
-            age.SetValue(hud, 0f);
+            age.SetValue(hud, 0.2f);   // 다 나타난 때
             Shot("3_alert", start, 40f);
             yield return null;
             age.SetValue(hud, 99f);

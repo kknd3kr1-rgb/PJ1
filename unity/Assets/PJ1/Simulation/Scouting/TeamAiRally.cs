@@ -34,6 +34,15 @@ namespace PJ1.Simulation
         public const float NormalFirstAttackRatio = 1f;
 
         int _gatherSquad = -1;
+        readonly List<float2> _rallyHomes = new List<float2>();   // 이번 판단의 완성된 사령부 자리
+
+        /// <summary><see cref="Battlefield.NearHome"/> 과 같지만 판단 처음에 모은 사령부 자리로 잰다.</summary>
+        bool AtHome(float2 p)
+        {
+            foreach (var h in _rallyHomes)
+                if (math.distancesq(h, p) <= SquadRules.HomeRadius * SquadRules.HomeRadius) return true;
+            return false;
+        }
         float _gatherStart = -1f;
         float _firstAttackWaitStart = -1f;
 
@@ -53,6 +62,12 @@ namespace PJ1.Simulation
         int ManageRally()
         {
             if (Economy == null) return -1;
+            _rallyHomes.Clear();
+            foreach (var e in _world.BuildingsOf(Team))
+            {
+                var b = _world.BuildingOf(e);
+                if (b.Kind == BuildingKind.CommandCenter && b.Complete) _rallyHomes.Add(_world.PositionOf(e));
+            }
             var roster = _world.SquadsOf(Team);
             if (_gatherSquad >= 0 && !CanGather(roster.Squads[_gatherSquad])) _gatherSquad = -1;   // 플레이어가 프리셋을 넣은 경우 등
             if (_gatherSquad < 0) PickGatherSquad(roster);
@@ -83,7 +98,7 @@ namespace PJ1.Simulation
         {
             if (squad.Preset != null || squad.Count >= SquadRoster.MaxSquadSize) return false;
             foreach (var u in squad.Units)
-                if (_world.IsAlive(u) && !_world.IsJoining(u) && !_world.NearHome(Team, _world.PositionOf(u))) return false;
+                if (_world.IsAlive(u) && !_world.IsJoining(u) && !AtHome(_world.PositionOf(u))) return false;
             return true;
         }
 
@@ -117,7 +132,7 @@ namespace PJ1.Simulation
             {
                 if (!_world.IsAlive(u)) continue;
                 members++;
-                if (!_world.IsJoining(u) && _world.NearHome(Team, _world.PositionOf(u))) gathered++;
+                if (!_world.IsJoining(u) && AtHome(_world.PositionOf(u))) gathered++;
             }
             return (gathered, members);
         }

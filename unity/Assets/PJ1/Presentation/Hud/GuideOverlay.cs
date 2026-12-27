@@ -29,7 +29,7 @@ namespace PJ1.Presentation
         /// <summary>안내 창 위인지 (GUI 좌표). 이 자리의 클릭은 전장 명령이 되지 않는다.</summary>
         public static bool Contains(Vector2 gui) => _instance != null && _instance.Box.Contains(gui);
 
-        private static float S => Mathf.Clamp(GameHud.ScreenHeight / 1080f, 0.75f, 1.6f);
+        private static float S => AccessibilityOptions.HudScale(GameHud.ScreenWidth, GameHud.ScreenHeight);
         private Rect Box => new Rect(10f * S, 72f * S, 520f * S, 118f * S);
 
         private void Update()
@@ -65,13 +65,13 @@ namespace PJ1.Presentation
             HudArt.Panel(r, S);
             var (title, how) = FirstGameGuide.Text(_guide.Step, k => KeyBindings.BuildKey(k) is { } key ? KeyBindings.Label(key) : "", KeyBindings.SquadName(0));
             float pad = 12f * S, bw = 86f * S, bh = 24f * S;
-            string head = _guide.Finished ? title : $"할 일 {(int)_guide.Step + 1}/{FirstGameGuide.StepCount}  {title}";
-            if (_flash > 0f && !_guide.Finished) head = "<color=#9be08a>해냈습니다!</color>  " + head;
+            string head = _guide.Finished ? title : Lang.F($"할 일 {(int)_guide.Step + 1}/{FirstGameGuide.StepCount}  {title}");
+            if (_flash > 0f && !_guide.Finished) head = Lang.T("<color=#9be08a>해냈습니다!</color>  ") + head;
             GUI.Label(new Rect(r.x + pad, r.y + 8f * S, r.width - 2f * pad, 28f * S), head, _title);
             GUI.Label(new Rect(r.x + pad, r.y + 36f * S, r.width - 2f * pad, 48f * S), how, _text);
             float y = r.yMax - bh - 8f * S;
-            if (!_guide.Finished && GUI.Button(new Rect(r.xMax - pad - 2f * bw - 8f * S, y, bw, bh), "건너뛰기", _button)) _guide.Skip();
-            if (GUI.Button(new Rect(r.xMax - pad - bw, y, bw, bh), _guide.Finished ? "닫기" : "안내 끄기", _button)) Destroy(gameObject);
+            if (!_guide.Finished && GUI.Button(new Rect(r.xMax - pad - 2f * bw - 8f * S, y, bw, bh), Lang.T("건너뛰기"), _button)) _guide.Skip();
+            if (GUI.Button(new Rect(r.xMax - pad - bw, y, bw, bh), _guide.Finished ? Lang.T("닫기") : Lang.T("안내 끄기"), _button)) Destroy(gameObject);
         }
     }
 }

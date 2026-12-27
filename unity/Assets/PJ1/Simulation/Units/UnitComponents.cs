@@ -70,6 +70,12 @@ namespace PJ1.Simulation
         /// <summary>같은 부대원 가운데 싸우는 유닛이 있는지 (<see cref="SquadRules.AlertSightScale"/>, 0.5초마다 갱신). 부대 밖이면 거짓.</summary>
         public bool SquadFighting;
 
+        /// <summary>
+        /// 같은 부대원이 치고 있는 적들의 가운데 (<see cref="SquadFighting"/> 일 때만 뜻이 있음, 0.5초마다 갱신, 8m 넘게 옮겨졌을 때만 다시 씀).
+        /// 28m 안에 적이 없는 뒷줄도 이 자리 둘레의 적을 찾아 거든다 (2026-12-27, 28m 제한 뒤 뒷줄이 서 있던 문제).
+        /// </summary>
+        public float2 SquadFightAt;
+
         /// <summary>부대 숙련 단계 0~3 (부대 밖이면 0): 공격 ×<see cref="CombatRules.VeterancyAttack"/>, 받는 피해 ×<see cref="CombatRules.VeterancyTaken"/>.</summary>
         public byte Veterancy;
 

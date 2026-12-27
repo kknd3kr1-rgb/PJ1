@@ -253,7 +253,7 @@ namespace PJ1.Presentation
             var cam = Camera.main;
             if (field == null || cam == null) return;
             _label ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, normal = { textColor = Color.white } };
-            float s1 = Mathf.Clamp(GameHud.ScreenHeight / 1080f, 0.75f, 1.6f);   // HUD 와 같은 배율 (큰 화면에서 글자가 작아지지 않게)
+            float s1 = AccessibilityOptions.HudScale(GameHud.ScreenWidth, GameHud.ScreenHeight);   // HUD 와 같은 배율 (큰 화면에서 글자가 작아지지 않게)
             _label.fontSize = Mathf.RoundToInt(15f * s1);
 
             if (_sightings != null)
@@ -261,7 +261,7 @@ namespace PJ1.Presentation
                 {
                     if (!_sightings.IsStale(s)) continue;
                     if (!ToGui(cam, s.Position, 0.5f, out var at)) continue;
-                    Floating(new Rect(at.x - 90f * s1, at.y - 12f * s1, 180f * s1, 24f * s1), $"적 {s.Count} · {_sightings.AgeOf(s):0}초 전");
+                    Floating(new Rect(at.x - 90f * s1, at.y - 12f * s1, 180f * s1, 24f * s1), Lang.F($"적 {s.Count} · {_sightings.AgeOf(s):0}초 전"));
                 }
 
             var strategic = field.Strategic;
@@ -272,7 +272,7 @@ namespace PJ1.Presentation
                 if (p.Index >= _discovered.Length || !_discovered[p.Index]) continue;
                 if (!ToGui(cam, p.Position, 4.5f, out var at) || Vector2.Distance(at, mouse) > HoverPixels) continue;
                 int holder = _lastHolders[p.Index];
-                string who = holder < 0 ? "주둔 없음" : holder == _game.PlayerTeam ? "우리 주둔" : $"적 {holder + 1}팀 주둔";
+                string who = holder < 0 ? Lang.T("주둔 없음") : holder == _game.PlayerTeam ? Lang.T("우리 주둔") : Lang.F($"적 {holder + 1}팀 주둔");
                 Floating(new Rect(at.x - 150f * s1, at.y - 58f * s1, 300f * s1, 50f * s1), $"{p.Label} · {who}\n{p.BonusLabel}");
             }
         }

@@ -114,7 +114,7 @@ namespace PJ1.Simulation
 
             // 경제
             new Achievement("BREADBASKET", "들판의 곡창", $"성채 하나의 목책 안에 밭 {AchievementRules.FarmsInFort}개를 둔다.",
-                "Breadbasket", $"Have {AchievementRules.FarmsInFort} farms inside the walls of one stronghold.",
+                "Breadbasket", $"Have {AchievementRules.FarmsInFort} farms inside the palisade of one stronghold.",
                 f => f.MainGame && f.FarmsInOneFort >= AchievementRules.FarmsInFort),
             new Achievement("HONED_TO_PERFECTION", "갈고닦은 군대", "한 판에서 보병·기병·궁병 연구를 모두 마친다.",
                 "Honed to Perfection", "Complete all infantry, cavalry and archer research in one game.",
@@ -166,7 +166,7 @@ namespace PJ1.Simulation
 
             // 대규모
             new Achievement("A_MIGHTY_HOST", "구름 같은 대군", $"본 게임에서 전투 병력 {AchievementRules.PeakArmy}명을 한꺼번에 거느린다.",
-                "A Mighty Host", $"Command {AchievementRules.PeakArmy} combat soldiers at once in a main game.",
+                "A Mighty Host", $"Command {AchievementRules.PeakArmy} combat troops at once in a main game.",
                 f => f.MainGame && f.PeakArmy >= AchievementRules.PeakArmy),
             new Achievement("EIGHT_THOUSAND_STRONG", "팔천의 전장", $"네 팀이 {N(AchievementRules.BigBattleUnits)}명씩 싸우는 전투 연습에서 적 {N(AchievementRules.BigBattleKills)}명을 쓰러뜨린다.",
                 "Eight Thousand Strong", $"Defeat {N(AchievementRules.BigBattleKills)} enemies in a battle practice with four teams of {N(AchievementRules.BigBattleUnits)}.",

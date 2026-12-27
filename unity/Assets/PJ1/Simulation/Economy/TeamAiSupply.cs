@@ -67,6 +67,28 @@ namespace PJ1.Simulation
                 : null;
         }
 
+        /// <summary>
+        /// 부대의 본대: 요충지에 섰거나 지키러 떼어 보낸 병력(주둔 표시)을 뺀 나머지의 가운데와 수. 남는 병력이 없으면 null.
+        /// 요충지에 선 병력은 보급 안이라 빼고, 본대까지 함께 빼지는 않는다 (2026-12-27, 일부만 떼어 보내면 앞에 나간 본대의 전선 저장소를 안 짓던 것).
+        /// <see cref="Battlefield.SquadCenter"/> 처럼 합류하러 오는 중인 병력은 가운데에서 빼고, 그 병력뿐일 때만 쓴다.
+        /// </summary>
+        public static (float2 Center, int Count)? MainBody(Battlefield world, Squad squad)
+        {
+            float2 sum = float2.zero, joiningSum = float2.zero;
+            int n = 0, joining = 0;
+            foreach (var u in squad.Units)
+            {
+                if (!world.IsAlive(u)) continue;
+                var s = world.StrategyOf(u);
+                if (s.HeldPoint >= 0 || s.HasGarrison) continue;
+                if (world.IsJoining(u)) { joiningSum += world.PositionOf(u); joining++; continue; }
+                sum += world.PositionOf(u);
+                n++;
+            }
+            if (n + joining == 0) return null;
+            return (n > 0 ? sum / n : joiningSum / joining, n + joining);
+        }
+
         /// <summary>부대 병력이 <see cref="FrontOutShare"/> 넘게 보급 밖이면, 보급 밖에서 가장 큰 부대 무리의 가운데 부대 위치.</summary>
         float2? ArmyOutOfSupply(IReadOnlyList<(float2 Position, float Radius)> sources)
         {
@@ -74,12 +96,11 @@ namespace PJ1.Simulation
             var outs = new List<(float2 Position, int Count)>();
             foreach (var squad in _world.SquadsOf(Team).Squads)
             {
-                if (!(_world.SquadCenter(squad) is float2 center)) continue;
                 total += squad.Count;
+                if (!(MainBody(_world, squad) is (float2 center, int count))) continue;   // 모두 주둔 중
                 if (sources.Any(s => math.distancesq(s.Position, center) <= s.Radius * s.Radius)) continue;
-                if (squad.Units.Any(u => _world.IsAlive(u) && _world.StrategyOf(u).HeldPoint >= 0)) continue;   // 요충지 주둔은 보급 안
-                outside += squad.Count;
-                outs.Add((center, squad.Count));
+                outside += count;
+                outs.Add((center, count));
             }
             if (outs.Count == 0 || outside <= total * FrontOutShare) return null;
             float2 best = outs[0].Position;

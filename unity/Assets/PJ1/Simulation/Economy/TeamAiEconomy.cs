@@ -302,10 +302,14 @@ namespace PJ1.Simulation
             int Count(BuildingKind k) => buildings.Count(b => b.Info.Kind == k);
             int farms = Count(BuildingKind.Farm), barracks = Count(BuildingKind.Barracks), stores = Count(BuildingKind.Storehouse);
             int lumber = Count(BuildingKind.LumberCamp), quarries = Count(BuildingKind.Quarry), lodges = Count(BuildingKind.Lodge);
-            bool? lumberSite = null, quarrySite = null;   // 자리 찾기가 비싸 한 판단에 종류마다 한 번만
-            bool Site(BuildingKind k) => k == BuildingKind.Quarry
-                ? quarrySite ??= FindResourceSite(k, home) != null
-                : lumberSite ??= FindResourceSite(k, home) != null;
+            // 놓을 자리가 없는 건물은 건너뛰고 다음 건물로 (사용자 결정 2026-12-26, 자리가 없는 건물 하나에 막혀 건설이 멈추던 것).
+            // 자리 찾기가 비싸므로 다른 조건이 다 맞을 때만, 한 판단에 종류마다 한 번만 찾는다
+            var sites = new Dictionary<BuildingKind, bool>();
+            bool Site(BuildingKind k)
+            {
+                if (!sites.TryGetValue(k, out bool found)) sites[k] = found = FindSpot(k, home) != null;
+                return found;
+            }
             if (lumber == 0 && barracks > 0 && Site(BuildingKind.LumberCamp)) return BuildingKind.LumberCamp;   // 모두 부서졌으면 무엇보다 먼저
             if (barracks < BarracksBeforeStable)   // 병영이 둘이면 초반은 끝났다
                 for (int i = 0; i < Opening.Length; i++)
@@ -313,18 +317,18 @@ namespace PJ1.Simulation
                     var k = Opening[i];
                     int turn = 1;
                     for (int j = 0; j < i; j++) if (Opening[j] == k) turn++;
-                    if (Count(k) < turn && (BuildingCatalog.Of(k).Needs == null || Site(k))) return k;
+                    if (Count(k) < turn && Site(k)) return k;
                 }
             if (lumber < MinLumberCamps && Site(BuildingKind.LumberCamp)) return BuildingKind.LumberCamp;   // 부서진 벌목장부터 채운다
-            if (lodges < 2) return BuildingKind.Lodge;
-            if (economy.Food >= economy.Capacity * 0.9f && stores < MaxStorehouses) return BuildingKind.Storehouse;
-            if (barracks >= BarracksBeforeStable && Count(BuildingKind.Stable) < MaxStables) return BuildingKind.Stable;
-            if (farms < 2 + 3 * barracks && farms < MaxFarms) return BuildingKind.Farm;
+            if (lodges < 2 && Site(BuildingKind.Lodge)) return BuildingKind.Lodge;
+            if (economy.Food >= economy.Capacity * 0.9f && stores < MaxStorehouses && Site(BuildingKind.Storehouse)) return BuildingKind.Storehouse;
+            if (barracks >= BarracksBeforeStable && Count(BuildingKind.Stable) < MaxStables && Site(BuildingKind.Stable)) return BuildingKind.Stable;
+            if (farms < 2 + 3 * barracks && farms < MaxFarms && Site(BuildingKind.Farm)) return BuildingKind.Farm;
             if (lumber < math.min(1 + barracks, MaxLumberCamps) && Site(BuildingKind.LumberCamp)) return BuildingKind.LumberCamp;
-            if (barracks < BarracksLimit) return BuildingKind.Barracks;
+            if (barracks < BarracksLimit && Site(BuildingKind.Barracks)) return BuildingKind.Barracks;
             if (quarries < MaxQuarries && Site(BuildingKind.Quarry)) return BuildingKind.Quarry;
-            if (lodges < EconomyRules.MaxLodges) return BuildingKind.Lodge;
-            if (farms < MaxFarms) return BuildingKind.Farm;
+            if (lodges < EconomyRules.MaxLodges && Site(BuildingKind.Lodge)) return BuildingKind.Lodge;
+            if (farms < MaxFarms && Site(BuildingKind.Farm)) return BuildingKind.Farm;
             return null;
         }
 
@@ -380,7 +384,7 @@ namespace PJ1.Simulation
                 {
                     float a = i * math.PI * 2f / 16f + r * 0.1f;
                     var p = home + new float2(math.cos(a), math.sin(a)) * r;
-                    if (_world.CanPlace(Team, kind, p) != PlaceResult.Ok) continue;
+                    if (!SiteOk(_world.CanPlace(Team, kind, p))) continue;   // 비용은 보지 않는다 (모자라면 부른 쪽이 기다린다)
                     if (!_world.ResourceNear(ResourceKind.Wood, p, keep) && !_world.ResourceNear(ResourceKind.Stone, p, keep)) return p;
                     beside ??= p;
                 }

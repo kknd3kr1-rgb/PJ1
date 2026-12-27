@@ -127,23 +127,23 @@ namespace PJ1.Simulation
             {
                 if (!squad.Starving || squad.Count == 0) { _starving.Remove(squad.Index); continue; }
                 if (_starving.Add(squad.Index) && !silent && _field.SquadCenter(squad) is float2 center)
-                    Raise(AlertKind.SquadStarving, center, $"{SquadName(squad.Index)} 부대가 굶주리기 시작했습니다");
+                    Raise(AlertKind.SquadStarving, center, Lang.F($"{SquadName(squad.Index)} 부대가 굶주리기 시작했습니다"));
             }
         }
 
         void CheckHits()
         {
-            if (_hitBase is float2 home) Raise(AlertKind.BaseAttacked, home, "본진이 공격받고 있습니다");
+            if (_hitBase is float2 home) Raise(AlertKind.BaseAttacked, home, Lang.T("본진이 공격받고 있습니다"));
             foreach (var b in _hitBuildings)
                 if (_field.IsBuilding(b))
-                    Raise(AlertKind.BuildingAttacked, _field.PositionOf(b), $"{BuildingCatalog.Of(_field.BuildingOf(b).Kind).Name}: 공격받고 있습니다");
+                    Raise(AlertKind.BuildingAttacked, _field.PositionOf(b), Lang.F($"{BuildingCatalog.Of(_field.BuildingOf(b).Kind).Name}: 공격받고 있습니다"));
             float now = Now;
             foreach (var kv in _hitSquads)
             {
                 // 교전 "시작"만: 이어지는 싸움은 다른 구역으로 옮겨 가도 다시 알리지 않는다
                 bool started = !_squadHit.TryGetValue(kv.Key, out float last) || now - last >= RepeatSeconds;
                 _squadHit[kv.Key] = now;
-                if (started) Raise(AlertKind.SquadEngaged, kv.Value, $"{SquadName(kv.Key)} 부대가 교전을 시작했습니다");
+                if (started) Raise(AlertKind.SquadEngaged, kv.Value, Lang.F($"{SquadName(kv.Key)} 부대가 교전을 시작했습니다"));
             }
             _hitBase = null;
             _hitBuildings.Clear();
@@ -172,9 +172,9 @@ namespace PJ1.Simulation
                 _buildings[entity] = state;
                 if (silent || !known) continue;   // 처음 본 건물 (점령한 성 등) 은 지금 상태만 적는다
                 string name = BuildingCatalog.Of(b.Kind).Name;
-                if (state.Complete && !old.Complete) Raise(AlertKind.BuildingDone, position, $"{name} 완성");
-                if (state.Cut && !old.Cut) Raise(AlertKind.SupplyCut, position, $"{name}: 보급망에서 끊겼습니다");
-                if (old.Training && !state.Training) Raise(AlertKind.TrainingDone, position, $"{name}: 훈련 완료");
+                if (state.Complete && !old.Complete) Raise(AlertKind.BuildingDone, position, Lang.F($"{name} 완성"));
+                if (state.Cut && !old.Cut) Raise(AlertKind.SupplyCut, position, Lang.F($"{name}: 보급망에서 끊겼습니다"));
+                if (old.Training && !state.Training) Raise(AlertKind.TrainingDone, position, Lang.F($"{name}: 훈련 완료"));
             }
             if (_buildings.Count == alive.Count) return;
             var gone = new List<Entity>();

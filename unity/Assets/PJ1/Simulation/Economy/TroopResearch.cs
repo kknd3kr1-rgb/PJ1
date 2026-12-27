@@ -33,10 +33,10 @@ namespace PJ1.Simulation
 
         public static string Name(FormationRole group) => group switch
         {
-            FormationRole.Melee => "보병",
-            FormationRole.Cavalry => "기병",
-            FormationRole.Ranged => "궁병",
-            _ => "지원",
+            FormationRole.Melee => Lang.T("보병"),
+            FormationRole.Cavalry => Lang.T("기병"),
+            FormationRole.Ranged => Lang.T("궁병", "class"),
+            _ => Lang.T("지원"),
         };
     }
 

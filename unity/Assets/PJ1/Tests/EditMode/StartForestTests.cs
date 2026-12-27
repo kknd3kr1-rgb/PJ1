@@ -54,7 +54,7 @@ namespace PJ1.Tests
         [Test]
         public void 숲이_가까운_자리는_맵이_바뀌지_않는다()
         {
-            var zones = new[] { (new float2(-153.6f, 153.6f), 30f), (new float2(153.6f, -153.6f), 30f) };
+            var zones = new[] { (new float2(-153.6f, 153.6f), PlaySession.StartFlatRadius), (new float2(153.6f, -153.6f), PlaySession.StartFlatRadius) };
             int untouchedSeeds = 0;
             for (int seed = 1; seed <= 6; seed++)
             {

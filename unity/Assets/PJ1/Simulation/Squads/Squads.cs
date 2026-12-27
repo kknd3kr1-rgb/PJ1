@@ -52,11 +52,11 @@ namespace PJ1.Simulation
         /// <summary>문제가 없으면 null, 있으면 이유.</summary>
         public string Validate()
         {
-            if (string.IsNullOrWhiteSpace(Name)) return "이름이 비어 있음";
-            if (Slots.Any(s => s.Count < 0)) return "수가 음수인 칸이 있음";
-            if (Slots.Any(s => UnitCatalog.All.All(u => u.Key != s.UnitKey))) return "모르는 병종이 있음";
-            if (Total <= 0) return "병력이 0기";
-            if (Total > SquadRoster.MaxSquadSize) return $"합계 {Total}기가 최대 {SquadRoster.MaxSquadSize}기를 넘음";
+            if (string.IsNullOrWhiteSpace(Name)) return Lang.T("이름이 비어 있음");
+            if (Slots.Any(s => s.Count < 0)) return Lang.T("수가 음수인 칸이 있음");
+            if (Slots.Any(s => UnitCatalog.All.All(u => u.Key != s.UnitKey))) return Lang.T("모르는 병종이 있음");
+            if (Total <= 0) return Lang.T("병력이 0기");
+            if (Total > SquadRoster.MaxSquadSize) return Lang.F($"합계 {Total}기가 최대 {SquadRoster.MaxSquadSize}기를 넘음");
             return null;
         }
 

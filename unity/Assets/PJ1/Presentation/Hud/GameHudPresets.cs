@@ -54,7 +54,7 @@ namespace PJ1.Presentation
                 n++;
             }
             _presetDraft = null;
-            if (n > 0) Notice($"부대 프리셋 {n}개 적용");
+            if (n > 0) Notice(Lang.F($"부대 프리셋 {n}개 적용"));
             return n;
         }
 
@@ -66,14 +66,14 @@ namespace PJ1.Presentation
             float edge = 5f * Scale;   // 뒤의 유닛·카드가 비쳐 글자를 가리지 않게 안쪽을 한 번 더 어둡게
             Fill(new Rect(r.x + edge, r.y + edge, r.width - 2f * edge, r.height - 2f * edge), HudArt.Gui(new Color(0.09f, 0.07f, 0.05f, 0.85f)));
             float pad = 16f * Scale, bh = 34f * Scale, bw = 110f * Scale;
-            GUI.Label(new Rect(r.x + pad, r.y + 8f * Scale, r.width - 2f * pad, 28f * Scale), "부대 프리셋 (P)   적용하면 자리가 없는 부대원은 다른 부대나 대기로 옮겨집니다", _label);
+            GUI.Label(new Rect(r.x + pad, r.y + 8f * Scale, r.width - 2f * pad, 28f * Scale), Lang.T("부대 프리셋 (P)   적용하면 자리가 없는 부대원은 다른 부대나 대기로 옮겨집니다"), _label);
             int changed = _presetPanel.Draw(new Rect(r.x + pad, r.y + 42f * Scale, r.width - 2f * pad, r.height - 58f * Scale - bh), _presetDraft, Scale);
             if (changed >= 0) _presetChanged[changed] = true;
             float y = r.yMax - bh - 8f * Scale;
             GUI.enabled = _presetChanged.Any(c => c);
-            if (GUI.Button(new Rect(r.xMax - pad - 2f * bw - 8f * Scale, y, bw, bh), "적용")) ApplyPresets();
+            if (GUI.Button(new Rect(r.xMax - pad - 2f * bw - 8f * Scale, y, bw, bh), Lang.T("적용"))) ApplyPresets();
             GUI.enabled = true;
-            if (GUI.Button(new Rect(r.xMax - pad - bw, y, bw, bh), "닫기")) _presetDraft = null;
+            if (GUI.Button(new Rect(r.xMax - pad - bw, y, bw, bh), Lang.T("닫기"))) _presetDraft = null;
         }
     }
 }

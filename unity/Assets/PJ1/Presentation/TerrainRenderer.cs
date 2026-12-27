@@ -117,17 +117,30 @@ namespace PJ1.Presentation
 
         private static bool IsRoad(TerrainType t) => t is TerrainType.DirtRoad or TerrainType.PavedRoad;
 
+        /// <summary>지형을 한 번에 만든다.</summary>
         public void Build(TerrainMap map)
+        {
+            var steps = BuildSteps(map, spread: false);
+            while (steps.MoveNext()) { }
+        }
+
+        /// <summary>
+        /// <see cref="Build"/> 와 같은 일을 같은 순서로 하며, 한 걸음마다 진행 정도(0~1)와 다음에 할 일을 내놓는다.
+        /// spread 면 그림자를 굽는 동안에도(작업 스레드) 내놓아 로딩 화면이 멈추지 않는다. 끝날 때까지 Update 는 아무 일도 하지 않는다 (_snapshot 이 빈 동안).
+        /// </summary>
+        public IEnumerator<(float Progress, string Text)> BuildSteps(TerrainMap map, bool spread)
         {
             Map = map;
             var sw = System.Diagnostics.Stopwatch.StartNew();
             BuildHeights();
             long tHeights = sw.ElapsedMilliseconds;
+            yield return (0.15f, Lang.T("땅 색 칠하기"));
 
             var shader = Resources.Load<Shader>("PJ1/Terrain");
             _material = new Material(shader) { name = "PJ1 Terrain" };
             _material.SetTexture("_CellTex", _cellTex = BuildCellTexture());
             _material.SetTexture("_RoadTex", _roadTex = BuildRoadTexture());
+            yield return (0.25f, Lang.T("물가 그리기"));
             _material.SetTexture("_TypeTex", _typeTex = BuildTypeTexture());
             _material.SetTexture("_WaterTex", _waterTex = BuildWaterTexture());
             _material.SetFloat("_WaterRange", WaterFieldRange);
@@ -156,12 +169,17 @@ namespace PJ1.Presentation
             Shader.SetGlobalTexture("_PJ1FogTex", _fogTexture);
             Shader.SetGlobalVector("_PJ1MapHalf", new Vector4(map.HalfWidth, map.HalfHeight));
             long tTex = sw.ElapsedMilliseconds;
+            yield return (0.4f, Lang.T("땅 모양 만들기"));
 
             BuildChunks();
             long tMesh = sw.ElapsedMilliseconds;
+            yield return (0.5f, Lang.T("햇빛과 그림자 그리기"));
             _shadows?.Dispose();
             _shadows = new TerrainShadows(map);
-            _shadows.BakeAll(_corner, null);   // 시작할 땐 나무가 모두 서 있다 (벤 나무는 Update 가 1초마다 살핀다)
+            _shadows.BeginAll(_corner, null);
+            for (float t0 = Time.realtimeSinceStartup; spread && !_shadows.AllReady;)   // 막대는 보통 0.6초 걸리는 것에 맞춘 어림
+                yield return (1f - 0.5f * math.exp(-(Time.realtimeSinceStartup - t0) / 0.4f), Lang.T("햇빛과 그림자 그리기"));
+            _shadows.FinishAll(null);   // 시작할 땐 나무가 모두 서 있다 (벤 나무는 Update 가 1초마다 살핀다)
             _material.SetTexture("_ShadowTex", _shadows.Texture);
             _snapshot = new ushort[map.Width * map.Height];
             for (int y = 0; y < map.Height; y++)

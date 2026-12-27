@@ -119,21 +119,22 @@ namespace PJ1.Simulation
     {
         public readonly int Id;
         public readonly string Key;
-        public readonly string Name;
+        public string Name => Lang.T(_name);
         public readonly UnitStats Stats;
 
         /// <summary>표시용 강점·약점 설명.</summary>
-        public readonly string Strength;
-        public readonly string Weakness;
+        public string Strength => Lang.T(_strength);
+        public string Weakness => Lang.T(_weakness);
+        private readonly string _name, _strength, _weakness;
 
         public UnitType(int id, string key, string name, UnitStats stats, string strength, string weakness)
         {
             Id = id;
             Key = key;
-            Name = name;
+            _name = name;
             Stats = stats;
-            Strength = strength;
-            Weakness = weakness;
+            _strength = strength;
+            _weakness = weakness;
         }
 
         public override string ToString() => Name;

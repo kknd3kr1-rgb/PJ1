@@ -21,6 +21,14 @@ namespace PJ1.Presentation
             return _cache[type.Id] = Draw(type);
         }
 
+        /// <summary>그려 둔 아이콘을 버린다 (팀 색이 바뀌었을 때). 다음에 쓸 때 다시 그린다.</summary>
+        public static void Clear()
+        {
+            foreach (var t in _cache.Values)
+                if (t != null) Destroy(t);
+            _cache.Clear();
+        }
+
         private static Texture2D Draw(UnitType type)
         {
             _portrait ??= new UnitPortrait(Size, Size);

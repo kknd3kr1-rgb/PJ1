@@ -16,7 +16,7 @@ namespace PJ1.Simulation
         /// <summary>수레의 병종 번호 (-1 은 능력치로만 만든 시험용 유닛).</summary>
         public const int TypeId = -2;
 
-        public const string Name = "보급 수레";
+        public static string Name => Lang.T("보급 수레");
 
         /// <summary>싣는 식량.</summary>
         public const float Capacity = 100f;

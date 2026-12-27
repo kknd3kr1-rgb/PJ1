@@ -190,8 +190,8 @@ namespace PJ1.EditorTools
 
             // 미니맵 클릭: 왼쪽 위 1/4 지점 → 화면이 그 지면으로
             var ground = hud.MinimapClick(new float2(0.25f, 0.75f));
-            Check(math.distance(rts.Focus.xz, ground) < 0.5f && ground.x < 0 && ground.y > 0,
-                $"미니맵 클릭으로 화면 이동 (지면 {ground}, 카메라 초점 {rts.Focus.xz})");
+            Check(math.distance(rts.Destination, ground) < 0.5f && ground.x < 0 && ground.y > 0,
+                $"미니맵 클릭으로 화면 이동 (지면 {ground}, 카메라 목적지 {rts.Destination})");
             rts.CenterOn(game.Session.StartOf(game.PlayerTeam));
 
             // 오른쪽 클릭 두 번 = 화면 회전 정방향으로. 느린 두 번·먼 두 번은 되돌리지 않는다
@@ -234,7 +234,7 @@ namespace PJ1.EditorTools
             Check(!moved && selection.Selected.Count == all, $"1 로 부대 선택 ({selection.Selected.Count}기, 화면은 그대로)");
             moved = groups.Recall(0, additive: false, now: 100.2f);
             var center = groups.Group(0).Aggregate(float2.zero, (s, e) => s + field.PositionOf(e)) / all;
-            Check(moved && math.distance(rts.Focus.xz, center) < 1f, $"1 을 두 번 누르면 그 부대로 화면 이동 (초점 {rts.Focus.xz}, 부대 중심 {center})");
+            Check(moved && math.distance(rts.Destination, center) < 1f, $"1 을 두 번 누르면 그 부대로 화면 이동 (목적지 {rts.Destination}, 부대 중심 {center})");
             groups.Recall(1, additive: true, now: 101f);
             Check(selection.Selected.Count == all, "Shift+2 로 더하기 (겹치는 유닛은 한 번만)");
 

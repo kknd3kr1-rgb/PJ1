@@ -17,16 +17,25 @@ namespace PJ1.Presentation
     {
         /// <summary>게임 이름 (정해지면 바꾼다).</summary>
         public const string GameTitle = "PJ1";
-        public const string Subtitle = "대규모 전투 실시간 전략";
-        public const string Version = "개발판 0.1";
+        public static string Subtitle => Lang.T("대규모 전투 실시간 전략");
+        public static string Version => Lang.T("개발판 0.1");
 
         private enum Page { Boot, Title, Setup, Skins, Presets, Credits, Load, Achievements, Loading }
 
         private Page _page = Page.Boot;
         private Camera _cam;
         private float _bootProgress;
-        private string _bootText = "시작하는 중";
-        private float _fade;   // 화면이 바뀔 때 검은 막이 걷히는 정도 (1 → 0)
+        private string _bootText = Lang.T("시작하는 중");
+        private const float ShowSeconds = 0.2f;
+        private float _show = 1f;      // 새 화면 내용이 나타난 정도 (0 → 1). 배경은 그대로 두고 어둡기만 이어서 바뀐다
+        private float _dimFrom;        // 바뀌기 전 배경 어둡기
+        private bool _titleStays;      // 첫 화면 ↔ 게임 설정: 제목과 행군 행렬은 그대로
+        private float _loadProgress;   // 게임 준비 (로딩 화면 막대)
+        private string _loadText = "";
+
+        private static bool HasTitle(Page p) => p is Page.Title or Page.Setup;
+        private static float DimOf(Page p) => HasTitle(p) ? 0f : p == Page.Boot ? 0.75f : 0.45f;
+        private float Dim => Mathf.Lerp(_dimFrom, DimOf(_page), _show);
 
         private Texture2D _backdrop, _white;
         private UnitPortrait _lineup, _portrait;
@@ -76,32 +85,32 @@ namespace PJ1.Presentation
             }
             _white = Texture2D.whiteTexture;
             UnitPortrait.ClearFog();
-            Step(0.1f, "화면 준비");
+            Step(0.1f, Lang.T("화면 준비"));
             yield return null;   // 로딩 화면을 먼저 한 번 그린다
             if (CaptureMode.MenuRequested)
             {
                 System.IO.Directory.CreateDirectory(CaptureMode.Folder);
-                Step(0.4f, "스킨 불러오기");
+                Step(0.4f, Lang.T("스킨 불러오기"));
                 yield return new WaitForSecondsRealtime(0.3f);
                 ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(CaptureMode.Folder, "boot.png"));
                 yield return null;
             }
 
             LoadBackdrop();
-            Step(0.35f, "스킨 불러오기");
+            Step(0.35f, Lang.T("스킨 불러오기"));
             yield return null;
 
             var skins = SkinSettings.Player;
-            Step(0.55f, "병종 모양 만들기");
+            Step(0.55f, Lang.T("병종 모양 만들기"));
             yield return null;
             for (int i = 0; i < UnitCatalog.All.Count; i++) MeshFor(i, skins[i]);
 
-            Step(0.85f, "미리보기 준비");
+            Step(0.85f, Lang.T("미리보기 준비"));
             yield return null;
             _lineup = new UnitPortrait(1920, 600);
             _portrait = new UnitPortrait(768, 768);
 
-            Step(1f, "완료");
+            Step(1f, Lang.T("완료"));
             while (Time.realtimeSinceStartup - t0 < 0.9f) yield return null;   // 로딩 화면이 깜빡이고 사라지지 않게 잠깐 둔다
             Go(Page.Title);
             if (CaptureMode.MenuRequested) StartCoroutine(CaptureTour());
@@ -151,6 +160,9 @@ namespace PJ1.Presentation
         private void Go(Page page)
         {
             if (_page == Page.Skins && page != Page.Skins && _dirty) { SkinSettings.Save(); _dirty = false; }
+            _dimFrom = Dim;
+            _titleStays = HasTitle(_page) && HasTitle(page);
+            _show = 0f;
             _page = page;
             if (page == Page.Title)
             {
@@ -160,7 +172,6 @@ namespace PJ1.Presentation
             }
             if (page == Page.Achievements) _achievementRows = AchievementRow.All(AchievementStore.Record);
             if (page == Page.Load) { _saves.Open(saving: false, _loadError); _loadError = null; }
-            _fade = 1f;
             if (CaptureMode.MenuRequested) Debug.Log($"[메뉴] 화면 {page} ({Time.realtimeSinceStartup:F1}초)");
         }
 
@@ -180,7 +191,7 @@ namespace PJ1.Presentation
 
         private void Update()
         {
-            _fade = Mathf.Max(0f, _fade - Time.unscaledDeltaTime * 3f);
+            _show = Mathf.Min(1f, _show + Mathf.Min(Time.unscaledDeltaTime, FadeState.MaxStep) / ShowSeconds);
             if (Keyboard.current != null && !KeyBindings.Capturing && Keyboard.current.escapeKey.wasPressedThisFrame)
             {
                 if (_page == Page.Title && OptionsMenu.IsOpen) OptionsMenu.Toggle();
@@ -235,9 +246,7 @@ namespace PJ1.Presentation
         {
             _tip = Tips[UnityEngine.Random.Range(0, Tips.Length)];
             _continuing = true;
-            Go(Page.Loading);
-            yield return null;
-            yield return null;
+            yield return ShowLoading(Lang.T("저장 불러오기"));
             var session = slot == null ? SaveFiles.LoadNewest(out _loadError) : SaveFiles.Load(slot, out _loadError);
             if (session == null)
             {
@@ -245,22 +254,46 @@ namespace PJ1.Presentation
                 Go(slot == null ? Page.Title : Page.Load);
                 yield break;
             }
-            PresentationBootstrap.StartGame(_cam, null, session);
-            Destroy(gameObject);
+            yield return Prepare(null, session, guided: false);
         }
         private bool _continuing;
 
         private IEnumerator StartGameRoutine(bool guided = false)
         {
             _tip = Tips[UnityEngine.Random.Range(0, Tips.Length)];
-            Go(Page.Loading);
-            yield return null;   // 로딩 화면을 그린 뒤
-            yield return null;
+            yield return ShowLoading(Lang.T("전장 만들기"));
             if (CaptureMode.MenuRequested) yield return new WaitForSecondsRealtime(0.6f);   // 캡처가 로딩 화면을 찍을 틈
             var options = guided ? FirstGameOptions() : SetupOptions();
             Debug.Log($"[메뉴] 게임 시작: 팀 {options.Teams}, 팀당 {options.UnitsPerTeam}기, 지도 {options.Seed}{(guided ? ", 첫 게임 안내" : "")}");
-            var game = PresentationBootstrap.StartGame(_cam, options);
-            if (guided) GuideOverlay.Attach(game);
+            yield return Prepare(options, null, guided);
+        }
+
+        /// <summary>로딩 화면을 다 나타나게 한다. 준비를 시작하면 화면이 멈추므로 그 전에 보여야 한다.</summary>
+        private IEnumerator ShowLoading(string text)
+        {
+            _loadProgress = 0.03f;
+            _loadText = text;
+            Go(Page.Loading);
+            while (_show < 1f) yield return null;
+            yield return null;   // 다 나타난 모습을 한 번 그린 뒤
+        }
+
+        /// <summary>판을 나누어 차리며 진행을 보이고, 어두워졌다가 전장이 밝아지게 잇는다.</summary>
+        private IEnumerator Prepare(PlaySession.Options options, PlaySession loaded, bool guided)
+        {
+            var steps = PresentationBootstrap.StartSteps(_cam, options, loaded, spread: true);
+            while (steps.MoveNext())
+            {
+                (_loadProgress, _loadText) = steps.Current;
+                yield return null;
+            }
+            (_loadProgress, _loadText) = (1f, Lang.T("완료"));
+            bool black = false;
+            ScreenFade.Out(() => black = true);
+            while (!black) yield return null;
+            PresentationBootstrap.Begin(PlayGame.Current);
+            if (guided) GuideOverlay.Attach(PlayGame.Current);
+            ScreenFade.In(holdFrames: 3);   // 처음 몇 프레임은 HUD·그림자 준비로 느리다
             Destroy(gameObject);
         }
 
@@ -276,7 +309,7 @@ namespace PJ1.Presentation
 
         // ── 그리기 ───────────────────────────────────────────
 
-        private float S => Mathf.Clamp(GameHud.ScreenHeight / 1080f, 0.75f, 2f);
+        private float S => AccessibilityOptions.MenuScale(GameHud.ScreenWidth, GameHud.ScreenHeight, _page == Page.Credits ? 960f : 860f);   // 만든 이 화면은 글이 길다
         private GUIStyle _title, _sub, _label, _small, _button, _big, _arrow, _listItem, _listOn, _header;
         private float _styleScale;
 
@@ -309,7 +342,8 @@ namespace PJ1.Presentation
         {
             Styles();
             float w = GameHud.ScreenWidth, h = GameHud.ScreenHeight;   // 미리보기 도구가 크기를 바꿀 수 있게 HUD 와 같은 값
-            DrawBackdrop(w, h, _page == Page.Title || _page == Page.Setup ? 0f : 0.45f);
+            DrawBackdrop(w, h, Dim);
+            GUI.color = new Color(1f, 1f, 1f, _show);
             switch (_page)
             {
                 case Page.Boot: DrawBoot(w, h); break;
@@ -318,7 +352,7 @@ namespace PJ1.Presentation
                     DrawTitle(w, h, true);
                     GUI.enabled = true;
                     break;
-                case Page.Setup: DrawTitle(w, h, false); DrawSetup(w, h); break;
+                case Page.Setup: DrawTitle(w, h, false); GUI.color = new Color(1f, 1f, 1f, _show); DrawSetup(w, h); break;
                 case Page.Skins: DrawSkins(w, h); break;
                 case Page.Presets: DrawPresets(w, h); break;
                 case Page.Credits: DrawCredits(w, h); break;
@@ -326,12 +360,13 @@ namespace PJ1.Presentation
                 case Page.Achievements: DrawAchievements(w, h); break;
                 case Page.Loading: DrawLoading(w, h); break;
             }
-            if (_fade > 0f) Fill(new Rect(0, 0, w, h), new Color(0, 0, 0, _fade));
+            GUI.color = Color.white;
         }
 
         private void Fill(Rect r, Color c)
         {
             var old = GUI.color;
+            c.a *= old.a;   // 화면이 나타나는 중이면 함께 옅게
             GUI.color = HudArt.Gui(c);
             GUI.DrawTexture(r, _white);
             GUI.color = old;
@@ -346,10 +381,9 @@ namespace PJ1.Presentation
 
         private void DrawBoot(float w, float h)
         {
-            Fill(new Rect(0, 0, w, h), new Color(0, 0, 0, 0.55f));
             GUI.Label(new Rect(0, h * 0.36f, w, 140 * S), GameTitle, new GUIStyle(_title) { alignment = TextAnchor.UpperCenter });
             ProgressBar(new Rect(w * 0.3f, h * 0.62f, w * 0.4f, 10 * S), _bootProgress);
-            GUI.Label(new Rect(w * 0.3f, h * 0.62f + 16 * S, w * 0.4f, 30 * S), $"불러오는 중… {_bootText}", new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter });
+            GUI.Label(new Rect(w * 0.3f, h * 0.62f + 16 * S, w * 0.4f, 30 * S), Lang.F($"불러오는 중… {_bootText}"), new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter });
         }
 
         private void ProgressBar(Rect r, float v)
@@ -360,6 +394,7 @@ namespace PJ1.Presentation
 
         private void DrawTitle(float w, float h, bool menu)
         {
+            if (_titleStays) GUI.color = Color.white;
             // 아래쪽 행군 행렬 (투명 바탕 렌더 텍스처를 겹친다)
             if (_lineup != null)
             {
@@ -371,28 +406,31 @@ namespace PJ1.Presentation
             Shadowed(new Rect(x + 6 * S, y + 128 * S, w, 40 * S), Subtitle, _sub);
             GUI.Label(new Rect(w - 260 * S, h - 40 * S, 240 * S, 30 * S), Version, new GUIStyle(_small) { alignment = TextAnchor.MiddleRight });
             if (!menu) return;
+            GUI.color = new Color(1f, 1f, 1f, _show);
 
             float bw = 330 * S, bh = 58 * S, by = y + 230 * S, gap = 14 * S;
+            if (CrashLog.PreviousRunCrashed)   // 지난 실행이 비정상 종료됨 (오류 기록은 저장 폴더의 Logs)
+                Note(new Rect(x, by - 52 * S, 900 * S, 40 * S), _saveInfo != null ? Lang.T("지난번에 게임이 비정상 종료되었습니다. 이어하기로 마지막 저장을 열 수 있습니다.") : Lang.T("지난번에 게임이 비정상 종료되었습니다."));
             if (_saveInfo != null)   // 열 수 있는 저장이 있을 때만 맨 위에
             {
-                if (GUI.Button(new Rect(x, by, bw, bh), "이어하기", _button)) StartCoroutine(ContinueRoutine());
+                if (GUI.Button(new Rect(x, by, bw, bh), Lang.T("이어하기"), _button)) StartCoroutine(ContinueRoutine());
                 Note(new Rect(x + bw + 16 * S, by, 700 * S, bh), _loadError ?? _saveInfo);
                 by += bh + gap;
             }
             if (_hasSaves)
             {
-                if (GUI.Button(new Rect(x, by, bw, bh), "불러오기", _button)) Go(Page.Load);
+                if (GUI.Button(new Rect(x, by, bw, bh), Lang.T("불러오기"), _button)) Go(Page.Load);
                 by += bh + gap;
             }
-            if (GUI.Button(new Rect(x, by, bw, bh), "처음 하기", _button)) StartCoroutine(StartGameRoutine(guided: true));   // 쉬움 AI 1팀 + 할 일 안내 (13-9)
+            if (GUI.Button(new Rect(x, by, bw, bh), Lang.T("처음 하기"), _button)) StartCoroutine(StartGameRoutine(guided: true));   // 쉬움 AI 1팀 + 할 일 안내 (13-9)
             by += bh + gap;
-            if (GUI.Button(new Rect(x, by, bw, bh), "게임 시작", _button)) Go(Page.Setup);
+            if (GUI.Button(new Rect(x, by, bw, bh), Lang.T("게임 시작"), _button)) Go(Page.Setup);
             float half = (bw - gap) / 2f;
-            if (GUI.Button(new Rect(x, by + (bh + gap), half, bh), "병종 스킨", _button)) Go(Page.Skins);
-            if (GUI.Button(new Rect(x + half + gap, by + (bh + gap), half, bh), "도전과제", _button)) Go(Page.Achievements);
-            if (GUI.Button(new Rect(x, by + 2 * (bh + gap), half, bh), "옵션", _button)) OptionsMenu.Toggle();
-            if (GUI.Button(new Rect(x + half + gap, by + 2 * (bh + gap), half, bh), "만든 이", _button)) Go(Page.Credits);
-            if (GUI.Button(new Rect(x, by + 3 * (bh + gap), bw, bh), "종료", _button)) Quit();
+            if (GUI.Button(new Rect(x, by + (bh + gap), half, bh), Lang.T("병종 스킨"), _button)) Go(Page.Skins);
+            if (GUI.Button(new Rect(x + half + gap, by + (bh + gap), half, bh), Lang.T("도전과제"), _button)) Go(Page.Achievements);
+            if (GUI.Button(new Rect(x, by + 2 * (bh + gap), half, bh), Lang.T("옵션"), _button)) OptionsMenu.Toggle();
+            if (GUI.Button(new Rect(x + half + gap, by + 2 * (bh + gap), half, bh), Lang.T("만든 이"), _button)) Go(Page.Credits);
+            if (GUI.Button(new Rect(x, by + 3 * (bh + gap), bw, bh), Lang.T("종료"), _button)) Quit();
         }
 
         /// <summary>배경 그림 위에 바로 뜨는 설명: 글자만큼 어두운 판을 깐다. 길면(저장을 못 연 까닭) 여러 줄로.</summary>
@@ -412,7 +450,7 @@ namespace PJ1.Presentation
         {
             Panel(r);
             GUI.Label(new Rect(r.x + 30 * S, r.y + 16 * S, r.width - 60 * S, 44 * S), title, new GUIStyle(_big) { alignment = TextAnchor.MiddleLeft });
-            if (GUI.Button(Foot(r, 0), "뒤로", _button)) Back();
+            if (GUI.Button(Foot(r, 0), Lang.T("뒤로"), _button)) Back();
         }
 
         /// <summary>창 아래 단추 자리: 0 = 왼쪽 끝("뒤로"), 1 = 오른쪽 끝(주된 단추), 2 = 그 왼쪽.</summary>
@@ -426,7 +464,7 @@ namespace PJ1.Presentation
         private void DrawLoad(float w, float h)
         {
             var r = new Rect(90 * S, 60 * S, Mathf.Min(1130 * S, w - 180 * S), h - 120 * S);
-            Window(r, "불러오기");
+            Window(r, Lang.T("불러오기"));
             var area = new Rect(r.x + 30 * S, r.y + 76 * S, r.width - 60 * S, r.height - 76 * S - 94 * S);
             var open = _saves.Draw(area, slot => Foot(r, slot), S, null);
             if (open != null) StartCoroutine(ContinueRoutine(open));
@@ -436,7 +474,7 @@ namespace PJ1.Presentation
         private void DrawAchievements(float w, float h)
         {
             var r = new Rect(90 * S, 60 * S, Mathf.Min(1300 * S, w - 180 * S), h - 120 * S);
-            Window(r, "도전과제");
+            Window(r, Lang.T("도전과제"));
             _achievements.Draw(new Rect(r.x + 30 * S, r.y + 24 * S, r.width - 60 * S, r.height - 24 * S - 94 * S), _achievementRows, S);
         }
 
@@ -444,7 +482,7 @@ namespace PJ1.Presentation
         private void DrawCredits(float w, float h)
         {
             var r = new Rect(90 * S, 60 * S, Mathf.Min(1500 * S, w - 180 * S), h - 120 * S);
-            Window(r, "만든 이·라이선스");
+            Window(r, Lang.T("만든 이·라이선스"));
             float x = r.x + 30 * S;
             var head = new GUIStyle(_label) { fontStyle = FontStyle.Bold, wordWrap = true };
             head.normal.textColor = new Color(1f, 0.85f, 0.5f);
@@ -453,7 +491,7 @@ namespace PJ1.Presentation
             float gap = 40 * S, cw = (r.width - 60 * S - gap) * 0.5f, top = r.y + 84 * S, y = top;
             for (int i = 0; i < Credits.Sections.Length; i++)
             {
-                var (title, words) = Credits.Sections[i];
+                string title = Lang.T(Credits.Sections[i].Title), words = Lang.T(Credits.Sections[i].Text);
                 if (i == Credits.RightColumn) { x += cw + gap; y = top; }
                 float hh = head.CalcHeight(new GUIContent(title), cw), th = text.CalcHeight(new GUIContent(words), cw);
                 GUI.Label(new Rect(x, y, cw, hh), title, head);
@@ -485,7 +523,7 @@ namespace PJ1.Presentation
         private void DrawSetup(float w, float h)
         {
             var r = new Rect(90 * S, 270 * S, 1130 * S, 580 * S);
-            Window(r, "게임 설정");
+            Window(r, Lang.T("게임 설정"));
             float x = r.x + 30 * S, top = r.y + 20 * S, rowH = 50 * S, col = 550 * S;
             float y = top + 56 * S;
             Rect Row()
@@ -494,23 +532,23 @@ namespace PJ1.Presentation
                 y += rowH;
                 return row;
             }
-            _practice = Stepper(Row(), "게임 종류", _practice ? 1 : 0, 0, 1, v => v == 0 ? "본 게임" : "전투 연습") == 1;
-            if (_practice) _unitChoice = Stepper(Row(), "팀당 연습 병력", _unitChoice, 0, UnitChoices.Length - 1, v => $"{UnitChoices[v]:N0}기");
-            _teams = Stepper(Row(), "팀 수", _teams, 2, 4, v => $"{v}팀 (나 + AI {v - 1})");
-            _mapSize = Stepper(Row(), "맵 크기", _mapSize, 0, GameSetup.MapSizes.Length - 1, v => $"{(v == 0 ? "작게" : "보통")} ({GameSetup.MapSizes[v]}칸)");
-            _terrain = (TerrainStyle)Stepper(Row(), "지형", (int)_terrain, 0, 2, v => (TerrainStyle)v switch { TerrainStyle.Mountains => "산악", TerrainStyle.Plains => "평야", _ => "균형" });
-            _resources = ResourceOrder[Stepper(Row(), "시작 자원", Array.IndexOf(ResourceOrder, _resources), 0, 2, v => new[] { "적음", "보통", "많음" }[v])];
-            _pointVictory = Stepper(Row(), "요충지 점령 승리", _pointVictory ? 1 : 0, 0, 1, v => v == 0 ? "끔" : "켬 (절반 넘게 5분)") == 1;
+            _practice = Stepper(Row(), Lang.T("게임 종류"), _practice ? 1 : 0, 0, 1, v => v == 0 ? Lang.T("본 게임") : Lang.T("전투 연습")) == 1;
+            if (_practice) _unitChoice = Stepper(Row(), Lang.T("팀당 연습 병력"), _unitChoice, 0, UnitChoices.Length - 1, v => Lang.F($"{UnitChoices[v]:N0}기"));
+            _teams = Stepper(Row(), Lang.T("팀 수"), _teams, 2, 4, v => Lang.F($"{v}팀 (나 + AI {v - 1})"));
+            _mapSize = Stepper(Row(), Lang.T("맵 크기"), _mapSize, 0, GameSetup.MapSizes.Length - 1, v => Lang.F($"{(v == 0 ? Lang.T("작게") : Lang.T("보통"))} ({GameSetup.MapSizes[v]}칸)"));
+            _terrain = (TerrainStyle)Stepper(Row(), Lang.T("지형"), (int)_terrain, 0, 2, v => (TerrainStyle)v switch { TerrainStyle.Mountains => Lang.T("산악"), TerrainStyle.Plains => Lang.T("평야"), _ => Lang.T("균형") });
+            _resources = ResourceOrder[Stepper(Row(), Lang.T("시작 자원"), Array.IndexOf(ResourceOrder, _resources), 0, 2, v => new[] { Lang.T("적음"), Lang.T("보통"), Lang.T("많음") }[v])];
+            _pointVictory = Stepper(Row(), Lang.T("요충지 점령 승리"), _pointVictory ? 1 : 0, 0, 1, v => v == 0 ? Lang.T("끔") : Lang.T("켬 (절반 넘게 5분)")) == 1;
             var seedRow = Row();
-            GUI.Label(new Rect(x, seedRow.y, 200 * S, rowH), "지도 번호", _label);
+            GUI.Label(new Rect(x, seedRow.y, 200 * S, rowH), Lang.T("지도 번호"), _label);
             GUI.Label(new Rect(x + 230 * S, seedRow.y, 180 * S, rowH), _seed.ToString(), new GUIStyle(_label) { alignment = TextAnchor.MiddleCenter });
-            if (GUI.Button(new Rect(x + col - 130 * S, seedRow.y + 8 * S, 130 * S, rowH - 16 * S), "무작위", _arrow)) _seed = UnityEngine.Random.Range(1, 99999);
+            if (GUI.Button(new Rect(x + col - 130 * S, seedRow.y + 8 * S, 130 * S, rowH - 16 * S), Lang.T("무작위"), _arrow)) _seed = UnityEngine.Random.Range(1, 99999);
 
             DrawTeamRows(x + col + 40 * S, top + 56 * S, rowH);
 
-            if (GUI.Button(Foot(r, 1), "시작", _button)) StartCoroutine(StartGameRoutine());
+            if (GUI.Button(Foot(r, 1), Lang.T("시작"), _button)) StartCoroutine(StartGameRoutine());
             GUI.enabled = !_practice;   // 전투 연습은 시작 군대 구성을 그대로 쓴다
-            if (GUI.Button(Foot(r, 2), "부대 프리셋", _button)) Go(Page.Presets);
+            if (GUI.Button(Foot(r, 2), Lang.T("부대 프리셋"), _button)) Go(Page.Presets);
             GUI.enabled = true;
         }
 
@@ -520,9 +558,9 @@ namespace PJ1.Presentation
         private void DrawPresets(float w, float h)
         {
             var r = new Rect(90 * S, 60 * S, Mathf.Min(1200 * S, w - 180 * S), h - 120 * S);
-            Window(r, "부대 프리셋");
+            Window(r, Lang.T("부대 프리셋"));
             float x = r.x + 30 * S;
-            GUI.Label(new Rect(x, r.y + 60 * S, r.width - 60 * S, 30 * S), "새로 훈련한 병력이 앞 부대부터 여기 정한 병종과 수만큼 들어갑니다. 정하지 않은 부대는 아무 병종이나 받습니다.", _small);
+            GUI.Label(new Rect(x, r.y + 60 * S, r.width - 60 * S, 30 * S), Lang.T("새로 훈련한 병력이 앞 부대부터 여기 정한 병종과 수만큼 들어갑니다. 정하지 않은 부대는 아무 병종이나 받습니다."), _small);
             var body = new Rect(x, r.y + 104 * S, r.width - 60 * S, r.height - 200 * S);
             if (_presetPanel.Draw(body, SquadPresetSettings.Player, S) >= 0) SquadPresetSettings.Save();
         }
@@ -530,7 +568,7 @@ namespace PJ1.Presentation
         /// <summary>팀마다 한 줄: 색 네모(누르면 다른 팀이 쓰지 않는 다음 색), 이름, AI 난이도.</summary>
         private void DrawTeamRows(float x, float y, float rowH)
         {
-            GUI.Label(new Rect(x, y, 400 * S, rowH), "팀 색 (누르면 바뀜) · AI 난이도", _header);
+            GUI.Label(new Rect(x, y, 400 * S, rowH), Lang.T("팀 색 (누르면 바뀜) · AI 난이도"), _header);
             for (int t = 0; t < _teams; t++)
             {
                 y += rowH;
@@ -538,15 +576,15 @@ namespace PJ1.Presentation
                 Fill(swatch, new Color(0.66f, 0.52f, 0.3f));   // 청동 테두리
                 Fill(new Rect(swatch.x + 2f, swatch.y + 2f, swatch.width - 4f, swatch.height - 4f), UnitRenderer.Palette[_colors[t]].Color);
                 if (GUI.Button(swatch, GUIContent.none, GUIStyle.none)) NextColor(t);
-                string name = t == 0 ? "나" : $"AI {t}";
-                GUI.Label(new Rect(x + 56 * S, y, 130 * S, rowH), $"{name} · {UnitRenderer.Palette[_colors[t]].Name}", _label);
+                string name = t == 0 ? Lang.T("나") : $"AI {t}";
+                GUI.Label(new Rect(x + 56 * S, y, 130 * S, rowH), $"{name} · {Lang.T(UnitRenderer.Palette[_colors[t]].Name)}", _label);
                 if (t == 0) continue;
                 int at = Array.IndexOf(DifficultyOrder, _difficulties[t]);
                 float ax = x + 190 * S, aw = 44 * S, vw = 150 * S;
                 GUI.enabled = at > 0;
                 if (GUI.Button(new Rect(ax, y + 6 * S, aw, rowH - 12 * S), "◀", _arrow)) at--;
                 GUI.enabled = true;
-                GUI.Label(new Rect(ax + aw, y, vw, rowH), new[] { "쉬움", "보통", "어려움" }[at], new GUIStyle(_label) { alignment = TextAnchor.MiddleCenter });
+                GUI.Label(new Rect(ax + aw, y, vw, rowH), new[] { Lang.T("쉬움"), Lang.T("보통"), Lang.T("어려움") }[at], new GUIStyle(_label) { alignment = TextAnchor.MiddleCenter });
                 GUI.enabled = at < DifficultyOrder.Length - 1;
                 if (GUI.Button(new Rect(ax + aw + vw, y + 6 * S, aw, rowH - 12 * S), "▶", _arrow)) at++;
                 GUI.enabled = true;
@@ -614,8 +652,8 @@ namespace PJ1.Presentation
         private void DrawSkins(float w, float h)
         {
             float m = 40 * S;
-            GUI.Label(new Rect(m, 20 * S, w, 60 * S), "병종 스킨", new GUIStyle(_big) { alignment = TextAnchor.MiddleLeft });
-            GUI.Label(new Rect(m + 200 * S, 28 * S, w, 50 * S), "내 팀 병종의 모양을 부위별로 고릅니다. 갑옷은 병종의 갑옷 무게 안에서만 고를 수 있고, 팀 색은 항상 남습니다. 바꾼 모양은 저절로 저장됩니다.", _small);
+            GUI.Label(new Rect(m, 20 * S, w, 60 * S), Lang.T("병종 스킨"), new GUIStyle(_big) { alignment = TextAnchor.MiddleLeft });
+            GUI.Label(new Rect(m + 200 * S, 28 * S, w, 50 * S), Lang.T("내 팀 병종의 모양을 부위별로 고릅니다. 갑옷은 병종의 갑옷 무게 안에서만 고를 수 있고, 팀 색은 항상 남습니다. 바꾼 모양은 저절로 저장됩니다."), _small);
 
             // 왼쪽: 병종 목록
             var list = new Rect(m, 90 * S, 300 * S, h - 190 * S);
@@ -629,7 +667,7 @@ namespace PJ1.Presentation
                 UnitClass? cls = t.Stats.Class;
                 if (i == 0 || cls != last)
                 {
-                    string head = cls switch { UnitClass.Infantry => "보병", UnitClass.Archer => "궁병", _ => "기병" };
+                    string head = cls switch { UnitClass.Infantry => Lang.T("보병"), UnitClass.Archer => Lang.T("궁병", "class"), _ => Lang.T("기병") };
                     GUI.Label(new Rect(list.x + 14 * S, y, list.width, 24 * S), head, _header);
                     y += 24 * S;
                     last = cls;
@@ -650,8 +688,8 @@ namespace PJ1.Presentation
             GUI.Label(new Rect(view.x + 20 * S, view.y + 12 * S, view.width, 44 * S), type.Name, new GUIStyle(_big) { alignment = TextAnchor.MiddleLeft });
             if (!string.IsNullOrEmpty(type.Strength))
                 GUI.Label(new Rect(view.x + 20 * S, view.yMax - 70 * S, view.width - 40 * S, 60 * S),
-                    $"<color=#a6d08a>강점</color> {type.Strength}\n<color=#e09070>약점</color> {type.Weakness}", _small);
-            if (GUI.Button(new Rect(view.xMax - 130 * S, view.y + 16 * S, 110 * S, 38 * S), _walkPreview ? "세우기" : "걷기", _arrow)) _walkPreview = !_walkPreview;
+                    Lang.F($"<color=#a6d08a>강점</color> {type.Strength}\n<color=#e09070>약점</color> {type.Weakness}"), _small);
+            if (GUI.Button(new Rect(view.xMax - 130 * S, view.y + 16 * S, 110 * S, 38 * S), _walkPreview ? Lang.T("세우기") : Lang.T("걷기"), _arrow)) _walkPreview = !_walkPreview;
 
             // 오른쪽: 부위 고르기
             var panel = new Rect(view.xMax + 20 * S, 90 * S, w - view.xMax - 20 * S - m, h - 190 * S);
@@ -659,26 +697,26 @@ namespace PJ1.Presentation
             var o = UnitSkinCatalog.ByType[_type];
             var s = SkinSettings.Player[_type];
             float px = panel.x + 20 * S, pw = panel.width - 40 * S, ry = panel.y + 20 * S, rh = 54 * S;
-            s.Head = Choice(new Rect(px, ry, pw, rh), "머리", o.Heads, s.Head, UnitSkinCatalog.Name); ry += rh;
-            s.Top = Choice(new Rect(px, ry, pw, rh), "상의", o.Tops, s.Top, UnitSkinCatalog.Name); ry += rh;
-            s.Bottom = Choice(new Rect(px, ry, pw, rh), "하의", o.Bottoms, s.Bottom, UnitSkinCatalog.Name); ry += rh;
-            s.Weapon = Choice(new Rect(px, ry, pw, rh), "무기", o.Weapons, s.Weapon, UnitSkinCatalog.Name); ry += rh;
-            if (type.Stats.HasShield) { s.Shield = Choice(new Rect(px, ry, pw, rh), "방패", o.Shields, s.Shield, UnitSkinCatalog.Name); ry += rh; }
-            if (type.Stats.Mounted) { s.Mount = Choice(new Rect(px, ry, pw, rh), "말", o.Mounts, s.Mount, UnitSkinCatalog.Name); ry += rh; }
+            s.Head = Choice(new Rect(px, ry, pw, rh), Lang.T("머리"), o.Heads, s.Head, UnitSkinCatalog.Name); ry += rh;
+            s.Top = Choice(new Rect(px, ry, pw, rh), Lang.T("상의"), o.Tops, s.Top, UnitSkinCatalog.Name); ry += rh;
+            s.Bottom = Choice(new Rect(px, ry, pw, rh), Lang.T("하의"), o.Bottoms, s.Bottom, UnitSkinCatalog.Name); ry += rh;
+            s.Weapon = Choice(new Rect(px, ry, pw, rh), Lang.T("무기"), o.Weapons, s.Weapon, UnitSkinCatalog.Name); ry += rh;
+            if (type.Stats.HasShield) { s.Shield = Choice(new Rect(px, ry, pw, rh), Lang.T("방패"), o.Shields, s.Shield, UnitSkinCatalog.Name); ry += rh; }
+            if (type.Stats.Mounted) { s.Mount = Choice(new Rect(px, ry, pw, rh), Lang.T("말"), o.Mounts, s.Mount, UnitSkinCatalog.Name); ry += rh; }
             ry += 16 * S;
             float bw = (pw - 12 * S) * 0.5f;
-            if (GUI.Button(new Rect(px, ry, bw, 48 * S), "무작위", _arrow))
+            if (GUI.Button(new Rect(px, ry, bw, 48 * S), Lang.T("무작위"), _arrow))
             {
                 var rng = new Unity.Mathematics.Random((uint)Environment.TickCount | 1u);
                 s = SkinSettings.RandomSkin(o, ref rng);
                 _dirty = true;
             }
-            if (GUI.Button(new Rect(px + bw + 12 * S, ry, bw, 48 * S), "기본값", _arrow)) { s = o.Default; _dirty = true; }
+            if (GUI.Button(new Rect(px + bw + 12 * S, ry, bw, 48 * S), Lang.T("기본값"), _arrow)) { s = o.Default; _dirty = true; }
             SkinSettings.Player[_type] = s;
 
             // 아래 버튼
-            if (GUI.Button(new Rect(m, h - 80 * S, 240 * S, 54 * S), "뒤로", _button)) Back();   // 나갈 때 저장한다 (Go)
-            if (GUI.Button(new Rect(w - m - 300 * S, h - 80 * S, 300 * S, 54 * S), "모든 병종 기본값", _button))
+            if (GUI.Button(new Rect(m, h - 80 * S, 240 * S, 54 * S), Lang.T("뒤로"), _button)) Back();   // 나갈 때 저장한다 (Go)
+            if (GUI.Button(new Rect(w - m - 300 * S, h - 80 * S, 300 * S, 54 * S), Lang.T("모든 병종 기본값"), _button))
             {
                 var d = SkinSettings.Defaults();
                 for (int i = 0; i < d.Length; i++) SkinSettings.Player[i] = d[i];
@@ -688,15 +726,12 @@ namespace PJ1.Presentation
 
         private void DrawLoading(float w, float h)
         {
-            Panel(new Rect(w * 0.3f, h * 0.4f - 30 * S, w * 0.4f, h * 0.15f + 70 * S));
-            GUI.Label(new Rect(0, h * 0.4f, w, 60 * S), "전장 준비 중…", _big);
-            GUI.Label(new Rect(0, h * 0.4f + 60 * S, w, 30 * S), _continuing ? _saveInfo : $"{_teams}팀 · {(_practice ? $"전투 연습 {UnitChoices[_unitChoice]:N0}기" : "본 게임")} · 지도 {_seed}", new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter });
-            float t = Time.unscaledTime;
-            var bar = new Rect(w * 0.35f, h * 0.55f, w * 0.3f, 8 * S);
-            Fill(bar, new Color(0, 0, 0, 0.6f));
-            float p = Mathf.Repeat(t * 0.8f, 1.3f) - 0.3f;
-            Fill(new Rect(bar.x + bar.width * Mathf.Max(0, p), bar.y, bar.width * 0.3f * Mathf.Clamp01(1.3f - p), bar.height), new Color(0.85f, 0.66f, 0.3f));
-            GUI.Label(new Rect(w * 0.2f, h * 0.82f, w * 0.6f, 40 * S), $"도움말: {_tip}", new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter });
+            Panel(new Rect(w * 0.3f, h * 0.4f - 30 * S, w * 0.4f, h * 0.15f + 82 * S));
+            GUI.Label(new Rect(0, h * 0.4f, w, 60 * S), Lang.T("전장 준비 중…"), _big);
+            GUI.Label(new Rect(0, h * 0.4f + 60 * S, w, 30 * S), _continuing ? _saveInfo : Lang.F($"{_teams}팀 · {(_practice ? Lang.F($"전투 연습 {UnitChoices[_unitChoice]:N0}기") : Lang.T("본 게임"))} · 지도 {_seed}"), new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter });
+            ProgressBar(new Rect(w * 0.35f, h * 0.55f, w * 0.3f, 8 * S), _loadProgress);
+            GUI.Label(new Rect(w * 0.35f, h * 0.55f + 11 * S, w * 0.3f, 24 * S), _loadText, new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter });
+            GUI.Label(new Rect(w * 0.2f, h * 0.82f, w * 0.6f, 40 * S), Lang.F($"도움말: {Lang.T(_tip)}"), new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter });
         }
     }
 }

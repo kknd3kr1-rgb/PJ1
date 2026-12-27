@@ -275,18 +275,18 @@ namespace PJ1.Presentation
             PruneDead();
             if (_selected.Count == 0) return null;
             var squads = Field.SplitBySquad(_game.PlayerTeam, _selected).Squads;
-            if (squads.Count == 0) return "후퇴: 부대 단위로만 할 수 있음";
+            if (squads.Count == 0) return Lang.T("후퇴: 부대 단위로만 할 수 있음");
             int done = 0;
             string reason = null;
             foreach (var squad in squads)
                 switch (Field.Retreat(_game.PlayerTeam, squad.Index))
                 {
                     case RetreatResult.Ok: done++; break;
-                    case RetreatResult.Cooldown: reason = $"{Mathf.CeilToInt(Field.RetreatCooldownLeft(squad))}초 뒤에 다시 할 수 있음"; break;
-                    case RetreatResult.NoSupply: reason = "물러날 보급원이 없음"; break;
+                    case RetreatResult.Cooldown: reason = Lang.F($"{Mathf.CeilToInt(Field.RetreatCooldownLeft(squad))}초 뒤에 다시 할 수 있음"); break;
+                    case RetreatResult.NoSupply: reason = Lang.T("물러날 보급원이 없음"); break;
                 }
             PendingAttackMove = false;
-            return done > 0 ? $"부대 {done}개 후퇴" : $"후퇴: {reason}";
+            return done > 0 ? Lang.F($"부대 {done}개 후퇴") : Lang.F($"후퇴: {reason}");
         }
 
         /// <summary>죽은 유닛을 선택에서 뺀다.</summary>

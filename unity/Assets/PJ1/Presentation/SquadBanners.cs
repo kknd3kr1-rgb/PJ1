@@ -172,7 +172,7 @@ namespace PJ1.Presentation
             if (cam == null) return;
             // 카메라 화면 크기로 뒤집는다 (실제 게임은 화면과 같고, 미리보기·시험은 렌더 텍스처 크기)
             float screenH = _layoutHeight = cam.pixelHeight, screenW = cam.pixelWidth;
-            float ui = Mathf.Clamp(screenH / 1080f, 0.75f, 1.6f);
+            float ui = AccessibilityOptions.HudScale(screenW, screenH);
             // 기본 줌(직교 54~60)에서 1, 줌인(14)에서 0.82 — 화면 크기 거의 일정
             float zoom = cam.orthographic ? Mathf.Lerp(0.82f, 1f, Mathf.InverseLerp(14f, 54f, cam.orthographicSize)) : 1f;
             for (int i = 0; i < _banners.Count; i++)

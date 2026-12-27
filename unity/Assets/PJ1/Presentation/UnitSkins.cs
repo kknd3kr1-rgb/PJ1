@@ -141,35 +141,35 @@ namespace PJ1.Presentation
 
         public static string Name(SkinHead v) => v switch
         {
-            SkinHead.Bare => "상투", SkinHead.Headband => "두건", SkinHead.Hood => "삿갓", SkinHead.StrawHat => "밀짚모자",
-            SkinHead.Cap => "술 투구", SkinHead.Kettle => "전립", SkinHead.Helm => "찰갑 투구", _ => "깃털 찰갑 투구",
+            SkinHead.Bare => Lang.T("상투"), SkinHead.Headband => Lang.T("두건"), SkinHead.Hood => Lang.T("삿갓"), SkinHead.StrawHat => Lang.T("밀짚모자"),
+            SkinHead.Cap => Lang.T("술 투구"), SkinHead.Kettle => Lang.T("전립"), SkinHead.Helm => Lang.T("찰갑 투구"), _ => Lang.T("깃털 찰갑 투구"),
         };
         public static string Name(SkinTop v) => v switch
         {
-            SkinTop.Tunic => "천옷", SkinTop.Leather => "가죽 조끼", SkinTop.Cloak => "덧옷", SkinTop.Chain => "사슬 갑옷",
-            SkinTop.Scale => "비늘 갑옷", SkinTop.Plate => "판금 갑옷", _ => "판금+겉옷",
+            SkinTop.Tunic => Lang.T("천옷"), SkinTop.Leather => Lang.T("가죽 조끼"), SkinTop.Cloak => Lang.T("덧옷"), SkinTop.Chain => Lang.T("사슬 갑옷"),
+            SkinTop.Scale => Lang.T("비늘 갑옷"), SkinTop.Plate => Lang.T("판금 갑옷"), _ => Lang.T("판금+겉옷"),
         };
         public static string Name(SkinBottom v) => v switch
         {
-            SkinBottom.Bare => "맨다리", SkinBottom.Trousers => "바지", SkinBottom.Tasset => "치마 갑옷", _ => "정강이 갑옷",
+            SkinBottom.Bare => Lang.T("맨다리"), SkinBottom.Trousers => Lang.T("바지"), SkinBottom.Tasset => Lang.T("치마 갑옷"), _ => Lang.T("정강이 갑옷"),
         };
         public static string Name(SkinWeapon v) => v switch
         {
-            SkinWeapon.Spear => "창", SkinWeapon.Glaive => "언월도", SkinWeapon.Trident => "삼지창", SkinWeapon.Lance => "기병창",
-            SkinWeapon.Sword => "직검", SkinWeapon.Saber => "곡도", SkinWeapon.ShortSword => "짧은 칼", SkinWeapon.BattleAxe => "전투 도끼",
-            SkinWeapon.Dagger => "단검", SkinWeapon.TwinDaggers => "쌍단검",
-            SkinWeapon.WarHammer => "전투 망치", SkinWeapon.Mace => "철퇴", SkinWeapon.Maul => "큰 메",
-            SkinWeapon.Bow => "활", SkinWeapon.Recurve => "각궁", SkinWeapon.Longbow => "장궁",
-            SkinWeapon.Crossbow => "석궁", SkinWeapon.Arbalest => "큰 석궁",
-            SkinWeapon.Axe => "도끼", _ => "곡괭이",
+            SkinWeapon.Spear => Lang.T("창"), SkinWeapon.Glaive => Lang.T("언월도"), SkinWeapon.Trident => Lang.T("삼지창"), SkinWeapon.Lance => Lang.T("기병창"),
+            SkinWeapon.Sword => Lang.T("직검"), SkinWeapon.Saber => Lang.T("곡도"), SkinWeapon.ShortSword => Lang.T("짧은 칼"), SkinWeapon.BattleAxe => Lang.T("전투 도끼"),
+            SkinWeapon.Dagger => Lang.T("단검"), SkinWeapon.TwinDaggers => Lang.T("쌍단검"),
+            SkinWeapon.WarHammer => Lang.T("전투 망치"), SkinWeapon.Mace => Lang.T("철퇴"), SkinWeapon.Maul => Lang.T("큰 메"),
+            SkinWeapon.Bow => Lang.T("활"), SkinWeapon.Recurve => Lang.T("각궁"), SkinWeapon.Longbow => Lang.T("장궁"),
+            SkinWeapon.Crossbow => Lang.T("석궁"), SkinWeapon.Arbalest => Lang.T("큰 석궁"),
+            SkinWeapon.Axe => Lang.T("도끼"), _ => Lang.T("곡괭이"),
         };
         public static string Name(SkinShield v) => v switch
         {
-            SkinShield.None => "없음", SkinShield.Round => "둥근 방패", SkinShield.Kite => "연 방패", _ => "네모 방패",
+            SkinShield.None => Lang.T("없음"), SkinShield.Round => Lang.T("둥근 방패"), SkinShield.Kite => Lang.T("연 방패"), _ => Lang.T("네모 방패"),
         };
         public static string Name(SkinMount v) => v switch
         {
-            SkinMount.Bay => "갈색 말", SkinMount.Black => "검은 말", SkinMount.White => "흰 말", _ => "누런 말",
+            SkinMount.Bay => Lang.T("갈색 말"), SkinMount.Black => Lang.T("검은 말"), SkinMount.White => Lang.T("흰 말"), _ => Lang.T("누런 말"),
         };
     }
 }

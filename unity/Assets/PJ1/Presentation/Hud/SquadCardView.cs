@@ -16,6 +16,7 @@ namespace PJ1.Presentation
         public float Food;            // 식량 0~1, 음수면 막대 없음
         public FormationKind? Formation;
         public bool Selected, Starving, InCombat;
+        public float Changing;        // 고름이 막 바뀌었으면 1 → 0 (CardGlow), 0 이면 다 바뀜
         public float RearHit;         // 뒤에서 맞은 뒤 테두리 주황 세기 1 → 0 (0.5초, RearHitMarks.SquadFlash)
         public int HillGuard;         // 언덕 지킴 보너스 자리에 있는 근접 병사 수 (UnitStrategy.HillGuard, 사용자 결정 2026-12-26)
         public bool HillFighting;     // 그 가운데 싸우는 병사가 있어 보너스가 실제로 걸리는 중
@@ -38,43 +39,52 @@ namespace PJ1.Presentation
         /// <summary>굶주림 단계 색: 1단계 노랑, 2단계 빨강 (주황은 후방 피격 표시).</summary>
         public static readonly Color Hunger1 = new(1f, 0.86f, 0.18f), Hunger2 = new(0.92f, 0.2f, 0.16f);
         public static Color HungerColor(int stage) => stage >= 2 ? Hunger2 : Hunger1;
-        public static string HungerName(int stage) => stage >= 2 ? "심한 굶주림" : "굶주림";
+        public static string HungerName(int stage) => stage >= 2 ? Lang.T("심한 굶주림") : Lang.T("굶주림");
         static GUIStyle _title, _count, _name, _empty, _hunger;
         static float _styleScale = -1f;
         static Texture2D _swords;
 
         public static void Draw(Rect r, in SquadCard c, float scale)
         {
+            if (Event.current.type != EventType.Repaint) return;   // 누르는 자리는 부르는 쪽(GameHud)이 만든다
             Styles(scale);
             bool empty = c.Count == 0;
             // 테두리 색으로 칠하고 안쪽을 바탕색으로 (그리기 두 번)
             int stage = c.Stage;
-            var edge = stage > 0 ? HungerColor(stage) : c.Selected ? Gold : Edge;
+            float on = c.Selected ? 1f - c.Changing : c.Changing;   // 고른 정도 0~1
+            var edge = stage > 0 ? HungerColor(stage) : Color.Lerp(Edge, Gold, on);
             if (c.RearHit > 0f) edge = Color.Lerp(edge, HudArt.Gui(RearHitMarks.Orange), c.RearHit);   // 후방 피격 0.5초 주황
-            float t = (c.Selected || stage > 0 || c.RearHit > 0f ? 2.5f : 1.2f) * scale;
-            Fill(r, edge);
-            Fill(new Rect(r.x + t, r.y + t, r.width - 2 * t, r.height - 2 * t), empty ? EmptyBack : Back);
-
+            float t = (stage > 0 || c.RearHit > 0f ? 2.5f : Mathf.Lerp(1.2f, 2.5f, on)) * scale;
             float pad = 3f * scale;
             var inner = new Rect(r.x + pad, r.y + pad, r.width - 2 * pad, r.height - 2 * pad);
+            float barH = 4f * scale, gap = 2f * scale;
+            bool food = c.Food >= 0f, health = c.Health >= 0f;
+            int bars = empty ? 0 : (food ? 1 : 0) + (health ? 1 : 0);
+            // 테두리·바탕·막대 바탕은 그림 한 장으로 (색이 프레임마다 바뀌는 후방 피격·막 고른 짧은 동안만 하나씩 칠한다)
+            bool baked = c.RearHit <= 0f && c.Changing <= 0f;
+            var key = (r, edge, t, (empty ? 8 : 0) + bars);
+            if (!baked || !HudPlate.TryDraw(key))
+            {
+                HudPlate.Begin(baked, r);
+                HudPlate.Fill(r, edge);
+                HudPlate.Fill(new Rect(r.x + t, r.y + t, r.width - 2 * t, r.height - 2 * t), empty ? EmptyBack : Back);
+                if (bars > 0)
+                {
+                    float total = bars * barH + (bars - 1) * gap;
+                    HudPlate.Fill(new Rect(inner.x, inner.yMax - total, inner.width, total), new Color(0f, 0f, 0f, 0.65f));
+                }
+                HudPlate.End(key);
+            }
             if (empty)
             {
-                GUI.Label(new Rect(inner.x, inner.y - 1f * scale, inner.width, 18f * scale), c.Title, _title);
-                GUI.Label(new Rect(inner.x, inner.y + 14f * scale, inner.width, inner.height - 14f * scale), "비어 있음", _empty);
+                Text(new Rect(inner.x, inner.y - 1f * scale, inner.width, 18f * scale), c.Title, _title);
+                Text(new Rect(inner.x, inner.y + 14f * scale, inner.width, inner.height - 14f * scale), Lang.T("비어 있음"), _empty);
                 return;
             }
             float fi = 18f * scale;
 
             // 아래: 막대 두 줄, 그 위 "남은/정원"
-            float barH = 4f * scale, gap = 2f * scale;
             float y = inner.yMax;
-            bool food = c.Food >= 0f, health = c.Health >= 0f;
-            int bars = (food ? 1 : 0) + (health ? 1 : 0);
-            if (bars > 0)   // 막대 바탕은 한 번에 (그리기 횟수 줄이기)
-            {
-                float total = bars * barH + (bars - 1) * gap;
-                Fill(new Rect(inner.x, y - total, inner.width, total), new Color(0f, 0f, 0f, 0.65f));
-            }
             if (food) { y -= barH; Fill(new Rect(inner.x, y, inner.width * Mathf.Clamp01(c.Food), barH), new Color(0.95f, 0.78f, 0.25f)); y -= gap; }
             if (health) { y -= barH; Fill(new Rect(inner.x, y, inner.width * Mathf.Clamp01(c.Health), barH), HealthColor(c.Health)); y -= gap; }
             float countH = 17f * scale;
@@ -90,10 +100,10 @@ namespace PJ1.Presentation
                 GUI.DrawTextureWithTexCoords(pic, UnitIcons.For(c.Lead), uv);
             }
             Fill(new Rect(inner.x, y, inner.width, countH), new Color(0f, 0f, 0f, 0.55f));   // 인원 글자 바탕 (초상 위에서도 읽히게)
-            GUI.Label(new Rect(inner.x, y, inner.width, countH), CountText(c.Count, c.Capacity), _count);
+            Text(new Rect(inner.x, y, inner.width, countH), CountText(c.Count, c.Capacity), _count);
             // 오른쪽 위 F 번호, 왼쪽 위 진형 아이콘 (초상 위에)
-            GUI.Label(new Rect(inner.x, inner.y - 1f * scale, inner.width - 2f * scale, 18f * scale), c.Title, _title);
-            if (c.Formation is FormationKind f) GUI.DrawTexture(new Rect(inner.x, inner.y, fi, fi), FormationIcons.Of(f), ScaleMode.ScaleToFit);
+            Text(new Rect(inner.x, inner.y - 1f * scale, inner.width - 2f * scale, 18f * scale), c.Title, _title);
+            if (c.Formation is FormationKind f) GUI.DrawTexture(new Rect(inner.x, inner.y, fi, fi), FormationIcons.Of(f));
             if (c.HillGuard > 0)   // 진형 아이콘 바로 아래
             {
                 float s = 19f * scale;
@@ -105,29 +115,32 @@ namespace PJ1.Presentation
                 var band = new Rect(inner.x, y - hh, inner.width, hh);
                 Fill(band, new Color(0f, 0f, 0f, 0.72f));
                 _hunger.normal.textColor = HungerColor(stage);
-                GUI.Label(band, HungerName(stage), _hunger);
+                Text(band, HungerName(stage), _hunger);
             }
             if (c.InCombat)
             {
                 float s = 20f * scale;
                 GUI.DrawTexture(new Rect(inner.xMax - s, inner.y + 15f * scale, s, s), Swords);
             }
+            if (c.Selected && c.Changing > 0f) Fill(inner, new Color(1f, 0.92f, 0.7f, 0.3f * c.Changing));   // 막 고른 카드가 잠깐 밝아짐 (바뀌는 카드에만 그린다)
         }
 
         // "142/200" 글자를 매 프레임 새로 만들지 않게 (카드 줄 그리기 1ms 이하)
         static readonly Dictionary<(int, int), string> _countTexts = new();
+        static Language _countLanguage;
         static string CountText(int count, int capacity)
         {
+            if (_countLanguage != Lang.Current) { _countTexts.Clear(); _countLanguage = Lang.Current; }
             if (_countTexts.TryGetValue((count, capacity), out var t)) return t;
             if (_countTexts.Count > 4096) _countTexts.Clear();
-            return _countTexts[(count, capacity)] = capacity > 0 ? $"{count}/{capacity}" : $"{count}기";
+            return _countTexts[(count, capacity)] = capacity > 0 ? $"{count}/{capacity}" : Lang.F($"{count}기");
         }
 
         /// <summary>마우스를 올린 카드의 설명: 이름·병종별 인원·체력·식량·진형.</summary>
         public static HudTip Tip(in SquadCard c, Squad squad)
         {
             var tip = new HudTip(string.IsNullOrEmpty(c.Name) ? c.Title : $"{c.Title} {c.Name}");
-            if (c.Count == 0) return tip.Line("비어 있음 — 병영에서 훈련하면 여기로 들어옴");
+            if (c.Count == 0) return tip.Line(Lang.T("비어 있음 — 병영에서 훈련하면 여기로 들어옴"));
             if (squad != null)
             {
                 var parts = new List<string>();
@@ -139,36 +152,40 @@ namespace PJ1.Presentation
                     }
                 tip.Line(string.Join(" · ", parts));
             }
-            tip.Line(c.Capacity > 0 ? $"인원 {c.Count}/{c.Capacity}" : $"인원 {c.Count}");
+            tip.Line(c.Capacity > 0 ? Lang.F($"인원 {c.Count}/{c.Capacity}") : Lang.F($"인원 {c.Count}"));
             if (squad != null)   // 부대 숙련 (13-6 A): 단계마다 공격 +5%·받는 피해 −5%
                 tip.Line(squad.Veterancy > 0
-                    ? $"<color=#ffd060>숙련 {squad.Veterancy}단계</color> — 공격 +{squad.Veterancy * 5}%, 받는 피해 −{squad.Veterancy * 5}% (처치 {squad.Kills}"
-                      + (squad.Veterancy < SquadRules.MaxVeterancy ? $", 다음 단계 {SquadRules.NextVeterancyKills(squad.Veterancy, squad.Count)})" : ")")
-                    : $"처치 {squad.Kills} — {SquadRules.NextVeterancyKills(0, squad.Count)} 처치하면 숙련 1단계");
-            if (c.Health >= 0f) tip.Line($"체력 {c.Health * 100f:0}%");
+                    ? Lang.F($"<color=#ffd060>숙련 {squad.Veterancy}단계</color> — 공격 +{squad.Veterancy * 5}%, 받는 피해 −{squad.Veterancy * 5}% (처치 {squad.Kills}")
+                      + (squad.Veterancy < SquadRules.MaxVeterancy ? Lang.F($", 다음 단계 {SquadRules.NextVeterancyKills(squad.Veterancy, squad.Count)})") : ")")
+                    : Lang.F($"처치 {squad.Kills} — {SquadRules.NextVeterancyKills(0, squad.Count)} 처치하면 숙련 1단계"));
+            if (c.Health >= 0f) tip.Line(Lang.F($"체력 {c.Health * 100f:0}%"));
             if (c.Food >= 0f) tip.Line(c.Stage switch
             {
-                0 => $"식량 {c.Food * 100f:0}%",
-                1 => $"<color=#ffd830>굶주림</color> — 공격 속도 ×0.9 (식량 {c.Food * 100f:0}%)",
-                _ => $"<color=#ff5040>심한 굶주림</color> — 공격 속도 ×0.8 (식량 {c.Food * 100f:0}%)",
+                0 => Lang.F($"식량 {c.Food * 100f:0}%"),
+                1 => Lang.F($"<color=#ffd830>굶주림</color> — 공격 속도 ×0.9 (식량 {c.Food * 100f:0}%)"),
+                _ => Lang.F($"<color=#ff5040>심한 굶주림</color> — 공격 속도 ×0.8 (식량 {c.Food * 100f:0}%)"),
             });
-            if (c.Formation is FormationKind f) tip.Line($"진형 {Formation.Name(f)}");
+            if (c.Formation is FormationKind f) tip.Line(Lang.F($"진형 {Formation.Name(f)}"));
             if (c.HillGuard > 0)
-                tip.Line($"<color=#ffd060>언덕 지킴</color> — 근접 병력이 주는 피해 +{(HillGuardRules.Bonus - 1f) * 100f:0}%, 받는 피해 −{(1f - 1f / HillGuardRules.Bonus) * 100f:0}% "
-                         + (c.HillFighting ? $"({c.HillGuard}기 적용 중)" : $"({c.HillGuard}기 준비, 싸우면 적용)"));
-            if (c.InCombat) tip.Line("<color=#ff9070>교전 중</color>");
+                tip.Line(Lang.F($"<color=#ffd060>언덕 지킴</color> — 근접 병력이 주는 피해 +{(HillGuardRules.Bonus - 1f) * 100f:0}%, 받는 피해 −{(1f - 1f / HillGuardRules.Bonus) * 100f:0}% ")
+                         + (c.HillFighting ? Lang.F($"({c.HillGuard}기 적용 중)") : Lang.F($"({c.HillGuard}기 준비, 싸우면 적용)")));
+            if (c.InCombat) tip.Line(Lang.T("<color=#ff9070>교전 중</color>"));
             return tip;
         }
 
         /// <summary>남은 체력 비율: 막대 색 (초록 → 노랑 → 빨강).</summary>
         public static Color HealthColor(float f) => SelectionRenderer.HealthColor(f);
 
-        static void Fill(Rect r, Color c)
+        /// <summary>색 칠하기. GUI.color 를 바꿨다 되돌리지 않고 색을 바로 넘긴다 (카드 줄에서 수십 번 불린다).</summary>
+        internal static void Fill(Rect r, Color c) => GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, c, 0f, 0f);
+
+        static readonly GUIContent _content = new();
+
+        /// <summary>글자. GUI.Label 과 같은 모양이고 그리는 때(Repaint)에만 부른다.</summary>
+        internal static void Text(Rect r, string text, GUIStyle style)
         {
-            var old = GUI.color;
-            GUI.color = c;
-            GUI.DrawTexture(r, Texture2D.whiteTexture);
-            GUI.color = old;
+            _content.text = text;
+            style.Draw(r, _content, false, false, false, false);
         }
 
         /// <summary>교전 표시: 엇갈린 칼 두 자루 (32px, 코드로 그림).</summary>

@@ -92,6 +92,7 @@ namespace PJ1.Presentation
             if (ms > 100) Debug.Log($"[PlayGame] 시뮬레이션 {ticks}틱에 {ms:F0}ms (게임 시간 {Session.GameTime:F1}초)");
             if (Time.deltaTime > 0f && Speed.Observe(Time.deltaTime, gameDt, Session.DroppedTime)) SpeedAutoLowered?.Invoke(Speed);
             AutoSave(gameDt);
+            if (CrashLog.TakeEmergencyRequest() && !Battlefield.GameOver) SaveFiles.SaveEmergency(Session);   // 처음 오류가 난 다음 프레임에 한 번
         }
 
         private float _sinceSave;

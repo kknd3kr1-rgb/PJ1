@@ -12,7 +12,7 @@ namespace PJ1.Simulation
         public static ResourceKind? KindOf(TerrainType type)
             => type == TerrainType.Forest ? ResourceKind.Wood : type == TerrainType.Mountain ? ResourceKind.Stone : (ResourceKind?)null;
 
-        public static string NameOf(ResourceKind kind) => kind == ResourceKind.Wood ? "숲" : "산";
+        public static string NameOf(ResourceKind kind) => kind == ResourceKind.Wood ? Lang.T("숲") : Lang.T("산");
     }
 
     public sealed partial class Battlefield

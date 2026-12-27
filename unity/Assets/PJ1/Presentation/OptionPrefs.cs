@@ -16,9 +16,10 @@ namespace PJ1.Presentation
     public static class OptionPrefs
     {
         public const string Quality = "pj1.quality", Shadows = "pj1.shadows", Silhouettes = "pj1.silhouettes";
+        public const string SafeColors = "pj1.safe_colors", TextSize = "pj1.text_size";
         public const string WindowWidth = "pj1.window_w", WindowHeight = "pj1.window_h";
         public const string SoundMaster = "pj1.sound.master", SoundEffects = "pj1.sound.effects", SoundMusic = "pj1.sound.music";
-        public const string Keys = "pj1.keys";
+        public const string Keys = "pj1.keys", Language = "pj1.language";
 
         /// <summary>옮기기를 끝냈다는 표시. 있으면 다시 옮기지 않는다.</summary>
         public const string MovedMark = "pj1.moved_from_old_name";
@@ -27,9 +28,10 @@ namespace PJ1.Presentation
         public static readonly IReadOnlyList<(string Name, Type Type)> All = new[]
         {
             (Quality, typeof(int)), (Shadows, typeof(int)), (Silhouettes, typeof(int)),
+            (SafeColors, typeof(int)), (TextSize, typeof(int)),
             (WindowWidth, typeof(int)), (WindowHeight, typeof(int)),
             (SoundMaster, typeof(float)), (SoundEffects, typeof(float)), (SoundMusic, typeof(float)),
-            (Keys, typeof(string)),
+            (Keys, typeof(string)), (Language, typeof(int)),
         };
 
         /// <summary>창 모드·화면 크기는 유니티가 스스로 적는 값이라, 옛 값을 읽어 첫 실행에 한 번 화면에 넣는다.</summary>

@@ -59,7 +59,7 @@ namespace PJ1.Simulation
         public static readonly UnitType Hammerman = Make(3, "hammer", "망치병",
             UnitStats.Base(UnitClass.Infantry, WeaponKind.Hammer, ArmorType.Medium, 125, 3.4f, 22, DamageType.Blunt, 1.3f, 1.5f),
             (ref UnitStats s) => s.ArmorBonus = new float3(0.75f, 1f, 1f),   // 무거운 망치는 날랜 경갑을 잘 못 맞힌다
-            "둔기: 중장갑에 1.6배, 검병에 강함", "궁병, 경갑(피해 75%)");
+            "둔기: 중장갑에 1.6배, 검병에 강함", "궁병, 경갑(피해 60%)");
 
         /// <summary>보병 정찰병: 보병 중 가장 빠르고(그래도 어떤 기병보다 느림) 시야가 넓다. 숲에서 덜 느려진다.</summary>
         // 피해 5→3 (사용자 결정 2026-12-17): 같은 비용으로 떼로 뽑으면 모든 병종을 이기던 것을 막음 (docs/balance-log.md)
@@ -137,7 +137,7 @@ namespace PJ1.Simulation
                 s.SightRange = 15f;
                 s.ProjectileSpeed = 22f;
             },
-            "가장 빠름, 기동 원거리, 느린 보병에 강함", "창병, 장궁병, 근접 기병");
+            "전투 병종 중 가장 빠름, 기동 원거리, 느린 보병에 강함", "창병, 장궁병, 근접 기병");
 
         public static readonly UnitType HeavyCavalry = Make(11, "heavy_cav", "중갑기병",
             UnitStats.Base(UnitClass.Cavalry, WeaponKind.Hammer, ArmorType.Heavy, 170, 6.0f, 13, DamageType.Blunt, 1.5f, 1.6f),

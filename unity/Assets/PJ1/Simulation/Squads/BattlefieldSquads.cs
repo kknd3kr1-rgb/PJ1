@@ -132,7 +132,7 @@ namespace PJ1.Simulation
                         selfSum += PositionOf(u);
                         targetSum += em.GetComponentData<Position>(target).Value;
                     }
-                    MarkSquadFighting(squad, fighting > 0);
+                    MarkSquadFighting(squad, fighting > 0, fighting > 0 ? targetSum / fighting : float2.zero);
                     if (!(squad.Front is float2 front) || fighting == 0 || marching * 2 > alive) continue;
                     var turned = SquadRules.TurnFront(front, (targetSum - selfSum) / fighting, maxTurn);
                     if (!math.all(turned == front)) SetSquadFront(squad.Units, turned);
@@ -140,15 +140,17 @@ namespace PJ1.Simulation
         }
 
         /// <summary>부대가 싸우는 중인지 부대원에게 알린다 (<see cref="SquadRules.AlertSightScale"/>). 바뀐 유닛만 쓴다.</summary>
-        void MarkSquadFighting(Squad squad, bool fighting)
+        void MarkSquadFighting(Squad squad, bool fighting, float2 at)
         {
             var em = EntityManager;
+            const float Move2 = 8f * 8f;   // 표적 격자 한 칸 넘게 옮겨졌을 때만 다시 쓴다
             foreach (var u in squad.Units)
             {
                 if (!IsAlive(u)) continue;
                 var s = em.GetComponentData<UnitStrategy>(u);
-                if (s.SquadFighting == fighting) continue;
+                if (s.SquadFighting == fighting && (!fighting || math.distancesq(s.SquadFightAt, at) <= Move2)) continue;
                 s.SquadFighting = fighting;
+                s.SquadFightAt = at;
                 em.SetComponentData(u, s);
             }
         }

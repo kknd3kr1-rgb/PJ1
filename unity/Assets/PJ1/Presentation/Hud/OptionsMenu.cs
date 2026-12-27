@@ -1,15 +1,16 @@
+using PJ1.Simulation;
 using UnityEngine;
 
 namespace PJ1.Presentation
 {
     /// <summary>
-    /// ESC 옵션창 (사용자 요청 2026-12-20): [게임] 일시정지·계속·저장·종료, [그래픽] 화면·해상도·품질·그림자·가려진 유닛, [소리], [조작] 키 바꾸기 (13-21).
+    /// ESC 옵션창 (사용자 요청 2026-12-20): [게임] 일시정지·계속·저장·종료, [그래픽] 화면·해상도·품질·그림자·가려진 유닛, [소리], [조작] 키 바꾸기 (13-21), [접근성] 색약용 색·글자 크기.
     /// 첫 화면에서도 연다 (2026-12-25): 게임 중이 아니면 [게임] 탭 없이.
     /// 다듬기 (사용자 결정 2026-12-26 "옵션창·메뉴 다듬기"): 모든 탭이 같은 창 크기(작은 화면에서는 화면에 맞게 줄임), 나무·청동 탭(<see cref="HudArt.Tab"/>)과 소제목(<see cref="HudArt.Section"/>),
     /// 고른 단추는 눌린 그림, 아래 줄은 모든 탭에서 같은 자리 — 왼쪽 아래 "닫기"(ESC), 오른쪽 아래 "기본값으로"(그 탭만). 바꾼 값은 누르는 즉시 적용·저장된다 (적용·취소 단추 없음).
     /// 일시정지는 Time.timeScale = 0 (시뮬레이션은 PlayGame 이 Time.deltaTime 으로 돈다). 창이 떠 있는 동안 HUD 가 클릭을 가져간다.
     /// </summary>
-    public sealed class OptionsMenu : MonoBehaviour
+    public sealed partial class OptionsMenu : MonoBehaviour
     {
         public static bool IsOpen => _instance != null && _instance._open;
         public static bool Paused => Time.timeScale == 0f;
@@ -17,15 +18,15 @@ namespace PJ1.Presentation
         private bool _open;
         private bool _saving;   // 저장 목록을 보는 중 ([게임] 탭의 "저장")
         private readonly SaveListPanel _saves = new();
-        private int _tab;   // 0 게임, 1 그래픽, 2 소리, 3 조작
-        private GUIStyle _title, _label, _small, _button, _on, _track, _thumb, _bar, _center;
+        private int _tab;   // 0 게임, 1 그래픽, 2 소리, 3 조작, 4 접근성
+        private GUIStyle _title, _label, _small, _button, _on, _track, _thumb, _bar, _center, _smallCenter, _help;
         private float _styleScale = -1f;
 
         /// <summary>기본값 (각 옵션 파일이 PlayerPrefs 에 값이 없을 때 쓰는 값과 같다).</summary>
         private const int DefaultQuality = 2;
         private const float DefaultMaster = 0.8f, DefaultEffects = 0.8f, DefaultMusic = 0.5f;
 
-        private static readonly string[] TabNames = { "게임", "그래픽", "소리", "조작" };
+        private static readonly string[] TabNames = { "게임", "그래픽", "소리", "조작", "접근성" };
 
         /// <summary>창 크기 (기준 1080 줄 화면에서). 조작 탭 네 줄기가 들어가는 크기를 모든 탭에 쓴다.</summary>
         private const float BaseW = 900f, BaseH = 700f;
@@ -49,7 +50,7 @@ namespace PJ1.Presentation
         private void OnDestroy() { _saves.Cancel(); if (_instance == this) { _instance = null; Time.timeScale = 1f; } }
 
         /// <summary>창 배율: 화면 높이 배율(0.75~1.6)이되 창이 화면 안에 들어가게 (640×480 창 크기에서도).</summary>
-        private static float K => Mathf.Min(Mathf.Clamp(GameHud.ScreenHeight / 1080f, 0.75f, 1.6f),
+        private static float K => Mathf.Min(AccessibilityOptions.HudScale(GameHud.ScreenWidth, GameHud.ScreenHeight),
             Mathf.Min(GameHud.ScreenWidth / (BaseW + 40f), GameHud.ScreenHeight / (BaseH + 40f)));
 
         private void OnGUI()
@@ -57,7 +58,7 @@ namespace PJ1.Presentation
             if (Paused && !_open)   // 일시정지 중임을 화면 위에 알린다
             {
                 Styles();
-                HudArt.FloatingLabel(new Rect(0, 44f * K, GameHud.ScreenWidth, 40f * K), "일시정지 — Pause 키로 풀기, ESC 로 옵션", _center);
+                HudArt.FloatingLabel(new Rect(0, 44f * K, GameHud.ScreenWidth, 40f * K), Lang.T("일시정지 — Pause 키로 풀기, ESC 로 옵션"), _center);
             }
             if (!_open) return;
             Styles();
@@ -71,7 +72,7 @@ namespace PJ1.Presentation
             HudArt.Panel(r, K);
             float pad = 22f * K, x = r.x + pad, y = r.y + pad * 0.8f, cw = r.width - 2 * pad, rowH = 40f * K;
             if (_saving && PlayGame.Current == null) CloseSaves();
-            GUI.Label(new Rect(x, y, cw, 40f * K), _saving ? "저장" : "옵션", _title);
+            GUI.Label(new Rect(x, y, cw, 40f * K), _saving ? Lang.T("저장") : Lang.T("옵션"), _title);
             if (_saving) { DrawSaves(new Rect(x, y + 50f * K, cw, r.yMax - pad - y - 50f * K), rowH); return; }
             y += 46f * K;
 
@@ -83,7 +84,7 @@ namespace PJ1.Presentation
             for (int i = 0; i < count; i++)
             {
                 int t = first + i;
-                if (HudArt.Tab(new Rect(x + i * (tw + gap), y, tw, rowH), TabNames[t], _tab == t, K)) _tab = t;
+                if (HudArt.Tab(new Rect(x + i * (tw + gap), y, tw, rowH), Lang.T(TabNames[t]), _tab == t, K)) _tab = t;
             }
             if (_tab != before) KeyBindings.CancelCapture();
             y += rowH + 4f * K;
@@ -94,17 +95,18 @@ namespace PJ1.Presentation
             string hint = null;
             System.Action reset = null;
             if (_tab == 0) hint = Game(x, y, cw, rowH);
-            else if (_tab == 1) { Graphics(x, y, cw, rowH); reset = ResetGraphics; hint = "바꾼 값은 바로 적용되고 저장됩니다"; }
-            else if (_tab == 2) { Sound(x, y, cw, rowH); reset = ResetSound; hint = "바꾼 값은 바로 적용되고 저장됩니다"; }
-            else { Keys(x, y, cw, footY - 8f * K); reset = KeyBindings.ResetAll; hint = KeyBindings.Message ?? "바꿀 칸을 누른 뒤 새 키를 누르세요 (ESC: 그만두기). 마우스 버튼은 바꿀 수 없습니다"; }
+            else if (_tab == 1) { Graphics(x, y, cw, rowH); reset = ResetGraphics; hint = Lang.T("바꾼 값은 바로 적용되고 저장됩니다"); }
+            else if (_tab == 2) { Sound(x, y, cw, rowH); reset = ResetSound; hint = Lang.T("바꾼 값은 바로 적용되고 저장됩니다"); }
+            else if (_tab == 4) { Access(x, y, cw, rowH); reset = ResetAccess; hint = Lang.T("바꾼 값은 바로 적용되고 저장됩니다"); }
+            else { Keys(x, y, cw, footY - 8f * K); reset = KeyBindings.ResetAll; hint = KeyBindings.Message ?? Lang.T("바꿀 칸을 누른 뒤 새 키를 누르세요 (ESC: 그만두기). 마우스 버튼은 바꿀 수 없습니다"); }
 
             // 아래 줄: 왼쪽 닫기 · 가운데 안내 · 오른쪽 기본값으로 (모든 탭 같은 자리, 세션 7 메뉴와 같은 배치)
             Line(new Rect(x, footY - 10f * K, cw, 2f * K));
             float bw = 150f * K;
-            if (GUI.Button(new Rect(x, footY, bw, rowH), "닫기", _button)) { _open = false; KeyBindings.CancelCapture(); }
+            if (GUI.Button(new Rect(x, footY, bw, rowH), Lang.T("닫기"), _button)) { _open = false; KeyBindings.CancelCapture(); }
             float hintX = x + bw + 12f * K, hintW = cw - 2f * bw - 24f * K;
             if (hint != null) GUI.Label(new Rect(hintX, footY, hintW, rowH), hint, HudArt.Fit(_small, hint, hintW));
-            if (reset != null && GUI.Button(new Rect(x + cw - bw, footY, bw, rowH), "기본값으로", _button)) reset();
+            if (reset != null && GUI.Button(new Rect(x + cw - bw, footY, bw, rowH), Lang.T("기본값으로"), _button)) reset();
         }
 
         // ── 탭 내용 ──────────────────────────────────────────
@@ -113,30 +115,30 @@ namespace PJ1.Presentation
         private string Game(float x, float y, float cw, float rowH)
         {
             float colW = Mathf.Min(cw, 460f * K), cx = x + (cw - colW) / 2f, step = rowH + 12f * K;
-            HudArt.Section(new Rect(cx, y, colW, 30f * K), "게임", K);
+            HudArt.Section(new Rect(cx, y, colW, 30f * K), Lang.T("게임"), K);
             y += 42f * K;
-            if (GUI.Button(new Rect(cx, y, colW, rowH), Paused ? "일시정지 풀기" : "일시정지", Paused ? _on : _button)) SetPaused(!Paused);
+            if (GUI.Button(new Rect(cx, y, colW, rowH), Paused ? Lang.T("일시정지 풀기") : Lang.T("일시정지"), Paused ? _on : _button)) SetPaused(!Paused);
             y += step;
-            if (GUI.Button(new Rect(cx, y, colW, rowH), "계속하기 (창 닫기)", _button)) _open = false;
+            if (GUI.Button(new Rect(cx, y, colW, rowH), Lang.T("계속하기 (창 닫기)"), _button)) _open = false;
             y += step;
             var game = PlayGame.Current;
             GUI.enabled = game != null && game.Session != null && !game.Battlefield.GameOver;
-            if (GUI.Button(new Rect(cx, y, colW, rowH), "저장", _button))
+            if (GUI.Button(new Rect(cx, y, colW, rowH), Lang.T("저장"), _button))
             {
                 _saving = true;
                 _saves.Open(saving: true);
             }
             GUI.enabled = true;
             y += step + 18f * K;
-            if (GUI.Button(new Rect(cx, y, colW, rowH), "게임 종료", _button)) Quit();
-            return "5분마다 자동 저장됩니다";
+            if (GUI.Button(new Rect(cx, y, colW, rowH), Lang.T("게임 종료"), _button)) Quit();
+            return Lang.T("5분마다 자동 저장됩니다");
         }
 
         /// <summary>저장 목록: 새 칸에 이름 붙여 저장하거나 있던 칸에 덮어쓴다 (사용자 결정 2026-12-26). 아래 줄 배치는 탭과 같다.</summary>
         private void DrawSaves(Rect r, float rowH)
         {
             float bw = 180f * K, footY = r.yMax - rowH;
-            if (GUI.Button(new Rect(r.x, footY, 150f * K, rowH), "뒤로", _button)) { if (!_saves.Cancel()) CloseSaves(); return; }
+            if (GUI.Button(new Rect(r.x, footY, 150f * K, rowH), Lang.T("뒤로"), _button)) { if (!_saves.Cancel()) CloseSaves(); return; }
             _saves.Draw(new Rect(r.x, r.y, r.width, footY - r.y - 14f * K), slot => new Rect(r.xMax - slot * bw - (slot - 1) * 10f * K, footY, bw, rowH), K, PlayGame.Current.Session);
         }
 
@@ -145,31 +147,31 @@ namespace PJ1.Presentation
         {
             float colW = Mathf.Min(cw, 680f * K), cx = x + (cw - colW) / 2f, labelW = 170f * K, gap = 8f * K, step = rowH + 10f * K;
             float left = cx + labelW, rest = colW - labelW;
-            HudArt.Section(new Rect(cx, y, colW, 30f * K), "화면", K);
+            HudArt.Section(new Rect(cx, y, colW, 30f * K), Lang.T("화면"), K);
             y += 42f * K;
             bool windowed = ScreenOptions.Windowed;
-            Choice2(cx, y, labelW, rest, rowH, "화면", "전체 화면", "창", !windowed, () => ScreenOptions.SetWindowed(false), () => ScreenOptions.SetWindowed(true));
+            Choice2(cx, y, labelW, rest, rowH, Lang.T("화면"), Lang.T("전체 화면"), Lang.T("창", "window"), !windowed, () => ScreenOptions.SetWindowed(false), () => ScreenOptions.SetWindowed(true));
             y += step;
-            GUI.Label(new Rect(cx, y, labelW, rowH), windowed ? "창 크기" : "해상도", _label);
+            GUI.Label(new Rect(cx, y, labelW, rowH), windowed ? Lang.T("창 크기") : Lang.T("해상도"), _label);
             if (GUI.Button(new Rect(left, y, rowH, rowH), "<", _button)) ScreenOptions.Step(-1);
             if (GUI.Button(new Rect(cx + colW - rowH, y, rowH, rowH), ">", _button)) ScreenOptions.Step(1);
             GUI.Label(new Rect(left + rowH, y, rest - 2f * rowH, rowH), $"{ScreenOptions.Current.x} × {ScreenOptions.Current.y}", _center);
             y += step + 8f * K;
 
-            HudArt.Section(new Rect(cx, y, colW, 30f * K), "그림", K);
+            HudArt.Section(new Rect(cx, y, colW, 30f * K), Lang.T("그림"), K);
             y += 42f * K;
-            GUI.Label(new Rect(cx, y, labelW, rowH), "품질", _label);
+            GUI.Label(new Rect(cx, y, labelW, rowH), Lang.T("품질"), _label);
             int n = GraphicsOptions.QualityNames.Length;
             float qw = (rest - gap * (n - 1)) / n;
             for (int q = 0; q < n; q++)
-                if (GUI.Button(new Rect(left + q * (qw + gap), y, qw, rowH), GraphicsOptions.QualityNames[q], GraphicsOptions.Quality == q ? _on : _button))
+                if (GUI.Button(new Rect(left + q * (qw + gap), y, qw, rowH), Lang.T(GraphicsOptions.QualityNames[q], "quality"), GraphicsOptions.Quality == q ? _on : _button))
                     GraphicsOptions.SetQuality(q);
             y += step;
-            Choice2(cx, y, labelW, rest, rowH, "그림자", "켜기", "끄기", GraphicsOptions.Shadows, () => GraphicsOptions.SetShadows(true), () => GraphicsOptions.SetShadows(false));
+            Choice2(cx, y, labelW, rest, rowH, Lang.T("그림자"), Lang.T("켜기"), Lang.T("끄기"), GraphicsOptions.Shadows, () => GraphicsOptions.SetShadows(true), () => GraphicsOptions.SetShadows(false));
             y += step;
-            Choice2(cx, y, labelW, rest, rowH, "가려진 유닛", "켜기", "끄기", GraphicsOptions.Silhouettes, () => GraphicsOptions.SetSilhouettes(true), () => GraphicsOptions.SetSilhouettes(false));
+            Choice2(cx, y, labelW, rest, rowH, Lang.T("가려진 유닛"), Lang.T("켜기"), Lang.T("끄기"), GraphicsOptions.Silhouettes, () => GraphicsOptions.SetSilhouettes(true), () => GraphicsOptions.SetSilhouettes(false));
             y += step + 4f * K;
-            const string help = "품질 낮음: 후처리를 끄고 가볍게 그립니다 · 높음: 가장자리를 부드럽게(MSAA)\n그림자 끄기: 유닛 발밑·산·숲 그림자를 모두 끕니다\n가려진 유닛: 나무·건물 뒤에 가린 유닛을 팀 색으로 비춥니다";
+            var help = Lang.T("품질 낮음: 후처리를 끄고 가볍게 그립니다 · 높음: 가장자리를 부드럽게(MSAA)\n그림자 끄기: 유닛 발밑·산·숲 그림자를 모두 끕니다\n가려진 유닛: 나무·건물 뒤에 가린 유닛을 팀 색으로 비춥니다");
             GUI.Label(new Rect(cx, y, colW, 80f * K), help, new GUIStyle(_small) { wordWrap = true, alignment = TextAnchor.UpperLeft });
         }
 
@@ -193,11 +195,11 @@ namespace PJ1.Presentation
         private void Sound(float x, float y, float cw, float rowH)
         {
             float colW = Mathf.Min(cw, 680f * K), cx = x + (cw - colW) / 2f;
-            HudArt.Section(new Rect(cx, y, colW, 30f * K), "소리 크기", K);
+            HudArt.Section(new Rect(cx, y, colW, 30f * K), Lang.T("소리 크기"), K);
             y += 42f * K;
-            float master = Volume("전체", SoundOptions.Master, cx, ref y, colW, rowH);
-            float effects = Volume("효과음", SoundOptions.Effects, cx, ref y, colW, rowH);
-            float music = Volume("음악", SoundOptions.Music, cx, ref y, colW, rowH);
+            float master = Volume(Lang.T("전체"), SoundOptions.Master, cx, ref y, colW, rowH);
+            float effects = Volume(Lang.T("효과음"), SoundOptions.Effects, cx, ref y, colW, rowH);
+            float music = Volume(Lang.T("음악"), SoundOptions.Music, cx, ref y, colW, rowH);
             SoundOptions.Set(master, effects, music);
         }
 
@@ -240,13 +242,13 @@ namespace PJ1.Presentation
             {
                 var (title, first, count) = KeyColumns[c];
                 float cx = x + c * (colW + gap);
-                HudArt.Section(new Rect(cx, y, colW, titleH - 6f * K), title, K);
+                HudArt.Section(new Rect(cx, y, colW, titleH - 6f * K), Lang.T(title), K);
                 for (int i = 0; i < count; i++)
                 {
                     var key = first + i;
                     float cy = y + titleH + i * row;
                     bool waiting = KeyBindings.IsCapturing(key);
-                    string name = KeyMap.NameOf(key), label = waiting ? "키 누름…" : KeyBindings.Label(key);
+                    string name = KeyMap.NameOf(key), label = waiting ? Lang.T("키 누름…") : KeyBindings.Label(key);
                     float nameW = colW - keyW - 6f * K;
                     GUI.Label(new Rect(cx, cy, nameW, row - 4f * K), name, HudArt.Fit(_label, name, nameW));
                     if (GUI.Button(new Rect(cx + colW - keyW, cy, keyW, row - 4f * K), label, HudArt.Fit(waiting ? _on : _button, label, keyW - 8f * K)))
@@ -281,6 +283,8 @@ namespace PJ1.Presentation
             _center = new GUIStyle(_label) { alignment = TextAnchor.MiddleCenter };
             _small = new GUIStyle(_label) { fontSize = Mathf.Max(11, Mathf.RoundToInt(15f * k)) };
             _small.normal.textColor = new Color(0.86f, 0.82f, 0.72f);
+            _smallCenter = new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter };
+            _help = new GUIStyle(_small) { wordWrap = true, alignment = TextAnchor.UpperLeft };
             _button = HudArt.Button(new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(17f * k), alignment = TextAnchor.MiddleCenter, wordWrap = false });
             _on = HudArt.Selected(_button);
             _thumb = HudArt.Button(new GUIStyle(GUI.skin.horizontalSliderThumb));

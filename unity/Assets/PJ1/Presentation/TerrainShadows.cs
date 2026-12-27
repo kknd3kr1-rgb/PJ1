@@ -74,8 +74,31 @@ namespace PJ1.Presentation
         /// <summary>맵 전체를 굽는다 (시작할 때 한 번).</summary>
         public void BakeAll(NativeArray<float> corner, Func<int, int, float> woodLeft)
         {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            int trees = Bake(new RectInt(0, 0, _map.Width, _map.Height), corner, woodLeft, 0);
+            BeginAll(corner, woodLeft);
+            FinishAll(woodLeft);
+        }
+
+        private System.Diagnostics.Stopwatch _allTime;
+
+        /// <summary><see cref="BakeAll"/> 의 앞부분: 작업 스레드에서 굽기 시작한다. <see cref="AllReady"/> 가 되면 <see cref="FinishAll"/>.</summary>
+        public void BeginAll(NativeArray<float> corner, Func<int, int, float> woodLeft)
+        {
+            _allTime = System.Diagnostics.Stopwatch.StartNew();
+            _running = Begin(new RectInt(0, 0, _map.Width, _map.Height), corner, woodLeft, 0);
+            JobHandle.ScheduleBatchedJobs();
+        }
+
+        /// <summary>굽기가 끝나 <see cref="FinishAll"/> 이 기다리지 않아도 되는지.</summary>
+        public bool AllReady => _running == null || _running.Handle.IsCompleted;
+
+        /// <summary>굽기를 끝내고 (안 끝났으면 기다림) 텍스처에 넣는다.</summary>
+        public void FinishAll(Func<int, int, float> woodLeft)
+        {
+            var sw = _allTime;
+            var run = _running;
+            _running = null;
+            Finish(run);
+            int trees = run.TreeCount;
             _chunkSig = new int[((_map.Width + SigChunk - 1) / SigChunk) * ((_map.Height + SigChunk - 1) / SigChunk)];
             for (int i = 0; i < _chunkSig.Length; i++) _chunkSig[i] = Signature(i, woodLeft);
             Debug.Log($"[그림자] {_texW}×{_texH} 굽기 {sw.ElapsedMilliseconds}ms (나무 {trees}그루)");

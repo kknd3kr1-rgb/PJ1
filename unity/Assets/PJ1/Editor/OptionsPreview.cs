@@ -32,6 +32,7 @@ namespace PJ1.EditorTools
             int ai = System.Array.IndexOf(args, "-out");
             string dir = ai >= 0 && ai + 1 < args.Length ? args[ai + 1] : "Temp/OptionsPreview";
             Directory.CreateDirectory(dir);
+            AccessibilityArgs.Apply();
             var backdrop = MenuBackdrop.Make(960, 540, 20241217);
             var options = new GameObject("미리보기 옵션").AddComponent<OptionsMenu>();
             var open = typeof(OptionsMenu).GetField("_open", I);
@@ -44,7 +45,7 @@ namespace PJ1.EditorTools
                 foreach (var size in sizes)
                 {
                     open.SetValue(options, true);
-                    foreach (var (t, name) in new[] { (1, "graphics"), (2, "sound"), (3, "keys") })
+                    foreach (var (t, name) in new[] { (1, "graphics"), (2, "sound"), (3, "keys"), (4, "access") })
                     {
                         tab.SetValue(options, t);
                         Shot(dir, size, $"options_{size.x}x{size.y}_{name}.png", backdrop, () => onGui.Invoke(options, null), options);

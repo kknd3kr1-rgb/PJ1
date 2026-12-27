@@ -1,3 +1,4 @@
+using PJ1.Simulation;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -68,7 +69,10 @@ namespace PJ1.Presentation
         readonly string[] _keys = (string[])Defaults.Clone();
 
         public string this[GameKey key] => _keys[(int)key];
-        public static string NameOf(GameKey key) => Names[(int)key];
+        public static string NameOf(GameKey key)
+            => key >= GameKey.Scout1 && key < GameKey.Scout1 + 9 ? Lang.F($"특수 {key - GameKey.Scout1 + 1}")
+                : key >= GameKey.Squad1 && key < GameKey.Squad1 + 9 ? Lang.F($"{key - GameKey.Squad1 + 1}번 부대")
+                : Lang.T(Names[(int)key]);
         public static string DefaultOf(GameKey key) => Defaults[(int)key];
 
         public static When WhenOf(GameKey key)
@@ -89,7 +93,7 @@ namespace PJ1.Presentation
         {
             if (Fixed.TryGetValue(key, out var use)) return use;
             var when = WhenOf(target);
-            if (key.Length == 1 && char.IsDigit(key[0])) return when == When.Scout && key != "0" ? null : "숫자 무리 고르기";
+            if (key.Length == 1 && char.IsDigit(key[0])) return when == When.Scout && key != "0" ? null : Lang.T("숫자 무리 고르기");
             if (when != When.Build && FixedUnit.TryGetValue(key, out use)) return use;
             if (when == When.Always && FixedBuilding.TryGetValue(key, out use)) return use;
             return null;
@@ -103,7 +107,7 @@ namespace PJ1.Presentation
             if (string.IsNullOrEmpty(key)) { message = null; return false; }
             if (Refusal(target, key) is { } use)
             {
-                message = $"{Label(key)} 는 '{use}' 에 쓰는 키라 바꿀 수 없습니다";
+                message = Lang.F($"{Label(key)} 는 '{Lang.T(use)}' 에 쓰는 키라 바꿀 수 없습니다");
                 return false;
             }
             var cleared = new List<string>();
@@ -111,10 +115,10 @@ namespace PJ1.Presentation
             {
                 if (i == (int)target || _keys[i] != key || !Overlaps(target, (GameKey)i)) continue;
                 _keys[i] = "";
-                cleared.Add(Names[i]);
+                cleared.Add(NameOf((GameKey)i));
             }
             _keys[(int)target] = key;
-            message = cleared.Count > 0 ? $"{Label(key)} 를 쓰던 '{string.Join("', '", cleared)}' 의 키를 비웠습니다. 새 키를 정해 주세요" : $"{NameOf(target)} → {Label(key)}";
+            message = cleared.Count > 0 ? Lang.F($"{Label(key)} 를 쓰던 '{string.Join("', '", cleared)}' 의 키를 비웠습니다. 새 키를 정해 주세요") : $"{NameOf(target)} → {Label(key)}";
             return true;
         }
 
@@ -158,9 +162,9 @@ namespace PJ1.Presentation
 
         /// <summary>화면에 보이는 키 이름 (정하지 않았으면 "없음").</summary>
         public static string Label(string key)
-            => string.IsNullOrEmpty(key) ? "없음"
-                : Labels.TryGetValue(key, out var label) ? label
-                : key.StartsWith("numpad") ? "숫자판 " + key.Substring(6)
+            => string.IsNullOrEmpty(key) ? Lang.T("없음")
+                : Labels.TryGetValue(key, out var label) ? Lang.T(label)
+                : key.StartsWith("numpad") ? Lang.T("숫자판 ") + key.Substring(6)
                 : key.ToUpperInvariant();
     }
 }

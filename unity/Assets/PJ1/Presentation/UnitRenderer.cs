@@ -29,23 +29,46 @@ namespace PJ1.Presentation
         public const float LodReturnRatio = 0.85f;
 
         /// <summary>고를 수 있는 팀 색 (sRGB, 게임 설정 13-13).</summary>
-        public static readonly (string Name, Color Color)[] Palette =
+        private static readonly (string Name, Color Color)[] NormalPalette =
         {
             ("파랑", new(0.17f, 0.31f, 0.72f)), ("빨강", new(0.72f, 0.2f, 0.18f)), ("노랑", new(0.8f, 0.68f, 0.2f)), ("보라", new(0.56f, 0.24f, 0.62f)),   // 형광처럼 튀지 않게 채도를 낮춤 (G3 2026-12-25)
             ("하늘", new(0.22f, 0.62f, 0.7f)), ("주황", new(0.84f, 0.44f, 0.16f)), ("분홍", new(0.84f, 0.45f, 0.62f)), ("흰색", new(0.82f, 0.82f, 0.82f)),
         };
 
+        /// <summary>
+        /// 색약용 팀 색 (사용자 결정 2026-12-27): 적색·녹색·청색 색약을 흉내 내 가장 비슷한 두 색의 차이(CIEDE2000)가 커지게 골랐다 —
+        /// 기본 네 팀 30, 여덟 색 가운데 아무 넷 19 이상 (기본 묶음은 파랑·보라가 적색약에서 3). 저장 파일은 색 번호를 적으므로 칸 수는 같아야 한다.
+        /// </summary>
+        private static readonly (string Name, Color Color)[] SafePalette =
+        {
+            ("파랑", new(0.19f, 0.25f, 0.83f)), ("빨강", new(0.7f, 0.08f, 0.06f)), ("노랑", new(0.96f, 0.86f, 0.36f)), ("흰색", new(0.86f, 0.93f, 0.95f)),
+            ("하늘", new(0.35f, 0.74f, 0.96f)), ("주황", new(0.79f, 0.49f, 0.07f)), ("자주", new(0.47f, 0.09f, 0.35f)), ("초록", new(0.07f, 0.54f, 0.44f)),
+        };
+
+        /// <summary>지금 쓰는 팀 색 묶음 (접근성 옵션).</summary>
+        public static (string Name, Color Color)[] Palette => AccessibilityOptions.SafeColors ? SafePalette : NormalPalette;
+
+        private static int[] _picked;
+
         /// <summary>팀 색을 정한다 (화면을 차리기 전에). null 이면 기본 순서.</summary>
         public static void SetTeamColors(int[] indices)
         {
-            var picked = GameSetup.DistinctColors(indices, TeamColors.Length, Palette.Length);
-            for (int t = 0; t < TeamColors.Length; t++) TeamColors[t] = Palette[picked[t]].Color;
+            _picked = GameSetup.DistinctColors(indices, TeamColors.Length, NormalPalette.Length);
+            RefreshTeamColors();
+        }
+
+        /// <summary>고른 번호 그대로 지금 묶음의 색을 다시 넣는다 (게임 중에 색약용 색을 켜고 끌 때도).</summary>
+        public static void RefreshTeamColors()
+        {
+            var palette = Palette;
+            for (int t = 0; t < TeamColors.Length; t++) TeamColors[t] = palette[_picked != null ? _picked[t] : t].Color;
+            UnitIcons.Clear();   // 병종 아이콘은 팀 색으로 그려 둔 그림이다
         }
 
         /// <summary>지금 판의 팀 색 (sRGB): 기본은 파랑(플레이어), 빨강, 노랑, 보라.</summary>
         public static readonly Color[] TeamColors =
         {
-            Palette[0].Color, Palette[1].Color, Palette[2].Color, Palette[3].Color,
+            NormalPalette[0].Color, NormalPalette[1].Color, NormalPalette[2].Color, NormalPalette[3].Color,
         };
 
         /// <summary>그릴 전장. null 이면 아무것도 그리지 않는다.</summary>
@@ -246,11 +269,7 @@ namespace PJ1.Presentation
             terrain.CellsChanged += MarkOccluders;
             _starts = new NativeArray<int>(_batches[0].MeshCount + 1, Allocator.Persistent);
             _teamColors = new NativeArray<float4>(TeamColors.Length, Allocator.Persistent);
-            for (int i = 0; i < TeamColors.Length; i++)
-            {
-                var c = TeamColors[i].linear;
-                _teamColors[i] = new float4(c.r, c.g, c.b, VisualScale);
-            }
+            FillTeamColors();
             _typeScales = new NativeArray<float>(_typeCount, Allocator.Persistent);
             for (int i = 0; i < _typeCount; i++) _typeScales[i] = i < UnitCatalog.All.Count ? UnitMeshes.BodyScale(UnitCatalog.All[i]) : 1f;
             _typeStrides = new NativeArray<float>(_typeCount, Allocator.Persistent);
@@ -375,6 +394,7 @@ namespace PJ1.Presentation
             var view = _camera.VisibleGround(3f);
             var count = new NativeArray<int>(2, Allocator.TempJob);   // [0] 그린 유닛, [1] 실루엣
             bool silhouettes = GraphicsOptions.Silhouettes;
+            FillTeamColors();   // 게임 중에 접근성 옵션을 바꾸면 바로 보이게
             UpdateOccluders(silhouettes);
             float3 look = _camera.Camera.transform.forward;
             float flat = math.max(math.length(look.xz), 1e-3f);
@@ -427,6 +447,15 @@ namespace PJ1.Presentation
             _shadowBatch.Upload(_sorted, GraphicsOptions.Shadows ? DrawnCount : 0);   // 그림자 끄기 (ESC 옵션창)
             _shadowBatch.Draw(new Bounds(center, new Vector3(view.width, 40f, view.height)));
             if (_loadCount[0] > 0) _loadBatch.Draw(_loadsSorted, _loadCount[0], _loadStarts, new Bounds(center, new Vector3(view.width, 40f, view.height)));
+        }
+
+        private void FillTeamColors()
+        {
+            for (int i = 0; i < TeamColors.Length; i++)
+            {
+                var c = TeamColors[i].linear;
+                _teamColors[i] = new float4(c.r, c.g, c.b, VisualScale);
+            }
         }
 
         private void MarkOccluders(RectInt changed)

@@ -78,7 +78,7 @@ namespace PJ1.Simulation
         public static UnitStats StatsOf(SiegeKind kind) => kind == SiegeKind.Ram ? Ram : Catapult;
         public static Cost PriceOf(SiegeKind kind) => kind == SiegeKind.Ram ? RamPrice : CatapultPrice;
         public static float SecondsOf(SiegeKind kind) => kind == SiegeKind.Ram ? 25f : 35f;
-        public static string NameOf(SiegeKind kind) => kind == SiegeKind.Ram ? "충차" : "투석기";
+        public static string NameOf(SiegeKind kind) => kind == SiegeKind.Ram ? Lang.T("충차") : Lang.T("투석기");
         public static int TypeIdOf(SiegeKind kind) => kind == SiegeKind.Ram ? RamTypeId : CatapultTypeId;
         public static int QueueIdOf(SiegeKind kind) => kind == SiegeKind.Ram ? RamQueueId : CatapultQueueId;
         public static SiegeKind KindOfQueue(int queued) => queued == RamQueueId ? SiegeKind.Ram : SiegeKind.Catapult;

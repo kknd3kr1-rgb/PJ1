@@ -32,14 +32,14 @@ namespace PJ1.Tests
         [Test]
         public void 자리_찾기_묶음_안에서도_자리_확인_결과가_같다()
         {
-            using var field = new Battlefield(new TerrainMap(80, 80, 2f));
+            using var field = new Battlefield(new TerrainMap(120, 40, 2f));   // 240m: 사령부 시야 80m 밖에 탐색 안 된 곳이 남는다
             field.StartEconomy(0);
             field.SpawnBuilding(BuildingKind.CommandCenter, 0, float2.zero);
             field.SpawnBuilding(BuildingKind.Farm, 0, new float2(24f, 6f));
             for (int i = 0; i < 30; i++) field.Tick();
             var kinds = new[] { BuildingKind.Farm, BuildingKind.Barracks, BuildingKind.PlainFort };
             var seen = new HashSet<PlaceResult>();
-            for (float x = -40f; x <= 40f; x += 4f)
+            for (float x = -100f; x <= 100f; x += 4f)
                 foreach (var kind in kinds)
                 {
                     var alone = field.CanPlace(0, kind, new float2(x, 6f));
@@ -48,7 +48,7 @@ namespace PJ1.Tests
                         Assert.That(field.CanPlace(0, kind, new float2(x, 6f)), Is.EqualTo(alone), $"{kind} x={x}");
                 }
             Assert.That(seen, Is.SupersetOf(new[] { PlaceResult.Ok, PlaceResult.Overlap, PlaceResult.Unexplored }), "되는 자리와 안 되는 자리를 모두 견줬다");
-            var spot = new float2(-13f, 0);   // 사령부 시야(20m) 안
+            var spot = new float2(-13f, 0);   // 사령부 시야(80m) 안
             Assert.That(field.PlaceBuilding(0, BuildingKind.Farm, spot, out _), Is.EqualTo(PlaceResult.Ok));
             Assert.That(field.CanPlace(0, BuildingKind.Farm, spot), Is.EqualTo(PlaceResult.Overlap), "묶음이 끝나면 새 건물을 본다");
         }
@@ -551,14 +551,15 @@ namespace PJ1.Tests
         {
             using var field = Open();
             var center = field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(0, 0));
-            field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(60, 0), complete: false);
+            field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(-90, 0), complete: false);   // 사령부 시야 80m 밖
             var vision = field.VisionOf(0);
             Run(field, 0.2f);
 
             Assert.That(vision.IsVisible(new float2(16, 0)), Is.True);
-            Assert.That(vision.IsVisible(new float2(26, 0)), Is.False);
-            Assert.That(vision.IsVisible(new float2(64, 0)), Is.True);    // 짓는 중: 6m
-            Assert.That(vision.IsVisible(new float2(70, 0)), Is.False);
+            Assert.That(vision.IsVisible(new float2(76, 0)), Is.True);    // 사령부: 80m
+            Assert.That(vision.IsVisible(new float2(86, 0)), Is.False);
+            Assert.That(vision.IsVisible(new float2(-94, 0)), Is.True);   // 짓는 중: 6m
+            Assert.That(vision.IsVisible(new float2(0, 90)), Is.False);
             Assert.That(field.VisionOf(1).IsVisible(new float2(16, 0)), Is.False);   // 다른 팀은 못 본다
 
             var striker = field.Spawn(UnitCatalog.Swordsman, 1, new float2(-90, -90));
@@ -602,7 +603,7 @@ namespace PJ1.Tests
             using var field = Open();
             field.StartEconomy(0, food: 1000, wood: 1000f);   // 숲이 없는 들판이라 나무를 넉넉히
             field.SpawnBuilding(BuildingKind.CommandCenter, 0, float2.zero);
-            // 둘레 탐색은 사령부 시야(20m)와 새로 지은 건물 시야로
+            // 둘레 탐색은 사령부 시야(80m)와 새로 지은 건물 시야로
             var ai = new TeamAi(field, 0);
             for (int s = 0; s < 180; s++)
             {

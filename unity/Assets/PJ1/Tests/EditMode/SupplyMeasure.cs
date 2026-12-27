@@ -219,13 +219,13 @@ namespace PJ1.Tests
             float outFood = 0, outFoodCapacity = 0;
             foreach (var squad in field.SquadsOf(team).Squads)
             {
-                if (sources.Count == 0 || !(field.SquadCenter(squad) is float2 center)) continue;
-                float gap = sources.Min(s => math.distance(s.Position, center) - s.Radius);
+                if (sources.Count == 0) continue;
                 int outs = squad.Units.Count(u => field.IsAlive(u) && field.StrategyOf(u).OutOfSupply);
+                if (!(TeamAi.MainBody(field, squad) is (float2 center, int count))) { heldOut += outs; continue; }   // 모두 주둔 중
+                float gap = sources.Min(s => math.distance(s.Position, center) - s.Radius);
                 if (gap <= 0) { insideOut += outs; continue; }
-                if (squad.Units.Any(u => field.IsAlive(u) && field.StrategyOf(u).HeldPoint >= 0)) { heldOut += outs; continue; }
-                gapSum += gap * squad.Count;
-                gapCount += squad.Count;
+                gapSum += gap * count;
+                gapCount += count;
                 if (squad.Count < MinSquad) continue;
                 outSquads++;
                 outUnits += squad.Count;

@@ -68,8 +68,27 @@ namespace PJ1.Presentation
         /// <summary>줌 목표 (직교 크기, MinSize~DefaultSize 로 자른다). 캡처 등 코드에서 줌할 때.</summary>
         public void SetZoom(float size) => _targetSize = math.clamp(size, MinSize, DefaultSize);
 
+        /// <summary>미끄러지는 빠르기 (1/초): 0.2초면 98% 를 간다.</summary>
+        public const float GlideRate = 20f;
+        private float2? _glide;
+
+        /// <summary>미끄러져 가는 중이면 그 목적지, 아니면 지금 바라보는 곳.</summary>
+        public float2 Destination => _glide ?? Focus.xz;
+
+        /// <summary>그 자리로 짧게(약 0.2초) 미끄러져 간다. 다시 부르면 목적지만 바뀌므로 미니맵을 끌어도 곧바로 따라간다.</summary>
+        public void GlideTo(float2 ground) => _glide = math.clamp(ground, -_mapHalf, _mapHalf);
+
+        /// <summary>dt 초 뒤의 자리. 25cm 안이면 목적지에 선다.</summary>
+        public static float2 GlideStep(float2 from, float2 to, float dt)
+        {
+            var next = math.lerp(from, to, 1f - math.exp(-GlideRate * dt));
+            return math.distancesq(next, to) < 0.0625f ? to : next;
+        }
+
+        /// <summary>그 자리로 바로 옮긴다 (미끄러지던 것은 그만둔다).</summary>
         public void CenterOn(float2 ground)
         {
+            _glide = null;
             ground = math.clamp(ground, -_mapHalf, _mapHalf);
             Focus = new float3(ground.x, _heightAt(ground), ground.y);
             Place();
@@ -80,6 +99,12 @@ namespace PJ1.Presentation
             var kb = Keyboard.current;
             var mouse = Mouse.current;
             float dt = Time.unscaledDeltaTime;
+            if (_glide is float2 to)
+            {
+                var next = GlideStep(Focus.xz, to, dt);
+                CenterOn(next);
+                if (math.any(next != to)) _glide = to;
+            }
             if (OptionsMenu.Paused || KeyBindings.Capturing)   // 일시정지 중에는 보기만 (13-20): 화면 이동·회전·줌 안 함
             {
                 _rotateStart = null;

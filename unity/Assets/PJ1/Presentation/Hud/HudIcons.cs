@@ -75,13 +75,13 @@ namespace PJ1.Presentation
         {
             if (string.IsNullOrEmpty(label)) return null;
             string head = label.Split('\n')[0].Trim();
-            if (head.StartsWith("공격 이동")) return AttackMove;
-            if (head.StartsWith("정지")) return Stop;
-            if (head.StartsWith("후퇴")) return Retreat;
-            if (head.StartsWith("흙길")) return DirtRoad;
-            if (head.StartsWith("돌길")) return PavedRoad;
-            if (head.StartsWith("증설")) return Upgrade;
-            if (head.StartsWith("편입 부대")) return Rally;
+            if (head.StartsWith(Lang.T("공격 이동"))) return AttackMove;
+            if (head.StartsWith(Lang.T("정지"))) return Stop;
+            if (head.StartsWith(Lang.T("후퇴"))) return Retreat;
+            if (head.StartsWith(Lang.T("흙길"))) return DirtRoad;
+            if (head.StartsWith(Lang.T("돌길"))) return PavedRoad;
+            if (head.StartsWith(Lang.T("증설"))) return Upgrade;
+            if (head.StartsWith(Lang.T("편입 부대"))) return Rally;
             if (head == SiegeRules.NameOf(SiegeKind.Ram)) return Ram;
             if (head == SiegeRules.NameOf(SiegeKind.Catapult)) return Catapult;
             foreach (var b in BuildingCatalog.All)

@@ -12,9 +12,10 @@ namespace PJ1.Presentation
     /// </summary>
     public sealed class SelectionRenderer : MonoBehaviour
     {
-        private static readonly Color RingColor = new(0.35f, 1f, 0.35f);
-        private static readonly Color DragFill = new(0.35f, 1f, 0.35f, 0.12f);
-        private static readonly Color DragEdge = new(0.45f, 1f, 0.45f, 0.9f);
+        // 색약용 색에서는 풀밭의 초록과 갈리게 밝은 하늘색
+        private static Color RingColor => AccessibilityOptions.SafeColors ? new(0.45f, 0.95f, 1f) : new(0.35f, 1f, 0.35f);
+        private static Color DragFill => AccessibilityOptions.SafeColors ? new(0.45f, 0.95f, 1f, 0.12f) : new(0.35f, 1f, 0.35f, 0.12f);
+        private static Color DragEdge => AccessibilityOptions.SafeColors ? new(0.55f, 0.97f, 1f, 0.9f) : new(0.45f, 1f, 0.45f, 0.9f);
         private static readonly Color AttackEdge = new(1f, 0.4f, 0.3f, 0.9f);
 
         private PlayGame _game;
@@ -25,10 +26,15 @@ namespace PJ1.Presentation
         /// <summary>체력 막대 높이 (발밑에서, m): 보병·기병.</summary>
         public const float BarHeight = 1.25f, MountedBarHeight = 1.9f;
 
-        /// <summary>남은 체력 비율 → 막대 색 (초록 → 노랑 → 빨강, sRGB).</summary>
-        public static Color HealthColor(float f) => f > 0.5f
-            ? Color.Lerp(new Color(0.95f, 0.85f, 0.2f), new Color(0.3f, 0.9f, 0.3f), (f - 0.5f) * 2f)
-            : Color.Lerp(new Color(0.9f, 0.2f, 0.15f), new Color(0.95f, 0.85f, 0.2f), f * 2f);
+        /// <summary>남은 체력 비율 → 막대 색 (초록 → 노랑 → 빨강, sRGB). 색약용 색에서는 파랑 → 노랑 → 어두운 빨강.</summary>
+        public static Color HealthColor(float f)
+        {
+            bool safe = AccessibilityOptions.SafeColors;
+            var half = new Color(0.95f, 0.85f, 0.2f);
+            return f > 0.5f
+                ? Color.Lerp(half, safe ? new Color(0.35f, 0.62f, 1f) : new Color(0.3f, 0.9f, 0.3f), (f - 0.5f) * 2f)
+                : Color.Lerp(safe ? new Color(0.75f, 0.1f, 0.08f) : new Color(0.9f, 0.2f, 0.15f), half, f * 2f);
+        }
         private Texture2D _white;
 
         public void Init(PlayGame game, TerrainRenderer terrain)

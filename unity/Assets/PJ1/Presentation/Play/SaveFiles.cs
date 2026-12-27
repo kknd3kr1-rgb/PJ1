@@ -38,6 +38,13 @@ namespace PJ1.Presentation
         /// </summary>
         public static void SaveAuto(PlaySession session) => Save(session, Path.Combine(Folder, AutoName), "", auto: true);
 
+        /// <summary>
+        /// 비상 저장 (<see cref="CrashLog"/>): 판 중 처음 오류가 났을 때 한 번. 오류 직후 상태가 어긋났을 수 있어 자동 저장 칸은 덮지 않고 따로 둔다.
+        /// 가장 나중 저장이므로 첫 화면 "이어하기" 가 먼저 열고, 그것이 안 열리면 그다음 저장을 연다.
+        /// </summary>
+        public static void SaveEmergency(PlaySession session) => Save(session, Path.Combine(Folder, EmergencyName), Lang.T("비상 저장"), auto: false);
+        const string EmergencyName = "emergency.pj1";
+
         /// <summary>새 칸에 저장하고 그 파일 경로를 돌려준다.</summary>
         public static string SaveNew(PlaySession session, string name)
         {
@@ -61,12 +68,12 @@ namespace PJ1.Presentation
             catch (Exception e)
             {
                 Debug.LogException(e);
-                _lastResult = "저장하지 못했습니다: " + e.Message;
+                _lastResult = Lang.T("저장하지 못했습니다: ") + e.Message;
                 return;
             }
             double captureMs = SaveGame.LastCaptureMs, flowMs = SaveGame.LastFlowMs;
             string kind = auto ? "자동" : "직접";
-            _lastResult = "저장하는 중…";
+            _lastResult = Lang.T("저장하는 중…");
             lock (Gate)
                 _writing = _writing.ContinueWith(_ =>
                 {
@@ -77,12 +84,12 @@ namespace PJ1.Presentation
                         long packMs = watch.ElapsedMilliseconds;
                         WriteSafely(path, data);
                         Debug.Log($"[저장] {kind} 저장: 멈춤 {captureMs:F0}ms (흐름장 {flowMs:F0}ms), 뒤에서 압축 {packMs}ms·쓰기 {watch.ElapsedMilliseconds - packMs}ms, {data.Length / 1024} KB ({path})");
-                        _lastResult = "저장했습니다";
+                        _lastResult = Lang.T("저장했습니다");
                     }
                     catch (Exception e)
                     {
                         Debug.LogException(e);
-                        _lastResult = "저장하지 못했습니다: " + e.Message;
+                        _lastResult = Lang.T("저장하지 못했습니다: ") + e.Message;
                     }
                 }, TaskScheduler.Default);
         }
@@ -140,7 +147,7 @@ namespace PJ1.Presentation
             catch (Exception e)
             {
                 Debug.LogException(e);
-                return "지우지 못했습니다: " + e.Message;
+                return Lang.T("지우지 못했습니다: ") + e.Message;
             }
         }
 
@@ -159,7 +166,7 @@ namespace PJ1.Presentation
             catch (Exception e)
             {
                 Debug.LogException(e);
-                return "이름을 바꾸지 못했습니다: " + e.Message;
+                return Lang.T("이름을 바꾸지 못했습니다: ") + e.Message;
             }
         }
 
@@ -183,7 +190,7 @@ namespace PJ1.Presentation
             catch (Exception e)
             {
                 Debug.LogWarning($"[저장] {Path.GetFileName(slot.Path)} 을 열지 못함: {e}");
-                error = "저장한 게임을 열 수 없습니다: " + e.Message;
+                error = Lang.T("저장한 게임을 열 수 없습니다: ") + e.Message;
                 return null;
             }
         }
@@ -198,7 +205,7 @@ namespace PJ1.Presentation
                 if (session != null) return session;
                 error ??= why;
             }
-            error ??= "열 수 있는 저장이 없습니다";
+            error ??= Lang.T("열 수 있는 저장이 없습니다");
             return null;
         }
     }

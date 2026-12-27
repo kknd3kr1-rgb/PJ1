@@ -77,6 +77,33 @@ namespace PJ1.Tests
             Assert.That(math.distance(p, new float2(-20, 0)), Is.LessThanOrEqualTo(60f), "이 저장소가 서면 둘 다 이어진다");
         }
 
+        /// <summary>한 부대에서 일부만 요충지를 지켜도 앞에 나간 본대를 따라 저장소를 짓는다. 부대가 모두 요충지에 있으면 짓지 않는다 (2026-12-27).</summary>
+        [Test]
+        public void 일부만_요충지를_지켜도_본대_쪽으로_짓는다()
+        {
+            using (var field = Setup(60f))
+            {
+                var point = new float2(0, 70);
+                field.Strategic = new StrategicPoints(new[] { new StrategicPoint(0, StrategicKind.Pass, point, 12) });
+                var guards = Enumerable.Range(0, 8).Select(i => field.Spawn(UnitCatalog.Swordsman, 0, point + new float2(i * 1.5f - 5f, 0))).ToList();
+                foreach (var u in guards) field.SquadsOf(0).EnlistNew(u, s => s.Index == 0);
+                field.Stop(guards);
+                ScoutHelpers.Run(field, 1f);
+                Assert.That(field.SquadsOf(0).Squads[0].Units.Count(u => field.StrategyOf(u).HeldPoint >= 0), Is.EqualTo(8), "같은 부대의 8기만 요충지에 있다");
+                Assert.That(TeamAi.MainBody(field, field.SquadsOf(0).Squads[0]) is (float2 center, int count) && count == 10 && math.abs(center.x - 60f) < 3f && math.abs(center.y) < 3f,
+                    "본대의 가운데는 주둔 병력에 끌려가지 않는다");
+                var ai = new TeamAi(field, 0);
+                ai.Think();
+                Assert.That(ai.FrontStorehousesPlaced, Is.EqualTo(1));
+            }
+            using var held = Setup(60f);
+            held.Strategic = new StrategicPoints(new[] { new StrategicPoint(0, StrategicKind.Pass, new float2(60, 0), 12) });
+            ScoutHelpers.Run(held, 1f);
+            var all = new TeamAi(held, 0);
+            all.Think();
+            Assert.That(all.FrontStorehousesPlaced, Is.EqualTo(0), "요충지에 선 병력은 보급 안");
+        }
+
         [Test]
         public void 저장소_상한은_6개다()
         {

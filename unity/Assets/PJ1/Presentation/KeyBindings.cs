@@ -75,7 +75,7 @@ namespace PJ1.Presentation
         public static string SquadName(KeyMap map, int index)
         {
             string key = index < 9 ? map[GameKey.Squad1 + index] : "";
-            return key == "" ? $"{index + 1}번" : KeyMap.Label(key);
+            return key == "" ? Lang.F($"{index + 1}번") : KeyMap.Label(key);
         }
 
         /// <summary>건물을 짓는 키 (건설 판에 없는 건물은 null).</summary>
@@ -119,7 +119,7 @@ namespace PJ1.Presentation
             Map.Reset();
             Save();
             Rebind();
-            Message = "모든 키를 기본값으로 되돌렸습니다";
+            Message = Lang.T("모든 키를 기본값으로 되돌렸습니다");
         }
 
         static void Rebind()

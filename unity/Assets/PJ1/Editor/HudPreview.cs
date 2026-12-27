@@ -34,6 +34,7 @@ namespace PJ1.EditorTools
             int ai = System.Array.IndexOf(args, "-out");
             string dir = ai >= 0 && ai + 1 < args.Length ? args[ai + 1] : "Temp/HudPreview";
             Directory.CreateDirectory(dir);
+            AccessibilityArgs.Apply();
             int W = 1600, H = 900;
             for (int a2 = 0; a2 + 1 < args.Length; a2++) if (args[a2] == "-size") { var wh = args[a2 + 1].Split('x'); W = int.Parse(wh[0]); H = int.Parse(wh[1]); }
             GameHud.ScreenOverride = new Vector2Int(W, H);

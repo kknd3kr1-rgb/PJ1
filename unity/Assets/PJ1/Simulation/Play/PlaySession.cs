@@ -12,6 +12,9 @@ namespace PJ1.Simulation
     /// </summary>
     public sealed partial class PlaySession : IDisposable
     {
+        /// <summary>시작 평지 반지름 (m). 30 이면 큰 숲·산 속 시작 자리에서 기마병영 등을 놓을 땅이 모자랐다 (사용자 결정 2026-12-26, 30→36).</summary>
+        public const float StartFlatRadius = 36f;
+
         public const int DefaultMapCells = 512;          // 512칸 × 2m = 1024m
         /// <summary>
         /// 본 게임은 시작 군대 없이 사령부·일꾼 숙소·정찰대 2팀으로 시작한다 (사용자 결정 2026-12-17 "키워 가는 RTS").
@@ -112,7 +115,7 @@ namespace PJ1.Simulation
             // 시작 위치: 맵 중심에서 같은 거리의 모서리 방향. 군대 크기에 맞춰 평지 반경과 거리를 정한다
             float half = o.MapCells * 2f / 2f;
             float side = math.ceil(math.sqrt(UnitsPerTeam)) * FormationSpacing;
-            float flatRadius = math.max(side * 0.71f + 10f, 30f);   // 군대가 없어도 사령부·정찰대·첫 건물 자리
+            float flatRadius = math.max(side * 0.71f + 10f, StartFlatRadius);   // 군대가 없어도 사령부·정찰대·첫 건물 자리
             _startOffset = math.min(half - flatRadius - 8f, math.max(flatRadius + 30f, half * 0.3f));
 
             var flatZones = Enumerable.Range(0, Teams).Select(t => (StartOf(t), flatRadius)).ToArray();

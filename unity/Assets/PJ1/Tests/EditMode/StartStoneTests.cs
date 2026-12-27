@@ -36,7 +36,7 @@ namespace PJ1.Tests
             bool full = System.Environment.GetEnvironmentVariable("PJ1_FULL_MAP_SCAN") == "1";
             var seeds = full ? Enumerable.Range(1, 100).ToArray() : SampleSeeds;
             const float o = 153.6f;
-            var zones = new[] { new float2(-o, o), new float2(o, -o), new float2(o, o), new float2(-o, -o) }.Select(c => (c, 30f)).ToArray();
+            var zones = new[] { new float2(-o, o), new float2(o, -o), new float2(o, o), new float2(-o, -o) }.Select(c => (c, PlaySession.StartFlatRadius)).ToArray();
             var missing = new System.Collections.Generic.List<string>();
             foreach (int seed in seeds)
             {

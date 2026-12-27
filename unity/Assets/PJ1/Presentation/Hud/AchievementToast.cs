@@ -31,7 +31,7 @@ namespace PJ1.Presentation
             if (_queue.Advance(Time.unscaledDeltaTime)) GameSound.Play(SoundKind.Achievement);
         }
 
-        private static float S => Mathf.Clamp(GameHud.ScreenHeight / 1080f, 0.75f, 1.6f);
+        private static float S => AccessibilityOptions.HudScale(GameHud.ScreenWidth, GameHud.ScreenHeight);
 
         /// <summary>알림 자리: 위 줄(30) 바로 아래 오른쪽 끝.</summary>
         internal static Rect Box => new Rect(GameHud.ScreenWidth - 390f * S, 40f * S, 380f * S, 78f * S);
@@ -47,7 +47,7 @@ namespace PJ1.Presentation
             HudArt.Panel(r, s);
             AchievementPanel.Icon(new Rect(r.x + pad, r.center.y - medal / 2f, medal, medal), row, s);
             float x = r.x + medal + 2f * pad, w = r.xMax - pad - x;
-            GUI.Label(new Rect(x, r.y + 12f * s, w, 22f * s), "도전과제 달성", _head);
+            GUI.Label(new Rect(x, r.y + 12f * s, w, 22f * s), Lang.T("도전과제 달성"), _head);
             GUI.Label(new Rect(x, r.y + 35f * s, w, 30f * s), row.Name, HudArt.Fit(_name, row.Name, w));
             GUI.color = old;
         }

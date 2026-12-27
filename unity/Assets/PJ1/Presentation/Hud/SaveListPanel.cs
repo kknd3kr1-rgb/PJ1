@@ -67,7 +67,7 @@ namespace PJ1.Presentation
             float line = 26f * scale;
             List(new Rect(area.x, area.y, area.width, area.height - line - 6f * scale), scale);
             string say = _message ?? (_saved ? SaveFiles.LastResult : null)
-                ?? (_saving ? "새 칸에 저장하거나, 칸을 골라 덮어씁니다. 5분마다 자동 저장도 됩니다." : "");
+                ?? (_saving ? Lang.T("새 칸에 저장하거나, 칸을 골라 덮어씁니다. 5분마다 자동 저장도 됩니다.") : "");
             GUI.Label(new Rect(area.x, area.yMax - line, area.width, line), say, HudArt.Fit(_info, say, area.width));
 
             var picked = Picked;
@@ -76,18 +76,18 @@ namespace PJ1.Presentation
             {
                 bool canSave = idle && !writing && session != null && !session.Battlefield.GameOver;
                 GUI.enabled = canSave;
-                if (GUI.Button(foot(2), "새 칸에 저장", _button)) { _field.Begin(SaveList.NewName(_items)); Begin(Ask.NewSlot); }
+                if (GUI.Button(foot(2), Lang.T("새 칸에 저장"), _button)) { _field.Begin(SaveList.NewName(_items)); Begin(Ask.NewSlot); }
                 GUI.enabled = canSave && picked != null;
-                if (GUI.Button(foot(1), "덮어쓰기", _button)) Begin(Ask.Overwrite);
+                if (GUI.Button(foot(1), Lang.T("덮어쓰기"), _button)) Begin(Ask.Overwrite);
             }
             else
             {
                 GUI.enabled = idle && picked != null && picked.Problem == null;
-                if (GUI.Button(foot(1), "열기", _button)) open = picked;
+                if (GUI.Button(foot(1), Lang.T("열기"), _button)) open = picked;
                 GUI.enabled = idle && picked != null && !picked.Auto;
-                if (GUI.Button(foot(2), "이름 바꾸기", _button)) { _field.Begin(picked.Title); Begin(Ask.Rename); }
+                if (GUI.Button(foot(2), Lang.T("이름 바꾸기"), _button)) { _field.Begin(picked.Title); Begin(Ask.Rename); }
                 GUI.enabled = idle && picked != null;
-                if (GUI.Button(foot(3), "지우기", _button)) Begin(Ask.Delete);
+                if (GUI.Button(foot(3), Lang.T("지우기"), _button)) Begin(Ask.Delete);
             }
             GUI.enabled = enabled;
             if (_ask != Ask.None) Dialog(area, scale, picked, session);
@@ -107,7 +107,7 @@ namespace PJ1.Presentation
             Fill(r, new Color(0f, 0f, 0f, 0.35f));
             if (_items.Count == 0)
             {
-                GUI.Label(r, _saving ? "아직 저장한 칸이 없습니다" : "저장한 게임이 없습니다", _text);
+                GUI.Label(r, _saving ? Lang.T("아직 저장한 칸이 없습니다") : Lang.T("저장한 게임이 없습니다"), _text);
                 return;
             }
             float rowH = 62f * scale, pad = 12f * scale, bar = Mathf.Max(18f, 18f * scale);   // 세로 막대는 화면이 작아도 폭이 그대로라, 더 좁게 비우면 가로 막대까지 생긴다
@@ -152,7 +152,7 @@ namespace PJ1.Presentation
             HudArt.Panel(r, scale);
             Fill(new Rect(r.x + 5f * scale, r.y + 5f * scale, r.width - 10f * scale, r.height - 10f * scale), new Color(0.09f, 0.07f, 0.05f, 0.9f));
             float cw = w - 2f * pad;
-            string title = _ask switch { Ask.Delete => "저장 지우기", Ask.Overwrite => "덮어쓰기", Ask.Rename => "이름 바꾸기", _ => "새 칸에 저장" };
+            string title = _ask switch { Ask.Delete => Lang.T("저장 지우기"), Ask.Overwrite => Lang.T("덮어쓰기"), Ask.Rename => Lang.T("이름 바꾸기"), _ => Lang.T("새 칸에 저장") };
             GUI.Label(new Rect(r.x + pad, r.y + 14f * scale, cw, 34f * scale), title, _head);
             string problem = null;
             if (naming)
@@ -164,19 +164,19 @@ namespace PJ1.Presentation
                 GUI.Label(inner, _field.Shown + caret, HudArt.Fit(_name, _field.Shown + "|", inner.width));
                 _field.PlaceIme(new Vector2(box.x, box.yMax));
                 problem = SaveList.NameProblem(_field.Shown, _items, _ask == Ask.Rename ? picked : null);
-                GUI.Label(new Rect(box.x, box.yMax + 6f * scale, cw, 26f * scale), problem ?? $"{SaveList.MaxName}자까지 쓸 수 있습니다", _info);
+                GUI.Label(new Rect(box.x, box.yMax + 6f * scale, cw, 26f * scale), problem ?? Lang.F($"{SaveList.MaxName}자까지 쓸 수 있습니다"), _info);
             }
             else
             {
-                string ask = _ask == Ask.Delete ? $"\"{picked.Title}\" 저장을 지울까요?\n지우면 되살릴 수 없습니다." : $"\"{picked.Title}\" 에 지금 판을 덮어쓸까요?\n전에 저장한 내용은 사라집니다.";
+                string ask = _ask == Ask.Delete ? Lang.F($"\"{picked.Title}\" 저장을 지울까요?\n지우면 되살릴 수 없습니다.") : Lang.F($"\"{picked.Title}\" 에 지금 판을 덮어쓸까요?\n전에 저장한 내용은 사라집니다.");
                 GUI.Label(new Rect(r.x + pad, r.y + 54f * scale, cw, 84f * scale), ask, _text);
             }
 
             float bw = 150f * scale, bh = 42f * scale, by = r.yMax - pad * 0.7f - bh;
-            if (GUI.Button(new Rect(r.x + pad, by, bw, bh), "취소", _button)) { Cancel(); return; }
+            if (GUI.Button(new Rect(r.x + pad, by, bw, bh), Lang.T("취소"), _button)) { Cancel(); return; }
             bool enabled = GUI.enabled;
             GUI.enabled = enabled && problem == null;
-            string yes = _ask switch { Ask.Delete => "지우기", Ask.Overwrite => "덮어쓰기", Ask.Rename => "바꾸기", _ => "저장" };
+            string yes = _ask switch { Ask.Delete => Lang.T("지우기"), Ask.Overwrite => Lang.T("덮어쓰기"), Ask.Rename => Lang.T("바꾸기"), _ => Lang.T("저장") };
             if (GUI.Button(new Rect(r.xMax - pad - bw, by, bw, bh), yes, _button) || (enter && problem == null)) Confirm(picked, session);
             GUI.enabled = enabled;
         }
@@ -188,8 +188,8 @@ namespace PJ1.Presentation
             Cancel();
             switch (ask)
             {
-                case Ask.Delete: _message = SaveFiles.Delete(picked) ?? $"\"{picked.Title}\" 저장을 지웠습니다"; Reload(); break;
-                case Ask.Rename: _message = SaveFiles.Rename(picked, name) ?? "이름을 바꿨습니다"; Reload(); break;
+                case Ask.Delete: _message = SaveFiles.Delete(picked) ?? Lang.F($"\"{picked.Title}\" 저장을 지웠습니다"); Reload(); break;
+                case Ask.Rename: _message = SaveFiles.Rename(picked, name) ?? Lang.T("이름을 바꿨습니다"); Reload(); break;
                 case Ask.Overwrite: SaveFiles.SaveOver(session, picked); _saved = _wasWriting = true; break;
                 case Ask.NewSlot: _picked = SaveFiles.SaveNew(session, name); _saved = _wasWriting = true; break;
             }

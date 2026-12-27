@@ -74,7 +74,7 @@ namespace PJ1.Simulation
         public int Count => Members.Count;
 
         /// <summary>"1-1부대" 처럼 (앞의 1 은 특수 칸).</summary>
-        public string Name => $"1-{Index + 1}부대";
+        public string Name => Lang.F($"1-{Index + 1}부대");
     }
 
     /// <summary>한 진영의 특수 병종 목록. 새 특수 병종은 같은 종류 팀 빈자리에 차례로, 없으면 빈 번호에 새 팀을 만든다.</summary>
@@ -246,8 +246,8 @@ namespace PJ1.Simulation
         /// <summary>대기열 항목의 이름 (병종 이름 또는 "정찰 훈련 n단계").</summary>
         public string QueuedName(byte team, int queued)
             => SiegeRules.IsQueued(queued) ? SiegeRules.NameOf(SiegeRules.KindOfQueue(queued))
-             : IsTroopResearch(queued) ? $"{TroopResearch.Name((FormationRole)(queued - TroopResearchId))} 연구 {ResearchLevel(team, (FormationRole)(queued - TroopResearchId)) + 1}단계"
-             : IsResearch(queued) ? $"정찰 훈련 {ScoutsOf(team).TrainingLevel + 1}단계" : UnitCatalog.All[queued].Name;
+             : IsTroopResearch(queued) ? Lang.F($"{TroopResearch.Name((FormationRole)(queued - TroopResearchId))} 연구 {ResearchLevel(team, (FormationRole)(queued - TroopResearchId)) + 1}단계")
+             : IsResearch(queued) ? Lang.F($"정찰 훈련 {ScoutsOf(team).TrainingLevel + 1}단계") : UnitCatalog.All[queued].Name;
 
         /// <summary>정찰 팀원 정리와, 팀에 못 든 정찰 병종 편입 (보급 판정과 같은 주기).</summary>
         void UpdateScoutTeams()

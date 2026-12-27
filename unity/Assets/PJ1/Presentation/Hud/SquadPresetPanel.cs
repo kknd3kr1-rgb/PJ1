@@ -30,16 +30,16 @@ namespace PJ1.Presentation
             float listW = r.width * 0.36f, gap = 16f * scale;
             float itemH = Mathf.Min(44f * scale, r.height / presets.Length);
             for (int i = 0; i < presets.Length; i++)
-                if (GUI.Button(new Rect(r.x, r.y + i * itemH, listW, itemH - 3f * scale), $"{KeyBindings.SquadName(i)}  {presets[i]?.Name ?? "정하지 않음"}", i == Selected ? _itemOn : _item))
+                if (GUI.Button(new Rect(r.x, r.y + i * itemH, listW, itemH - 3f * scale), $"{KeyBindings.SquadName(i)}  {Lang.T(presets[i]?.Name) ?? Lang.T("정하지 않음")}", i == Selected ? _itemOn : _item))
                     Selected = i;
 
             float x = r.x + listW + gap, w = r.xMax - x;
             var preset = presets[Selected];
             var types = SquadPresetPlan.Types;
             float rowH = Mathf.Min(46f * scale, r.height / (types.Count + 2));
-            GUI.Label(new Rect(x, r.y, w * 0.6f, rowH), $"{KeyBindings.SquadName(Selected)} 부대   {preset?.Total ?? 0} / {SquadRoster.MaxSquadSize}기", _label);
+            GUI.Label(new Rect(x, r.y, w * 0.6f, rowH), Lang.F($"{KeyBindings.SquadName(Selected)} 부대   {preset?.Total ?? 0} / {SquadRoster.MaxSquadSize}기"), _label);
             GUI.enabled = preset != null;
-            if (GUI.Button(new Rect(r.xMax - 110f * scale, r.y + 2f * scale, 110f * scale, rowH - 4f * scale), "비우기", _button))
+            if (GUI.Button(new Rect(r.xMax - 110f * scale, r.y + 2f * scale, 110f * scale, rowH - 4f * scale), Lang.T("비우기"), _button))
             {
                 presets[Selected] = null;
                 changed = Selected;

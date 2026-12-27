@@ -51,7 +51,8 @@ namespace PJ1.Simulation
     public sealed class BuildingType
     {
         public BuildingKind Kind;
-        public string Name;
+        public string Name { get => Lang.T(_name); set => _name = value; }
+        private string _name;
 
         /// <summary>짓는 비용(식량·나무·돌)과 짓는 시간(초).</summary>
         public float FoodCost;
@@ -130,7 +131,7 @@ namespace PJ1.Simulation
         public static readonly BuildingType CommandCenter = new BuildingType
         {
             Kind = BuildingKind.CommandCenter, Name = "사령부", FoodCost = 400, WoodCost = 150, StoneCost = 100, BuildSeconds = 90, MaxHp = 2000, Radius = 6,
-            Capacity = 500, SupplyRadius = 40, Sight = 20, Solid = true,
+            Capacity = 500, SupplyRadius = 40, Sight = 80, Solid = true,   // 2026-12-26 사용자 결정: 시야 20→80 (4배, "사령부 시야가 너무 좁다")
         };
 
         public static readonly BuildingType Barracks = new BuildingType
@@ -627,8 +628,8 @@ namespace PJ1.Simulation
         {
             var parts = new List<string>();
             if (Food > 0f) parts.Add($"{Food:0}");
-            if (Wood > 0f) parts.Add($"나{Wood:0}");
-            if (Stone > 0f) parts.Add($"돌{Stone:0}");
+            if (Wood > 0f) parts.Add(Lang.F($"나{Wood:0}"));
+            if (Stone > 0f) parts.Add(Lang.F($"돌{Stone:0}"));
             return string.Join(" ", parts);
         }
 
@@ -636,10 +637,10 @@ namespace PJ1.Simulation
         public override string ToString()
         {
             var parts = new List<string>();
-            if (Food > 0f) parts.Add($"식량 {Food:0}");
-            if (Wood > 0f) parts.Add($"나무 {Wood:0}");
-            if (Stone > 0f) parts.Add($"돌 {Stone:0}");
-            return parts.Count > 0 ? string.Join(" · ", parts) : "무료";
+            if (Food > 0f) parts.Add(Lang.F($"식량 {Food:0}"));
+            if (Wood > 0f) parts.Add(Lang.F($"나무 {Wood:0}"));
+            if (Stone > 0f) parts.Add(Lang.F($"돌 {Stone:0}"));
+            return parts.Count > 0 ? string.Join(" · ", parts) : Lang.T("무료");
         }
     }
 

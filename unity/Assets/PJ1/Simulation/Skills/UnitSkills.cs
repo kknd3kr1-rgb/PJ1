@@ -17,7 +17,8 @@ namespace PJ1.Simulation
     public readonly struct SkillInfo
     {
         public readonly SkillKind Kind;
-        public readonly string Name;
+        public string Name => Lang.T(_name);
+        private readonly string _name;
         /// <summary>땅을 찍어야 쓰는 스킬인지 (아니면 누르는 즉시 쓴다).</summary>
         public readonly bool NeedsTarget;
         /// <summary>버튼 우클릭으로 자동 사용을 켜고 끌 수 있는지.</summary>
@@ -25,7 +26,7 @@ namespace PJ1.Simulation
 
         public SkillInfo(SkillKind kind, string name, bool needsTarget, bool hasAuto)
         {
-            Kind = kind; Name = name; NeedsTarget = needsTarget; HasAuto = hasAuto;
+            Kind = kind; _name = name; NeedsTarget = needsTarget; HasAuto = hasAuto;
         }
     }
 

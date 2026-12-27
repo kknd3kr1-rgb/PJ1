@@ -33,14 +33,14 @@ namespace PJ1.Presentation
 
         public static HudTip ForBuilding(BuildingType b, string key)
         {
-            var t = new HudTip(b.Name, key).WithCost(b.Cost).Line($"짓는 시간 {b.BuildSeconds:0}초");
-            if (b.FoodPerSecond > 0f) t.Line($"식량 생산 초당 {b.FoodPerSecond:0.##}");
-            if (b.WoodPerSecond > 0f) t.Line($"나무 생산 초당 {b.WoodPerSecond:0.##} · 숲 가까이에만");
-            if (b.StonePerSecond > 0f) t.Line($"돌 생산 초당 {b.StonePerSecond:0.##} · 산 가까이에만");
-            if (b.Kind == BuildingKind.Lodge) t.Line($"숙소 수만큼 건물을 동시에 지음 (최대 {EconomyRules.MaxLodges}개)");
-            if (b.Capacity > 0f) t.Line($"식량 보유량 +{b.Capacity:0}");
-            if (b.SupplyRadius > 0f) t.Line($"보급 범위 {b.SupplyRadius:0}m");
-            if (b.MinMountainLevel > 0) t.Line($"고지(높이 {b.MinMountainLevel}단 이상)에만 지을 수 있음");
+            var t = new HudTip(b.Name, key).WithCost(b.Cost).Line(Lang.F($"짓는 시간 {b.BuildSeconds:0}초"));
+            if (b.FoodPerSecond > 0f) t.Line(Lang.F($"식량 생산 초당 {b.FoodPerSecond:0.##}"));
+            if (b.WoodPerSecond > 0f) t.Line(Lang.F($"나무 생산 초당 {b.WoodPerSecond:0.##} · 숲 가까이에만"));
+            if (b.StonePerSecond > 0f) t.Line(Lang.F($"돌 생산 초당 {b.StonePerSecond:0.##} · 산 가까이에만"));
+            if (b.Kind == BuildingKind.Lodge) t.Line(Lang.F($"숙소 수만큼 건물을 동시에 지음 (최대 {EconomyRules.MaxLodges}개)"));
+            if (b.Capacity > 0f) t.Line(Lang.F($"식량 보유량 +{b.Capacity:0}"));
+            if (b.SupplyRadius > 0f) t.Line(Lang.F($"보급 범위 {b.SupplyRadius:0}m"));
+            if (b.MinMountainLevel > 0) t.Line(Lang.F($"고지(높이 {b.MinMountainLevel}단 이상)에만 지을 수 있음"));
             return t;
         }
 
@@ -49,10 +49,10 @@ namespace PJ1.Presentation
             var s = u.Stats;
             int batch = EconomyRules.BatchCount(u);
             var t = new HudTip(batch > 1 ? $"{u.Name} ×{batch}" : u.Name, key).WithCost(EconomyRules.BatchPrice(u))
-                .Line(batch > 1 ? $"한 번에 {batch}기 · 훈련 시간 {EconomyRules.UnitCost(u).Seconds:0}초" : $"훈련 시간 {EconomyRules.UnitCost(u).Seconds:0}초")
-                .Line($"체력 {s.MaxHp} · 공격 {s.Damage:0.#}" + (s.IsRanged ? $" · 사거리 {s.AttackRange:0}m" : ""));
-            if (!string.IsNullOrEmpty(u.Strength)) t.Line($"<color=#9be08a>강함:</color> {u.Strength}");
-            if (!string.IsNullOrEmpty(u.Weakness)) t.Line($"<color=#f08a7a>약함:</color> {u.Weakness}");
+                .Line(batch > 1 ? Lang.F($"한 번에 {batch}기 · 훈련 시간 {EconomyRules.UnitCost(u).Seconds:0}초") : Lang.F($"훈련 시간 {EconomyRules.UnitCost(u).Seconds:0}초"))
+                .Line(Lang.F($"체력 {s.MaxHp} · 공격 {s.Damage:0.#}") + (s.IsRanged ? Lang.F($" · 사거리 {s.AttackRange:0}m") : ""));
+            if (!string.IsNullOrEmpty(u.Strength)) t.Line(Lang.F($"<color=#9be08a>강함:</color> {u.Strength}"));
+            if (!string.IsNullOrEmpty(u.Weakness)) t.Line(Lang.F($"<color=#f08a7a>약함:</color> {u.Weakness}"));
             return t;
         }
 
@@ -144,7 +144,7 @@ namespace PJ1.Presentation
                 Part(HudIcons.Food, c.Food, economy?.Food ?? float.MaxValue);
                 Part(HudIcons.Wood, c.Wood, economy?.Wood ?? float.MaxValue);
                 Part(HudIcons.Stone, c.Stone, economy?.Stone ?? float.MaxValue);
-                if (!any) GUI.Label(new Rect(cx, cy + 1f * scale, inner, icon), "비용 없음", _body);
+                if (!any) GUI.Label(new Rect(cx, cy + 1f * scale, inner, icon), Lang.T("비용 없음"), _body);
                 cy += costH;
             }
             for (int i = 0; i < tip.Lines.Count; i++)

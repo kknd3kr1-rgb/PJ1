@@ -109,14 +109,14 @@ namespace PJ1.Simulation
         {
             switch (info.Type)
             {
-                case TerrainType.Field: return "들판";
-                case TerrainType.DirtRoad: return "흙도로";
-                case TerrainType.PavedRoad: return "포장도로";
-                case TerrainType.Forest: return "숲";
-                case TerrainType.Mountain: return $"산 {info.Elevation}단계";
-                case TerrainType.Valley: return "계곡";
-                case TerrainType.Canyon: return "협곡";
-                default: return "절벽";
+                case TerrainType.Field: return Lang.T("들판");
+                case TerrainType.DirtRoad: return Lang.T("흙도로");
+                case TerrainType.PavedRoad: return Lang.T("포장도로");
+                case TerrainType.Forest: return Lang.T("숲");
+                case TerrainType.Mountain: return Lang.F($"산 {info.Elevation}단계");
+                case TerrainType.Valley: return Lang.T("계곡");
+                case TerrainType.Canyon: return Lang.T("협곡");
+                default: return Lang.T("절벽");
             }
         }
 
@@ -125,16 +125,16 @@ namespace PJ1.Simulation
         {
             switch (info.Type)
             {
-                case TerrainType.Field: return "기준 지형. 기병 돌격 가능";
-                case TerrainType.DirtRoad: return "이동 속도 보병 +20%, 기병 +25%";
-                case TerrainType.PavedRoad: return "이동 속도 보병 +30%, 기병 +45%";
-                case TerrainType.Forest: return "느림(보병 65%, 기병 40%), 원거리 피해 40% 감소, 돌격 불가, 단검병 매복 +30%";
+                case TerrainType.Field: return Lang.T("기준 지형. 기병 돌격 가능");
+                case TerrainType.DirtRoad: return Lang.T("이동 속도 보병 +20%, 기병 +25%");
+                case TerrainType.PavedRoad: return Lang.T("이동 속도 보병 +30%, 기병 +45%");
+                case TerrainType.Forest: return Lang.T("느림(보병 65%, 기병 40%), 원거리 피해 40% 감소, 돌격 불가, 단검병 매복 +30%");
                 case TerrainType.Mountain:
-                    string cavalry = info.CavalrySpeed > 0f ? "기병 50%" : "기병 통행 불가";
-                    return $"고지대: 시야 +{info.Elevation * 10}%, 아래로 공격 시 높이 차 1단계당 피해 +10%·원거리 사거리 증가, 보병 60%·{cavalry}, 돌격 불가";
-                case TerrainType.Valley: return "저지대: 위에서 오는 공격에 취약, 넓어서 돌격 가능";
-                case TerrainType.Canyon: return "좁은 저지대 통로: 돌격 불가, 소수로 다수를 막기 좋음";
-                default: return "통행 불가";
+                    string cavalry = info.CavalrySpeed > 0f ? Lang.T("기병 50%") : Lang.T("기병 통행 불가");
+                    return Lang.F($"고지대: 시야 +{info.Elevation * 10}%, 아래로 공격 시 높이 차 1단계당 피해 +10%·원거리 사거리 증가, 보병 60%·{cavalry}, 돌격 불가");
+                case TerrainType.Valley: return Lang.T("저지대: 위에서 오는 공격에 취약, 넓어서 돌격 가능");
+                case TerrainType.Canyon: return Lang.T("좁은 저지대 통로: 돌격 불가, 소수로 다수를 막기 좋음");
+                default: return Lang.T("통행 불가");
             }
         }
     }

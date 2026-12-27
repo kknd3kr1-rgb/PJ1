@@ -464,6 +464,10 @@ namespace PJ1.Simulation
                     if (target == Entity.Null && range < SquadRules.NoticeRange && Strategies[self].HasFront && !core.Stats.IsScout
                         && StandsReady(self, order, myTeam, start) && GridUnitCounts[UnitGridSystem.TotalSlot] > GridUnitCounts[myTeam])
                         target = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, SquadRules.NoticeRange, TargetFilter.EnemyTroop, myTeam, combat.Ignored, core.Stats);
+                    // 부대가 함께 싸우기: 28m 안에 적이 없는 뒷줄은 동료가 치는 적들 둘레에서 찾아 거든다
+                    if (target == Entity.Null && !holding && Strategies[self].SquadFighting && StandsReady(self, order, myTeam, start)
+                        && GridUnitCounts[UnitGridSystem.TotalSlot] > GridUnitCounts[myTeam])
+                        target = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, Strategies[self].SquadFightAt, SquadRules.NoticeRange, TargetFilter.Enemy, myTeam, combat.Ignored, core.Stats);
                     if (target != Entity.Null) UnitCombatRules.SetAutoTarget(ref combat, target);
                     else combat.SearchTimer = UnitCombatRules.NextSearchDelay(Tick, core.TeamIndex);
                     return target;

@@ -50,7 +50,8 @@ namespace PJ1.Tests
         public void 적이_숲_곁에_있으면_기다렸다가_물러나면_짓는다()
         {
             using var field = Base(500f, 0f);
-            var foes = Enumerable.Range(0, 6).Select(i => field.Spawn(UnitCatalog.Swordsman, 1, Home + new float2(-15 + i * 6, 15))).ToList();
+            // 사령부 시야 80m 면 숲 전체(x -140~-80, y 20~50)가 보이므로 숲 위아래 가장자리를 모두 막는다 (숲 안은 숨어서 못 봄)
+            var foes = Enumerable.Range(0, 12).Select(i => field.Spawn(UnitCatalog.Swordsman, 1, Home + new float2(-25 + i % 6 * 14, i < 6 ? 15 : 55))).ToList();
             var ai = new TeamAi(field, 0);
             ai.Think();
             Assert.That(field.CountBuildings(0, BuildingKind.LumberCamp), Is.EqualTo(0));

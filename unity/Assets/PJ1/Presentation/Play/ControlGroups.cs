@@ -66,7 +66,7 @@ namespace PJ1.Presentation
             if (!doubleTap) return false;
             var center = members.Aggregate(float2.zero, (s, e) => s + Field.PositionOf(e)) / members.Count;
             var rts = selection.Camera != null ? selection.Camera.GetComponent<RtsCameraController>() : null;
-            if (rts != null) rts.CenterOn(center);
+            if (rts != null) rts.GlideTo(center);
             return true;
         }
 

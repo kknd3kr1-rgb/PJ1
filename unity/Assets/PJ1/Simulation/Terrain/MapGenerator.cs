@@ -74,7 +74,7 @@ namespace PJ1.Simulation
                     map[x, y] = TerrainType.Forest;
                     changed++;
                 }
-            if (keepClear != null) changed += EnsureStartStones(map, keepClear) + EnsureStartForests(map, keepClear);
+            if (keepClear != null) changed += EnsureStartStones(map, keepClear) + EnsureStartQuarrySites(map, keepClear) + EnsureStartForests(map, keepClear);
             return changed;
         }
 
@@ -198,6 +198,105 @@ namespace PJ1.Simulation
                 planted++;
             }
             return planted;
+        }
+
+        /// <summary>시작 평지 중심에서 이 거리 안에 채석장 자리가 있어야 한다 (사령부는 중심에서 최대 8m 뒤라 사령부 80m 안에 든다).</summary>
+        public const float StartQuarryReach = 72f;
+
+        /// <summary>그 안에 채석장을 세울 수 있는 칸(가운데)이 이보다 적으면 돌 곁 숲을 튼다.</summary>
+        public const int StartQuarryMinSites = 8;
+
+        /// <summary>돌 칸 둘레 이 거리 안의 숲을 들판으로 바꾼다.</summary>
+        public const float StartQuarryClearRadius = 12f;
+
+        /// <summary>마지막 <see cref="EnsureStartQuarrySites"/> 에서 채석장 자리를 내지 못한 시작 자리 수 (0 이어야 정상, 확인용).</summary>
+        public static int LastStartQuarryShortZones { get; private set; }
+
+        /// <summary>
+        /// 시작 자리 채석장 보장 (사용자 결정 2026-12-26): 시작 평지 중심 <see cref="StartQuarryReach"/> m 안에 채석장을 세울 자리가 모자라면
+        /// (돌 둘레가 온통 숲인 자리), 가까운 돌부터 보아 둘레 숲을 트면 자리가 나는 돌을 골라 <see cref="StartQuarryClearRadius"/> m 안의 숲을 들판으로 바꾼다.
+        /// 숲만 바꾸므로 길·산은 그대로다. 무작위를 쓰지 않아 같은 맵이면 늘 같은 자리. 바꾼 칸 수를 돌려준다.
+        /// </summary>
+        public static int EnsureStartQuarrySites(TerrainMap map, (float2 Center, float Radius)[] zones)
+        {
+            int cleared = 0;
+            LastStartQuarryShortZones = 0;
+            foreach (var (center, _) in zones)
+            {
+                var stones = CellsOf(map, center, StartQuarryReach, TerrainType.Mountain);
+                var sites = new HashSet<(int, int)>();
+                bool enough = false;
+                foreach (var s in stones)
+                {
+                    AddQuarrySites(map, s, QuarryReach, forestToo: false, center, sites);
+                    if (enough = sites.Count >= StartQuarryMinSites) break;
+                }
+                if (enough) continue;
+                bool done = false;
+                foreach (var s in stones)   // 가까운 돌부터
+                {
+                    // 튼 땅 안에 통째로 들어오는 자리만 센다
+                    sites.Clear();
+                    AddQuarrySites(map, s, StartQuarryClearRadius - BuildingCatalog.Quarry.Radius, forestToo: true, center, sites);
+                    if (sites.Count < StartQuarryMinSites) continue;
+                    foreach (var f in CellsOf(map, map.CenterOf(s.X, s.Y), StartQuarryClearRadius, TerrainType.Forest))
+                    {
+                        map[f.X, f.Y] = TerrainType.Field;
+                        cleared++;
+                    }
+                    done = true;
+                    break;
+                }
+                if (!done) LastStartQuarryShortZones++;
+            }
+            return cleared;
+        }
+
+        /// <summary>채석장 가운데에서 돌까지 닿는 거리 (건물을 놓을 때의 규칙과 같다).</summary>
+        static float QuarryReach => BuildingCatalog.Quarry.Radius + EconomyRules.ResourceReach;
+
+        /// <summary>돌 칸에서 reach m 안, 시작 평지 중심에서 <see cref="StartQuarryReach"/> m 안의 칸 가운데 채석장이 설 수 있는 칸을 더한다 (forestToo 면 숲도 들판으로 친다).</summary>
+        static void AddQuarrySites(TerrainMap map, (int X, int Y) stone, float reach, bool forestToo, float2 center, HashSet<(int, int)> sites)
+        {
+            var from = map.CenterOf(stone.X, stone.Y);
+            int n = (int)math.ceil(reach / map.CellSize);
+            for (int y = stone.Y - n; y <= stone.Y + n; y++)
+                for (int x = stone.X - n; x <= stone.X + n; x++)
+                {
+                    var p = map.CenterOf(x, y);
+                    if (math.distance(p, from) > reach || math.distance(p, center) > StartQuarryReach) continue;
+                    if (!sites.Contains((x, y)) && QuarryFits(map, x, y, forestToo)) sites.Add((x, y));
+                }
+        }
+
+        static bool QuarryFits(TerrainMap map, int cx, int cy, bool forestToo)
+        {
+            float radius = BuildingCatalog.Quarry.Radius;
+            var p = map.CenterOf(cx, cy);
+            int n = (int)math.ceil(radius / map.CellSize);
+            for (int y = cy - n; y <= cy + n; y++)
+                for (int x = cx - n; x <= cx + n; x++)
+                {
+                    var c = map.CenterOf(x, y);
+                    if (math.distance(math.clamp(p, c - map.CellSize / 2f, c + map.CellSize / 2f), p) > radius) continue;   // 원에 닿지 않는 칸
+                    if (!map.InBounds(x, y) || !(EconomyRules.Buildable(map[x, y]) || (forestToo && map[x, y] == TerrainType.Forest))) return false;
+                }
+            return true;
+        }
+
+        /// <summary>center 에서 reach m 안의 그 지형 칸, 가까운 순 (같으면 앞 줄·앞 칸부터).</summary>
+        static List<(int X, int Y)> CellsOf(TerrainMap map, float2 center, float reach, TerrainType type)
+        {
+            var lo = map.CellOf(center - reach - map.CellSize);
+            var hi = map.CellOf(center + reach + map.CellSize);
+            var cells = new List<(int X, int Y, float D)>();
+            for (int y = Math.Max(0, lo.y); y <= Math.Min(map.Height - 1, hi.y); y++)
+                for (int x = Math.Max(0, lo.x); x <= Math.Min(map.Width - 1, hi.x); x++)
+                {
+                    float d = math.distance(map.CenterOf(x, y), center);
+                    if (map[x, y] == type && d <= reach) cells.Add((x, y, d));
+                }
+            return cells.OrderBy(c => c.D).ThenBy(c => c.Y).ThenBy(c => c.X).Select(c => (c.X, c.Y)).ToList();
         }
 
         /// <summary>마지막 <see cref="EnsureStartForests"/> 에서 심을 곳이 없어 숲을 보장하지 못한 시작 자리 수 (0 이어야 정상, 확인용).</summary>
@@ -335,6 +434,7 @@ namespace PJ1.Simulation
             ConnectRegions(map);
             Waterways.Mark(map);   // 물줄기·여울 (설계 13-12)
             if (o.EnsureStartStone) EnsureStartStones(map, o.FlatZones);     // 시작 자리 돌 보장 (사용자 결정 2026-12-24) — 숲보다 먼저 (숲 보장을 꺼도 돌 자리가 같게)
+            if (o.EnsureStartStone) EnsureStartQuarrySites(map, o.FlatZones);   // 돌 곁이 온통 숲이면 채석장 설 자리를 튼다 (사용자 결정 2026-12-26) — 숲 보장이 뒤에서 모자란 숲을 채운다
             if (o.EnsureStartForest) EnsureStartForests(map, o.FlatZones);   // 시작 자리 숲 보장 (사용자 결정 2026-12-24)
             return map;
         }

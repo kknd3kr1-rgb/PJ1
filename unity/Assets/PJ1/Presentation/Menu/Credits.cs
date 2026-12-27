@@ -7,7 +7,7 @@ namespace PJ1.Presentation
     public static class Credits
     {
         /// <summary>이 번호의 묶음부터 화면 오른쪽 단에 적는다.</summary>
-        public const int RightColumn = 3;
+        public const int RightColumn = 4;
 
         public static readonly (string Title, string Text)[] Sections =
         {
@@ -20,13 +20,13 @@ namespace PJ1.Presentation
              "Hand-Painted Watercolor Terrain Textures\nJonas Voland, Voxel Core Lab GmbH - CC0\n\n"
              + "Tileable Grass Textures - Set 1\nCethiel (OpenGameArt) - CC0\n\n"
              + "4 hand painted ground textures\ndrummyfish (OpenGameArt) - CC0"),
+            ("게임 엔진", "Unity"),
             ("지형 높이 자료",
              "Terrain Tiles: Mapzen, AWS Open Data\nSRTM terrain data courtesy of the U.S. Geological Survey.\n(일부 지역만 잘라 게임에 맞게 고쳐 썼습니다)"),
             ("전투 효과 그림",
              "pixelfx (github.com/patch-gg/pixelfx) - MIT License (아래)\nCopyright (c) 2026 Patch\nCopyright (c) 2026 Hugo Duprez"),
             ("스팀 연결", "Steamworks.NET (github.com/rlabrecque/Steamworks.NET) - MIT License (아래)\nCopyright (c) 2013-2022 Riley Labrecque\n\nsteam_api64.dll (Steamworks SDK) (c) Valve Corporation. MIT 가 아니며 밸브 약관을 따릅니다"),
             ("MIT License", MitLicense),
-            ("게임 엔진", "Unity"),
         };
 
         /// <summary>pixelfx 와 Steamworks.NET 이 함께 쓰는 허가 문구 (저작권 줄은 각 묶음에).</summary>

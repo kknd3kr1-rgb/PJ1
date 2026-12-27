@@ -34,6 +34,22 @@ namespace PJ1.Presentation
         /// <summary>지금 보일 화면: 판이 안 끝났으면 None, 끝났으면 결과 창(Open) 또는 둘러보기(Watching).</summary>
         public View ViewFor(bool gameOver) => !gameOver ? View.None : Dismissed ? View.Watching : View.Open;
 
+        /// <summary>결과 창이 나타나는 시간 (초).</summary>
+        public const float ShowSeconds = 0.3f;
+        private bool _wasOpen;
+
+        /// <summary>결과 창이 나타난 정도 (0~1). <see cref="Advance"/> 를 부르지 않으면 늘 1.</summary>
+        public float Shown { get; private set; } = 1f;
+
+        /// <summary>프레임마다 한 번: 창이 새로 열리면 0 에서 시작해 나타나게 한다.</summary>
+        public void Advance(bool gameOver, float dt)
+        {
+            bool open = ViewFor(gameOver) == View.Open;
+            if (open && !_wasOpen) Shown = 0f;
+            else if (open) Shown = Mathf.Min(1f, Shown + Mathf.Min(dt, FadeState.MaxStep) / ShowSeconds);
+            _wasOpen = open;
+        }
+
         public void Dismiss() => Dismissed = true;
         public void Reopen() => Dismissed = false;
 
@@ -55,14 +71,14 @@ namespace PJ1.Presentation
                 if (e == null) continue;
                 var s = f.StatsOf(team);
                 var ai = session.Ais.FirstOrDefault(a => a.Team == team);
-                string who = team == me ? "나" : ai != null ? DifficultyName(ai.Difficulty) : "사람";
+                string who = team == me ? Lang.T("나") : ai != null ? DifficultyName(ai.Difficulty) : Lang.T("사람");
                 var color = t < UnitRenderer.TeamColors.Length ? UnitRenderer.TeamColors[t] : Color.gray;
                 rows.Add(new ResultRow
                 {
                     Team = team,
-                    Name = $"팀 {t + 1} {ColorName(color)} ({who})",
+                    Name = Lang.F($"팀 {t + 1} {ColorName(color)} ({who})"),
                     Color = color,
-                    Outcome = f.Winner < 0 ? (f.IsDefeated(team) ? "패배" : "무승부") : f.Winner == t ? "승리" : "패배",
+                    Outcome = f.Winner < 0 ? (f.IsDefeated(team) ? Lang.T("패배") : Lang.T("무승부")) : f.Winner == t ? Lang.T("승리") : Lang.T("패배"),
                     Trained = e.UnitsTrained,
                     Lost = e.UnitsLost,
                     Kills = s?.Kills ?? 0,
@@ -81,7 +97,7 @@ namespace PJ1.Presentation
             return rows;
         }
 
-        public static string DifficultyName(AiDifficulty d) => d switch { AiDifficulty.Easy => "쉬움", AiDifficulty.Hard => "어려움", _ => "보통" };
+        public static string DifficultyName(AiDifficulty d) => d switch { AiDifficulty.Easy => Lang.T("쉬움"), AiDifficulty.Hard => Lang.T("어려움"), _ => Lang.T("보통") };
 
         /// <summary>팀 색에 가장 가까운 팔레트 이름.</summary>
         public static string ColorName(Color c)
@@ -93,7 +109,7 @@ namespace PJ1.Presentation
                 float d = (color.r - c.r) * (color.r - c.r) + (color.g - c.g) * (color.g - c.g) + (color.b - c.b) * (color.b - c.b);
                 if (d < bestD) { bestD = d; best = name; }
             }
-            return best;
+            return Lang.T(best);
         }
 
         // ── 그리기 ──────────────────────────────────────────
@@ -123,9 +139,9 @@ namespace PJ1.Presentation
             Styles(scale);
             GUI.depth = -50;
             var old = GUI.color;
-            GUI.color = new Color(0f, 0f, 0f, 0.55f);
+            GUI.color = new Color(0f, 0f, 0f, 0.55f * Shown);
             GUI.DrawTexture(new Rect(0, 0, screenW, screenH), Texture2D.whiteTexture);
-            GUI.color = old;
+            GUI.color = new Color(old.r, old.g, old.b, old.a * Shown);
 
             float w = Mathf.Min(1180f * scale, screenW - 20f), rowH = 30f * scale;
             float graphH = 210f * scale;
@@ -134,21 +150,21 @@ namespace PJ1.Presentation
             HudArt.Panel(box, scale);
             float x = box.x + 20f * scale, y = box.y + 20f * scale, cw = w - 40f * scale;
 
-            string title = f.Winner < 0 ? "무승부" : f.Winner == me ? "<color=#ffd060>승리</color>" : "<color=#ff7060>패배</color>";
+            string title = f.Winner < 0 ? Lang.T("무승부") : f.Winner == me ? Lang.F($"<color={HudMotion.Tint("#ffd060", Shown)}>승리</color>") : Lang.F($"<color={HudMotion.Tint("#ff7060", Shown)}>패배</color>");
             GUI.Label(new Rect(x, y, cw, 44f * scale), title, _title);
             y += 44f * scale;
             int secs = (int)f.GameOverTime;
-            GUI.Label(new Rect(x, y, cw, 28f * scale), $"게임 시간 {secs / 60:00}:{secs % 60:00}", _label);
+            GUI.Label(new Rect(x, y, cw, 28f * scale), Lang.F($"게임 시간 {secs / 60:00}:{secs % 60:00}"), _label);
             y += 28f * scale;
 
             // 표: 팀 | 결과 | 만든 | 잃은 | 죽인 | 식량 | 나무 | 돌 | 건물 | 연구(보·기·궁) | 최대 병력
-            string[] heads = { "팀", "결과", "만든 병력", "잃은 병력", "죽인 병력", "모은 식량", "나무", "돌", "지은 건물", "연구 보·기·궁", "최대 병력" };
+            string[] heads = { Lang.T("팀"), Lang.T("결과"), Lang.T("만든 병력"), Lang.T("잃은 병력"), Lang.T("죽인 병력"), Lang.T("모은 식량"), Lang.T("나무"), Lang.T("돌"), Lang.T("지은 건물"), Lang.T("연구 보·기·궁"), Lang.T("최대 병력") };
             float[] widths = { 0.21f, 0.07f, 0.075f, 0.075f, 0.075f, 0.08f, 0.07f, 0.07f, 0.075f, 0.11f, 0.08f };
             DrawRow(x, y, cw, rowH, heads, widths, _small, null);
             y += rowH;
             foreach (var r in _rows)
             {
-                string outcome = r.Outcome == "승리" ? "<color=#ffd060>승리</color>" : r.Outcome == "패배" ? "<color=#ff7060>패배</color>" : r.Outcome;
+                string outcome = r.Outcome == Lang.T("승리") ? Lang.F($"<color={HudMotion.Tint("#ffd060", Shown)}>승리</color>") : r.Outcome == Lang.T("패배") ? Lang.F($"<color={HudMotion.Tint("#ff7060", Shown)}>패배</color>") : r.Outcome;
                 DrawRow(x, y, cw, rowH, new[]
                 {
                     r.Name, outcome, $"{r.Trained}", $"{r.Lost}", $"{r.Kills}", $"{r.Food:0}", $"{r.Wood:0}", $"{r.Stone:0}", $"{r.Built}",
@@ -158,7 +174,7 @@ namespace PJ1.Presentation
             }
             y += 16f * scale;
 
-            GUI.Label(new Rect(x, y, cw, 22f * scale), $"전투 병력 (최대 {_graphMax}기, 가로 = 게임 시간 분)", _small);
+            GUI.Label(new Rect(x, y, cw, 22f * scale), Lang.F($"전투 병력 (최대 {_graphMax}기, 가로 = 게임 시간 분)"), _small);
             y += 22f * scale;
             if (_graph != null)
             {
@@ -170,8 +186,9 @@ namespace PJ1.Presentation
 
             float bw = 220f * scale, bh = 44f * scale;
             int action = 0;
-            if (GUI.Button(new Rect(box.center.x - bw - 10f * scale, y, bw, bh), "첫 화면으로", _button)) action = 1;
-            if (GUI.Button(new Rect(box.center.x + 10f * scale, y, bw, bh), "계속 보기", _button)) action = 2;
+            if (GUI.Button(new Rect(box.center.x - bw - 10f * scale, y, bw, bh), Lang.T("첫 화면으로"), _button)) action = 1;
+            if (GUI.Button(new Rect(box.center.x + 10f * scale, y, bw, bh), Lang.T("계속 보기"), _button)) action = 2;
+            GUI.color = old;
             return action;
         }
 
@@ -201,7 +218,7 @@ namespace PJ1.Presentation
         {
             Styles(scale);
             float bw = 200f * scale, bh = 34f * scale;
-            return GUI.Button(new Rect((screenW - bw) * 0.5f, top, bw, bh), "결과 보기 (판 끝남)", _button);
+            return GUI.Button(new Rect((screenW - bw) * 0.5f, top, bw, bh), Lang.T("결과 보기 (판 끝남)"), _button);
         }
 
         private static void DrawRow(float x, float y, float cw, float rowH, string[] cells, float[] widths, GUIStyle style, Color? swatch)
@@ -214,7 +231,7 @@ namespace PJ1.Presentation
                 if (i == 0 && swatch is Color c)
                 {
                     var old = GUI.color;
-                    GUI.color = c;
+                    GUI.color = new Color(c.r, c.g, c.b, c.a * old.a);
                     GUI.DrawTexture(new Rect(cx, y + rowH * 0.25f, rowH * 0.5f, rowH * 0.5f), Texture2D.whiteTexture);
                     GUI.color = old;
                     rect.xMin += rowH * 0.7f;

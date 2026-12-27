@@ -16,14 +16,14 @@ namespace PJ1.Presentation
         {
             Alerts?.Dispose();
             Alerts = new TeamAlerts(Field, _game.PlayerTeam) { SquadName = KeyBindings.SquadName };
-            Alerts.Raised += _ => _alertAge = 0f;
+            Alerts.Raised += _ => _alertAge = HudMotion.Restart(_alertAge, AlertTextSeconds);
         }
 
         /// <summary>Space: 마지막 경고 자리로, 다시 누르면 그 앞 경고로. 옮겼으면 true.</summary>
         public bool JumpToAlert()
         {
             if (Alerts?.NextJump() is not { } alert) return false;
-            _rts?.CenterOn(alert.Position);
+            _rts?.GlideTo(alert.Position);
             return true;
         }
 
@@ -31,9 +31,13 @@ namespace PJ1.Presentation
         {
             if (Alerts == null || Alerts.Recent.Count == 0 || _alertAge > AlertTextSeconds) return;
             var a = Alerts.Recent[0];
+            float alpha = HudMotion.Alpha(_alertAge, AlertTextSeconds);
+            var old = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, alpha);
             // 사령부 없음 경고(DrawVictory)가 바로 위 줄을 쓴다
             HudArt.FloatingLabel(new Rect(ScreenWidth * 0.5f - 260f * Scale, TopRect.height + 32f * Scale, 520f * Scale, 26f * Scale),
-                $"<color={(a.IsDanger ? "#ff9060" : "#a0e0a0")}>{a.Text}</color>  <color=#b0b0b0>(Space: 그 자리로)</color>", _lineCenter);
+                Lang.F($"<color={HudMotion.Tint(a.IsDanger ? "#ff9060" : "#a0e0a0", alpha)}>{a.Text}</color>  <color={HudMotion.Tint("#b0b0b0", alpha)}>(Space: 그 자리로)</color>"), _lineCenter);
+            GUI.color = old;
         }
 
         /// <summary>요충지 점령 승리 (13-1 C): 지키는 수, 누가 절반 넘게 지키면 이기기까지 남은 시간.</summary>
@@ -42,12 +46,12 @@ namespace PJ1.Presentation
             var f = Field;
             if (!f.PointVictoryOn || f.GameOver || f.StrategicHolders.Length < PointVictoryRules.MinPoints) return;
             byte me = _game.PlayerTeam;
-            string text = $"요충지 {f.PointsHeldBy(me)}/{f.StrategicHolders.Length}";
+            string text = Lang.F($"요충지 {f.PointsHeldBy(me)}/{f.StrategicHolders.Length}");
             if (f.PointLeader >= 0)
             {
                 int left = Mathf.CeilToInt(Mathf.Max(0f, PointVictoryRules.HoldSeconds - f.PointHeldSeconds));
                 bool mine = f.PointLeader == me;
-                text += $"   <color={(mine ? "#ffd060" : "#ff7060")}>{(mine ? "내가" : $"팀 {f.PointLeader + 1}이(가)")} 절반 넘게 점령: {left / 60}:{left % 60:00} 뒤 승리</color>";
+                text += Lang.F($"   <color={(mine ? "#ffd060" : "#ff7060")}>{(mine ? Lang.T("내가") : Lang.F($"팀 {f.PointLeader + 1}이(가)"))} 절반 넘게 점령: {left / 60}:{left % 60:00} 뒤 승리</color>");
             }
             HudArt.FloatingLabel(new Rect(10f * Scale, TopRect.height + 6f * Scale, 600f * Scale, 26f * Scale), text, _label);
         }

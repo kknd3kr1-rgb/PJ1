@@ -106,7 +106,7 @@ namespace PJ1.Presentation
 
         private Battlefield Field => _game != null ? _game.Battlefield : null;
         private SelectionController Selection => _game != null ? _game.Selection : null;
-        private float Scale => Mathf.Clamp(ScreenHeight / 1080f, 0.75f, 1.6f);
+        private float Scale => AccessibilityOptions.HudScale(ScreenWidth, ScreenHeight);
 
         // ── 배치 (GUI 좌표: 왼쪽 위 원점) ─────────────────────────
 
@@ -203,7 +203,7 @@ namespace PJ1.Presentation
         {
             if (_game == null)
             {
-                if (PlayGame.Current == null) return;
+                if (PlayGame.Current == null || !PlayGame.Current.enabled) return;   // 로딩이 끝나야 붙는다 (PresentationBootstrap.Begin)
                 Attach(PlayGame.Current);
                 new GameObject("PJ1 Buildings").AddComponent<BuildingRenderer>().Init(_game);
                 new GameObject("PJ1 Building Rubble").AddComponent<BuildingRubble>().Init(_game);   // 부서진 건물 잔해 30초
@@ -211,9 +211,11 @@ namespace PJ1.Presentation
             if (Field == null) return;
             if (_noticeTimer > 0f) _noticeTimer -= Time.unscaledDeltaTime;
             _alertAge += Time.unscaledDeltaTime;
+            _cardGlow.Advance(Time.unscaledDeltaTime);
+            Result.Advance(Field.GameOver, Time.unscaledDeltaTime);
             if (_building != Entity.Null && (!Field.IsBuilding(_building) || Field.TeamOf(_building) != _game.PlayerTeam))
             {
-                if (Field.IsBuilding(_building)) Notice("산성을 빼앗겼다");   // 점령당한 산성
+                if (Field.IsBuilding(_building)) Notice(Lang.T("산성을 빼앗겼다"));   // 점령당한 산성
                 _building = Entity.Null;
             }
             ExpandSelectionToSquads();
@@ -262,7 +264,7 @@ namespace PJ1.Presentation
             game.SpeedAutoLowered += OnSpeedAutoLowered;
         }
 
-        private void OnSpeedAutoLowered(GameSpeed speed) => Notice($"화면이 느려 속도를 {GameSpeed.FactorText(speed.Factor)} 로 낮춤");
+        private void OnSpeedAutoLowered(GameSpeed speed) => Notice(Lang.F($"화면이 느려 속도를 {GameSpeed.FactorText(speed.Factor)} 로 낮춤"));
 
         /// <summary>
         /// 게임 속도 (13-20): Pause 키 = 일시정지/풀기, + (= 키·숫자판 +) 한 단계 빠르게, - (숫자판 - 포함) 한 단계 느리게.
@@ -276,13 +278,13 @@ namespace PJ1.Presentation
             bool faster = KeyBindings.Pressed(GameKey.Faster), slower = KeyBindings.Pressed(GameKey.Slower);
             if (!faster && !slower) return;
             var speed = _game.Speed;
-            if (!speed.Allowed) { Notice("이 판에서는 속도를 바꿀 수 없음"); return; }
-            if (faster ? speed.Faster() : speed.Slower()) Notice($"게임 속도 {GameSpeed.FactorText(speed.Factor)}");
+            if (!speed.Allowed) { Notice(Lang.T("이 판에서는 속도를 바꿀 수 없음")); return; }
+            if (faster ? speed.Faster() : speed.Slower()) Notice(Lang.F($"게임 속도 {GameSpeed.FactorText(speed.Factor)}"));
         }
 
         /// <summary>위쪽 가운데 속도 글자 (알림이 없을 때): "속도 ×1.5", 자동으로 낮췄으면 표시.</summary>
         public static string SpeedText(GameSpeed speed)
-            => $"속도 {GameSpeed.FactorText(speed.Factor)}{(speed.AutoLowered ? " <color=#ffb060>(느려서 낮춤)</color>" : "")}";
+            => Lang.F($"속도 {GameSpeed.FactorText(speed.Factor)}{(speed.AutoLowered ? Lang.T(" <color=#ffb060>(느려서 낮춤)</color>") : "")}");
 
         private void HandleKeys()
         {
@@ -387,7 +389,7 @@ namespace PJ1.Presentation
         public float2 MinimapClick(float2 uv)
         {
             var ground = MinimapImage.GroundOf(_game.Map, uv);
-            _rts?.CenterOn(ground);
+            _rts?.GlideTo(ground);
             return ground;
         }
 
@@ -414,7 +416,7 @@ namespace PJ1.Presentation
             if (!skill.HasAuto) return false;
             bool on = !Field.IsSkillAuto(Selection.Selected, skill.Kind);
             Field.SetSkillAuto(Selection.Selected, skill.Kind, on);
-            Notice($"{skill.Name} 자동 사용 {(on ? "켬" : "끔")}");
+            Notice(Lang.F($"{skill.Name} 자동 사용 {(on ? Lang.T("켬") : Lang.T("끔"))}"));
             return on;
         }
 
@@ -430,13 +432,13 @@ namespace PJ1.Presentation
             get
             {
                 var e = Field?.EconomyOf(_game.PlayerTeam);
-                if (e == null) return "식량 -   나무 -   돌 -";
+                if (e == null) return Lang.T("식량 -   나무 -   돌 -");
                 var income = Field.IncomeOf(_game.PlayerTeam);
-                return $"식량 {e.Food:0} / {e.Capacity:0} {Income(income.Food)}   나무 {e.Wood:0} {Income(income.Wood)}   돌 {e.Stone:0} {Income(income.Stone)}";
+                return Lang.F($"식량 {e.Food:0} / {e.Capacity:0} {Income(income.Food)}   나무 {e.Wood:0} {Income(income.Wood)}   돌 {e.Stone:0} {Income(income.Stone)}");
             }
         }
 
-        private static string Income(float perSecond) => $"(+{perSecond:0.#}/초)";
+        private static string Income(float perSecond) => Lang.F($"(+{perSecond:0.#}/초)");
 
         private bool BarracksSelected => Field != null && !HasUnits && _building != Entity.Null && Field.IsBuilding(_building)
             && TrainUnits(Field.BuildingOf(_building).Kind) != null;
@@ -469,21 +471,21 @@ namespace PJ1.Presentation
         {
             foreach (var s in SelectedSquads) Field.SetSupplyWaypoints(_game.PlayerTeam, s.Index, null);
             if (_pending == Pending.SupplyRoute) CancelPending();
-            Notice("보급 경로: 자동 (길 우선)");
+            Notice(Lang.T("보급 경로: 자동 (길 우선)"));
         }
 
         private void AddRoutePoint(float2 ground)
         {
             _routePoints.Add(ground);
             foreach (var s in SelectedSquads) Field.SetSupplyWaypoints(_game.PlayerTeam, s.Index, _routePoints);
-            if (_routePoints.Count >= SupplyCartRules.MaxWaypoints) { CancelPending(); Notice("보급 경로를 정했습니다"); }
+            if (_routePoints.Count >= SupplyCartRules.MaxWaypoints) { CancelPending(); Notice(Lang.T("보급 경로를 정했습니다")); }
         }
 
         private void TrainSiege(SiegeKind kind)
         {
             if (_building == Entity.Null) return;
             var result = Field.TrainSiege(_building, kind);
-            if (result == TrainResult.QueueFull && Field.QueueLength(_building) < EconomyRules.MaxQueue) Notice($"공성 병기는 {SiegeRules.MaxPerTeam}대까지");
+            if (result == TrainResult.QueueFull && Field.QueueLength(_building) < EconomyRules.MaxQueue) Notice(Lang.F($"공성 병기는 {SiegeRules.MaxPerTeam}대까지"));
             else if (result != TrainResult.Ok) Notice(TrainText(result));
         }
 
@@ -491,12 +493,12 @@ namespace PJ1.Presentation
         {
             var s = SiegeRules.StatsOf(kind);
             var tip = new HudTip(SiegeRules.NameOf(kind), key).WithCost(SiegeRules.PriceOf(kind))
-                .Line($"만드는 시간 {SiegeRules.SecondsOf(kind):0}초 · 체력 {s.MaxHp} · 이동 {s.MoveSpeed:0.#}m/초 · 팀당 {SiegeRules.MaxPerTeam}대")
-                .Line($"건물 피해 {s.Damage * SiegeRules.BuildingMultiplier:0} ({s.AttackCooldown:0.#}초마다)");
+                .Line(Lang.F($"만드는 시간 {SiegeRules.SecondsOf(kind):0}초 · 체력 {s.MaxHp} · 이동 {s.MoveSpeed:0.#}m/초 · 팀당 {SiegeRules.MaxPerTeam}대"))
+                .Line(Lang.F($"건물 피해 {s.Damage * SiegeRules.BuildingMultiplier:0} ({s.AttackCooldown:0.#}초마다)"));
             return kind == SiegeKind.Ram
-                ? tip.Line("건물만 공격함. 화살에 강하고 근접에 약함").Line($"산 {SiegeRules.RamMaxClimb + 1}단계 이상은 오르지 못함")
-                : tip.Line($"사거리 {s.AttackRange:0}m (최소 {SiegeRules.MinRange:0}m) · 멈춰서 {SiegeRules.SetupSeconds:0}초 세운 뒤 쏨")
-                    .Line($"떨어진 자리 {SiegeRules.SplashRadius:0}m 안의 적도 다침");
+                ? tip.Line(Lang.T("건물만 공격함. 화살에 강하고 근접에 약함")).Line(Lang.F($"산 {SiegeRules.RamMaxClimb + 1}단계 이상은 오르지 못함"))
+                : tip.Line(Lang.F($"사거리 {s.AttackRange:0}m (최소 {SiegeRules.MinRange:0}m) · 멈춰서 {SiegeRules.SetupSeconds:0}초 세운 뒤 쏨"))
+                    .Line(Lang.F($"떨어진 자리 {SiegeRules.SplashRadius:0}m 안의 적도 다침"));
         }
 
         private void Begin(Pending p)
@@ -533,7 +535,7 @@ namespace PJ1.Presentation
                     if (units.Count > 0) { Field.IssueMoveKeepingFormation(_game.PlayerTeam, units, ground, attackMove: true); CommandMarkers.Notify(ground, CommandMarkKind.AttackMove, units); }
                     break;
                 case Pending.Skill:
-                    if (Field.UseSkill(units, _skill.Kind, ground) == 0) Notice($"{_skill.Name}: 쓸 수 있는 유닛이 없음");
+                    if (Field.UseSkill(units, _skill.Kind, ground) == 0) Notice(Lang.F($"{_skill.Name}: 쓸 수 있는 유닛이 없음"));
                     else if (_skill.Kind == SkillKind.Patrol) CommandMarkers.Notify(ground, CommandMarkKind.Patrol, units);
                     break;
                 case Pending.Build:
@@ -572,7 +574,7 @@ namespace PJ1.Presentation
                     var bridgeResult = Field.PlaceBridge(_game.PlayerTeam, bank, ground, out _);
                     if (bridgeResult != PlaceResult.Ok)
                     {
-                        Notice(bridgeResult == PlaceResult.NothingToBuild ? "강 물줄기를 가로질러야 함" : PlaceText(bridgeResult));
+                        Notice(bridgeResult == PlaceResult.NothingToBuild ? Lang.T("강 물줄기를 가로질러야 함") : PlaceText(bridgeResult));
                         _roadStart = null;
                         return;
                     }
@@ -594,7 +596,7 @@ namespace PJ1.Presentation
         {
             if (_building == Entity.Null) return;
             var result = Field.ResearchScoutTraining(_building);
-            Notice(result == TrainResult.Ok ? "정찰 훈련 연구 시작" : TrainText(result));
+            Notice(result == TrainResult.Ok ? Lang.T("정찰 훈련 연구 시작") : TrainText(result));
         }
 
         private static readonly string[] ResearchKeys = { "Q", "W", "E" };
@@ -604,14 +606,14 @@ namespace PJ1.Presentation
         {
             if (_building == Entity.Null) return;
             var result = Field.ResearchTroops(_building, group);
-            Notice(result == TrainResult.Ok ? $"{TroopResearch.Name(group)} 연구 시작" : TrainText(result));
+            Notice(result == TrainResult.Ok ? Lang.F($"{TroopResearch.Name(group)} 연구 시작") : TrainText(result));
         }
 
         private void UpgradeFortress()
         {
             if (_building == Entity.Null) return;
             var result = Field.Upgrade(_building);
-            Notice(result == PlaceResult.Ok ? "증설 시작" : "증설할 수 없음: " + PlaceText(result));
+            Notice(result == PlaceResult.Ok ? Lang.T("증설 시작") : Lang.T("증설할 수 없음: ") + PlaceText(result));
         }
 
         /// <summary>HUD 밖(단축키)에서 낸 명령의 안내 글자.</summary>
@@ -620,10 +622,12 @@ namespace PJ1.Presentation
             if (Instance != null) Instance.Notice(text);
         }
 
+        private const float NoticeSeconds = 2.5f;
+
         private void Notice(string text)
         {
             _notice = text;
-            _noticeTimer = 2.5f;
+            _noticeTimer = NoticeSeconds - HudMotion.Restart(NoticeSeconds - _noticeTimer, NoticeSeconds);
         }
 
         private void UpdateCursorHint()
@@ -637,56 +641,56 @@ namespace PJ1.Presentation
             }
             switch (_pending)
             {
-                case Pending.AttackMove: _cursorHint = "공격 이동: 땅을 클릭"; break;
-                case Pending.Skill: _cursorHint = _skill.Kind == SkillKind.Patrol ? "순찰: 반대쪽 끝을 클릭" : $"{_skill.Name}: 땅을 클릭"; break;
+                case Pending.AttackMove: _cursorHint = Lang.T("공격 이동: 땅을 클릭"); break;
+                case Pending.Skill: _cursorHint = _skill.Kind == SkillKind.Patrol ? Lang.T("순찰: 반대쪽 끝을 클릭") : Lang.F($"{_skill.Name}: 땅을 클릭"); break;
                 case Pending.Build:
                 {
                     var type = BuildingCatalog.Of(_buildKind);
                     PlacingGround = OverHud(screen) ? null : Selection.GroundAt(screen);
                     var r = PlacingGround is not { } g ? PlaceResult.Ok : Field.CanPlace(_game.PlayerTeam, _buildKind, g);
-                    _cursorHint = $"{type.Name} ({type.Cost}): " + (r == PlaceResult.Ok ? "클릭해 짓기" : PlaceText(r));
+                    _cursorHint = $"{type.Name} ({type.Cost}): " + (r == PlaceResult.Ok ? Lang.T("클릭해 짓기") : PlaceText(r));
                     break;
                 }
                 case Pending.SupplyRoute:
-                    _cursorHint = $"보급 경로: 수레가 지날 자리를 차례로 클릭 ({_routePoints.Count}/{SupplyCartRules.MaxWaypoints}) · 오른쪽 클릭으로 끝";
+                    _cursorHint = Lang.F($"보급 경로: 수레가 지날 자리를 차례로 클릭 ({_routePoints.Count}/{SupplyCartRules.MaxWaypoints}) · 오른쪽 클릭으로 끝");
                     break;
                 case Pending.Road:
-                    _cursorHint = (_roadKind == TerrainType.PavedRoad ? "돌길" : "흙길") + (_roadStart == null ? ": 시작점을 클릭" : ": 끝점을 클릭");
+                    _cursorHint = (_roadKind == TerrainType.PavedRoad ? Lang.T("돌길") : Lang.T("흙길")) + (_roadStart == null ? Lang.T(": 시작점을 클릭") : Lang.T(": 끝점을 클릭"));
                     break;
                 case Pending.Bridge:
-                    _cursorHint = _roadStart == null ? "다리: 이쪽 강가를 클릭" : "다리: 건너편 강가를 클릭";
+                    _cursorHint = _roadStart == null ? Lang.T("다리: 이쪽 강가를 클릭") : Lang.T("다리: 건너편 강가를 클릭");
                     break;
             }
         }
 
         public static string PlaceText(PlaceResult r) => r switch
         {
-            PlaceResult.Ok => "가능",
-            PlaceResult.NoEconomy => "경제가 없음",
-            PlaceResult.Unexplored => "탐색하지 않은 곳",
-            PlaceResult.BadTerrain => "지을 수 없는 지형 (풀밭·흙바닥만)",
-            PlaceResult.NotHighEnough => $"산 {BuildingCatalog.Fortress.MinMountainLevel}단계 이상 꼭대기에만 (둘레는 {BuildingCatalog.Fortress.MinMountainLevel - 1}단계까지)",
-            PlaceResult.Overlap => "다른 건물과 겹침",
-            PlaceResult.NotEnoughFood => "식량이 모자람",
-            PlaceResult.NotEnoughWood => "나무가 모자람",
-            PlaceResult.NotEnoughStone => "돌이 모자람",
-            PlaceResult.NothingToBuild => "지을 것이 없음 (이미 지었거나 최고 단계·증설 중)",
-            PlaceResult.NoResourceNear => "숲(벌목장)·산(채석장) 가까이에만",
-            PlaceResult.TooMany => $"더 지을 수 없음 (최대 {EconomyRules.MaxLodges}개)",
-            PlaceResult.TooLong => "길이 너무 김",
+            PlaceResult.Ok => Lang.T("가능"),
+            PlaceResult.NoEconomy => Lang.T("경제가 없음"),
+            PlaceResult.Unexplored => Lang.T("탐색하지 않은 곳"),
+            PlaceResult.BadTerrain => Lang.T("지을 수 없는 지형 (풀밭·흙바닥만)"),
+            PlaceResult.NotHighEnough => Lang.F($"산 {BuildingCatalog.Fortress.MinMountainLevel}단계 이상 꼭대기에만 (둘레는 {BuildingCatalog.Fortress.MinMountainLevel - 1}단계까지)"),
+            PlaceResult.Overlap => Lang.T("다른 건물과 겹침"),
+            PlaceResult.NotEnoughFood => Lang.T("식량이 모자람"),
+            PlaceResult.NotEnoughWood => Lang.T("나무가 모자람"),
+            PlaceResult.NotEnoughStone => Lang.T("돌이 모자람"),
+            PlaceResult.NothingToBuild => Lang.T("지을 것이 없음 (이미 지었거나 최고 단계·증설 중)"),
+            PlaceResult.NoResourceNear => Lang.T("숲(벌목장)·산(채석장) 가까이에만"),
+            PlaceResult.TooMany => Lang.F($"더 지을 수 없음 (최대 {EconomyRules.MaxLodges}개)"),
+            PlaceResult.TooLong => Lang.T("길이 너무 김"),
             _ => r.ToString(),
         };
 
         public static string TrainText(TrainResult r) => r switch
         {
-            TrainResult.NotComplete => "아직 짓는 중",
-            TrainResult.WrongBuilding => "여기서 만들 수 없음",
-            TrainResult.QueueFull => "대기열이 가득 참",
-            TrainResult.SpecialFull => $"특수 병종 부대 {ScoutRules.MaxTeams}개가 가득 참",
-            TrainResult.NotEnoughFood => "식량이 모자람",
-            TrainResult.NotEnoughWood => "나무가 모자람",
-            TrainResult.NotEnoughStone => "돌이 모자람",
-            TrainResult.AlreadyResearched => "이미 연구했거나 연구 중",
+            TrainResult.NotComplete => Lang.T("아직 짓는 중"),
+            TrainResult.WrongBuilding => Lang.T("여기서 만들 수 없음"),
+            TrainResult.QueueFull => Lang.T("대기열이 가득 참"),
+            TrainResult.SpecialFull => Lang.F($"특수 병종 부대 {ScoutRules.MaxTeams}개가 가득 참"),
+            TrainResult.NotEnoughFood => Lang.T("식량이 모자람"),
+            TrainResult.NotEnoughWood => Lang.T("나무가 모자람"),
+            TrainResult.NotEnoughStone => Lang.T("돌이 모자람"),
+            TrainResult.AlreadyResearched => Lang.T("이미 연구했거나 연구 중"),
             _ => r.ToString(),
         };
 
@@ -809,12 +813,12 @@ namespace PJ1.Presentation
             _guiLead = Selection.Selected.Where(Field.IsAlive).Select(Field.TypeOf).Where(t => t != null)
                 .GroupBy(t => t.Id).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.First()).FirstOrDefault();
             if (_guiLead == null) _guiMachine = Selection.Selected.Where(Field.IsAlive).Select(MachineIcon).FirstOrDefault(i => i != null);
-            var groups = Selection.Selected.Where(Field.IsAlive).GroupBy(e => Field.TypeOf(e)?.Name ?? (Field.IsSupplyCart(e) ? $"{SupplyCartRules.Name} (식량 {Field.CartLoad(e):0}/{SupplyCartRules.Capacity:0})" : Field.IsSiege(e) ? SiegeRules.NameOf(Field.SiegeOf(e)) : "?"))
+            var groups = Selection.Selected.Where(Field.IsAlive).GroupBy(e => Field.TypeOf(e)?.Name ?? (Field.IsSupplyCart(e) ? Lang.F($"{SupplyCartRules.Name} (식량 {Field.CartLoad(e):0}/{SupplyCartRules.Capacity:0})") : Field.IsSiege(e) ? SiegeRules.NameOf(Field.SiegeOf(e)) : "?"))
                 .OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}");
             var roster = Roster;
             var squadNames = Selection.Selected.Select(u => roster.SquadOf(u)).Where(s => s.HasValue).Select(s => s.Value).Distinct().OrderBy(s => s)
-                .Select(s => { var q = roster.Squads[s]; return $"{KeyBindings.SquadName(s)} 식량 {(q.FoodCapacity > 0f ? q.Food / q.FoodCapacity * 100f : 0f):0}%{(q.Starving ? " <color=#ff7060>굶주림</color>" : "")}"; });
-            _guiInfo = $"<b>선택 {Selection.Selected.Count}기</b>   {string.Join("  ", squadNames)}\n" + string.Join("   ", groups);
+                .Select(s => { var q = roster.Squads[s]; return Lang.F($"{KeyBindings.SquadName(s)} 식량 {(q.FoodCapacity > 0f ? q.Food / q.FoodCapacity * 100f : 0f):0}%{(q.Starving ? Lang.T(" <color=#ff7060>굶주림</color>") : "")}"); });
+            _guiInfo = Lang.F($"<b>선택 {Selection.Selected.Count}기</b>   {string.Join("  ", squadNames)}\n") + string.Join("   ", groups);
         }
 
         private void OnGUI()
@@ -857,7 +861,7 @@ namespace PJ1.Presentation
             var r = TopRect;
             if (!f.GameOver && f.DefeatCountdown(me) is float left)
                 HudArt.FloatingLabel(new Rect(r.width * 0.5f - 260f * Scale, r.height + 6f * Scale, 520f * Scale, 26f * Scale),
-                    $"<color=#ff7060>사령부가 없습니다: {Mathf.CeilToInt(Mathf.Max(0f, left))}초 안에 새 사령부를 짓기 시작하지 않으면 패배</color>", _lineCenter);
+                    Lang.F($"<color=#ff7060>사령부가 없습니다: {Mathf.CeilToInt(Mathf.Max(0f, left))}초 안에 새 사령부를 짓기 시작하지 않으면 패배</color>"), _lineCenter);
             switch (Result.ViewFor(f.GameOver))
             {
                 case ResultScreen.View.Open:
@@ -878,12 +882,18 @@ namespace PJ1.Presentation
             HudArt.TopBar(r, Scale);
             byte me = _game.PlayerTeam;
             var economy = Field.EconomyOf(me);
-            string starving = economy != null && economy.StarvingUnits > 0 ? $"   <color=#ff7060>굶주림 {economy.StarvingUnits}기</color>" : "";
+            string starving = economy != null && economy.StarvingUnits > 0 ? Lang.F($"   <color=#ff7060>굶주림 {economy.StarvingUnits}기</color>") : "";
             int t = (int)_game.Session.GameTime;
-            GUI.Label(new Rect(10f * Scale, 0f, r.width, r.height - 4f * Scale), $"동시 건설 {_guiBuilding}/{_guiSlots}{(_guiWaiting > 0 ? $" (기다림 {_guiWaiting})" : "")}   병력 {_guiUnits}{starving}   {t / 60:00}:{t % 60:00}", _line);
+            GUI.Label(new Rect(10f * Scale, 0f, r.width, r.height - 4f * Scale), Lang.F($"동시 건설 {_guiBuilding}/{_guiSlots}{(_guiWaiting > 0 ? Lang.F($" (기다림 {_guiWaiting})") : "")}   병력 {_guiUnits}{starving}   {t / 60:00}:{t % 60:00}"), _line);
             DrawResources(r);
             if (_noticeTimer > 0f && _notice != null)
-                GUI.Label(new Rect(r.width * 0.5f - 150f * Scale, 0f, 300f * Scale, r.height - 4f * Scale), $"<color=#ffd060>{_notice}</color>", _lineCenter);
+            {
+                float alpha = HudMotion.Alpha(NoticeSeconds - _noticeTimer, NoticeSeconds);
+                var old = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, alpha);
+                GUI.Label(new Rect(r.width * 0.5f - 150f * Scale, 0f, 300f * Scale, r.height - 4f * Scale), $"<color={HudMotion.Tint("#ffd060", alpha)}>{_notice}</color>", _lineCenter);
+                GUI.color = old;
+            }
             else if (_game.Speed.Allowed)   // 지금 게임 속도 (13-20)
                 GUI.Label(new Rect(r.width * 0.5f - 150f * Scale, 0f, 300f * Scale, r.height - 4f * Scale), SpeedText(_game.Speed), _lineCenter);
         }
@@ -963,36 +973,36 @@ namespace PJ1.Presentation
             {
                 var b = Field.BuildingOf(_building);
                 var type = BuildingCatalog.Of(b.Kind);
-                string state = !b.Complete ? $"{(Field.IsBeingBuilt(_building) ? "짓는 중" : "차례를 기다리는 중")} {b.Progress * 100f:0}% (동시에 {_guiSlots}곳)"
-                    : b.Upgrading ? $"체력 {Field.HealthOf(_building):0} / {type.MaxHp:0} · 증설 {(Field.IsBeingBuilt(_building) ? "중" : "차례 기다림")} {b.Progress * 100f:0}%"
-                    : $"체력 {Field.HealthOf(_building):0} / {type.MaxHp:0}";
+                string state = !b.Complete ? Lang.F($"{(Field.IsBeingBuilt(_building) ? Lang.T("짓는 중") : Lang.T("차례를 기다리는 중"))} {b.Progress * 100f:0}% (동시에 {_guiSlots}곳)")
+                    : b.Upgrading ? Lang.F($"체력 {Field.HealthOf(_building):0} / {type.MaxHp:0} · 증설 {(Field.IsBeingBuilt(_building) ? Lang.T("중") : Lang.T("차례 기다림"))} {b.Progress * 100f:0}%")
+                    : Lang.F($"체력 {Field.HealthOf(_building):0} / {type.MaxHp:0}");
                 string queue = Field.QueueLength(_building) > 0
-                    ? $"\n훈련: {(b.Training >= 0 ? Field.QueuedName(_game.PlayerTeam, b.Training) : "-")} {Field.TrainingProgress(_building) * 100f:0}% · 대기 {Field.QueueLength(_building)}/{EconomyRules.MaxQueue}"
+                    ? Lang.F($"\n훈련: {(b.Training >= 0 ? Field.QueuedName(_game.PlayerTeam, b.Training) : "-")} {Field.TrainingProgress(_building) * 100f:0}% · 대기 {Field.QueueLength(_building)}/{EconomyRules.MaxQueue}")
                     : "";
                 string title = type.Name;
-                if (type.WoodPerSecond > 0f) queue += $"\n나무 초당 +{type.WoodPerSecond:0.##}";
-                if (type.StonePerSecond > 0f) queue += $"\n돌 초당 +{type.StonePerSecond:0.##}";
-                if (b.Kind == BuildingKind.Lodge) queue += $"\n완성된 숙소 수만큼 건물을 동시에 짓습니다 (최대 {EconomyRules.MaxLodges})";
+                if (type.WoodPerSecond > 0f) queue += Lang.F($"\n나무 초당 +{type.WoodPerSecond:0.##}");
+                if (type.StonePerSecond > 0f) queue += Lang.F($"\n돌 초당 +{type.StonePerSecond:0.##}");
+                if (b.Kind == BuildingKind.Lodge) queue += Lang.F($"\n완성된 숙소 수만큼 건물을 동시에 짓습니다 (최대 {EconomyRules.MaxLodges})");
                 if (TrainUnits(b.Kind) != null)
-                    queue += $"\n새 병력 → {RallyText(Field.RallySquadOf(_building))} 부대 (먼 부대는 걸어가 합류, 모두 가득 차면 대기)";
+                    queue += Lang.F($"\n새 병력 → {RallyText(Field.RallySquadOf(_building))} 부대 (먼 부대는 걸어가 합류, 모두 가득 차면 대기)");
                 if (EconomyRules.IsFort(b.Kind))
                 {
                     var level = EconomyRules.Fortress(b.Level);
-                    title += $" {b.Level}단계";
+                    title += Lang.F($" {b.Level}단계");
                     string gate = !b.Complete ? ""
-                        : Field.CaptureProgress(_building) > 0f ? $" · <color=#ff7060>방어 병력 없음, 적이 점령 중 {Field.CaptureProgress(_building) * 100f:0}%</color>"
-                        : Field.GateOpen(_building) ? " · <color=#ffd060>성문 열림 (방어 병력이 없어 적도 들어옴)</color>"
-                        : " · 성문 닫힘 (우리 편만)";
+                        : Field.CaptureProgress(_building) > 0f ? Lang.F($" · <color=#ff7060>방어 병력 없음, 적이 점령 중 {Field.CaptureProgress(_building) * 100f:0}%</color>")
+                        : Field.GateOpen(_building) ? Lang.T(" · <color=#ffd060>성문 열림 (방어 병력이 없어 적도 들어옴)</color>")
+                        : Lang.T(" · 성문 닫힘 (우리 편만)");
                     queue += b.Complete
-                        ? $"\n주둔 {Field.GarrisonCount(_building)}/{level.Garrison}기 (받는 피해 ×{type.GarrisonDamageTaken:0.##}) · 창고 식량 {b.Stock:0}/{level.Capacity:0} · 목책 반경 {EconomyRules.FortRadius(b.Kind, b.Level):0}m{gate}"
-                        : $"\n완성하면 주둔 {level.Garrison}기 받는 피해 ×{type.GarrisonDamageTaken:0.##} · 창고 {level.Capacity:0} (주변 부대 식량 충전) · 망루 시야 {type.Sight:0}m";
-                    if (b.Kind == BuildingKind.PlainFort) queue += $" · 목책 안 밭 생산 ×{EconomyRules.PlainFortFarmBonus:0.#}";
+                        ? Lang.F($"\n주둔 {Field.GarrisonCount(_building)}/{level.Garrison}기 (받는 피해 ×{type.GarrisonDamageTaken:0.##}) · 창고 식량 {b.Stock:0}/{level.Capacity:0} · 목책 반경 {EconomyRules.FortRadius(b.Kind, b.Level):0}m{gate}")
+                        : Lang.F($"\n완성하면 주둔 {level.Garrison}기 받는 피해 ×{type.GarrisonDamageTaken:0.##} · 창고 {level.Capacity:0} (주변 부대 식량 충전) · 망루 시야 {type.Sight:0}m");
+                    if (b.Kind == BuildingKind.PlainFort) queue += Lang.F($" · 목책 안 밭 생산 ×{EconomyRules.PlainFortFarmBonus:0.#}");
                 }
                 if (b.Kind == BuildingKind.Farm && Field.FarmInPlainFort(_building))
-                    queue += $"\n성채 목책 안: 생산 ×{EconomyRules.PlainFortFarmBonus:0.#}";
+                    queue += Lang.F($"\n성채 목책 안: 생산 ×{EconomyRules.PlainFortFarmBonus:0.#}");
                 GUI.Label(inner, $"<b>{title}</b>   {state}{queue}", _label);
             }
-            else GUI.Label(inner, "오른쪽 판에서 건물을 골라 바로 지으세요. 부대는 끌거나 부대 카드(" + KeyBindings.SquadName(0) + "…)로, 내 건물은 클릭해 고릅니다.", _small);
+            else GUI.Label(inner, Lang.T("오른쪽 판에서 건물을 골라 바로 지으세요. 부대는 끌거나 부대 카드(") + KeyBindings.SquadName(0) + Lang.T("…)로, 내 건물은 클릭해 고릅니다."), _small);
         }
 
         // ── 부대 (부대 단위 운용, 사용자 결정 2026-12-16) ───────────
@@ -1070,7 +1080,7 @@ namespace PJ1.Presentation
             var list = additive ? Selection.Selected.Concat(members).Distinct().ToList() : members;
             Selection.SetSelection(list);
             _selectionVersion = Selection.Version;
-            if (_lastSquadKey == index && Time.unscaledTime - _lastSquadKeyTime < 0.4f && Field.SquadCenter(squad) is float2 c) _rts?.CenterOn(c);
+            if (_lastSquadKey == index && Time.unscaledTime - _lastSquadKeyTime < 0.4f && Field.SquadCenter(squad) is float2 c) _rts?.GlideTo(c);
             _lastSquadKey = index;
             _lastSquadKeyTime = Time.unscaledTime;
         }
@@ -1102,6 +1112,14 @@ namespace PJ1.Presentation
             var r = SquadBarRect;
             Panel(r);
             var roster = Roster;
+            if (Event.current.type != EventType.Repaint)   // 그리지 않는 사건에는 누르는 자리만 (순서는 아래 그리기와 같아야 한다)
+            {
+                if (GUI.Button(CardRect(0), GUIContent.none, GUIStyle.none)) TogglePresets();
+                DrawScoutCell(CardRect(1), null);
+                for (int i = 0; i < roster.Squads.Count; i++)
+                    if (GUI.Button(CardRect(i + 2), GUIContent.none, GUIStyle.none)) SelectSquad(i, Event.current.shift);
+                return;
+            }
             // 고른 유닛 집합·대기 칸은 10프레임마다(고른 유닛이 바뀌면 바로), 부대 체력·교전은 한 프레임에 한 부대씩 돌아가며 다시 센다 — 카드 줄 그리기 1ms 이하
             bool refresh = _cardCache.Begin(Selection != null ? Selection.Version : 0, roster.Squads.Count);
             if (refresh || _cardSelected == null || ++_waitFrame % 10 == 0)
@@ -1112,7 +1130,7 @@ namespace PJ1.Presentation
                 foreach (var u in waitingUnits) if (Field.TypeOf(u) is UnitType t) waitCounts[t.Key] = waitCounts.TryGetValue(t.Key, out int k) ? k + 1 : 1;
                 _waitCard = new SquadCard
                 {
-                    Title = "대기", Lead = SquadCardMath.Lead(waitCounts), Count = waitingUnits.Count, Health = -1f, Food = -1f,
+                    Title = Lang.T("대기"), Lead = SquadCardMath.Lead(waitCounts), Count = waitingUnits.Count, Health = -1f, Food = -1f,
                     Selected = waitingUnits.Count > 0 && waitingUnits.All(_cardSelected.Contains),
                 };
             }
@@ -1121,8 +1139,8 @@ namespace PJ1.Presentation
             // 대기 칸: 부대에 들지 않은 병사, 같은 카드 모양 (graphics-plan 7단계 17번)
             var wait = CardRect(0);
             SquadCardView.Draw(wait, _waitCard, Scale);
-            Hover(wait, r, new HudTip("대기").Line("어느 부대에도 들지 않은 병사").Line($"{_waitCard.Count}기").Line("누르면 부대 프리셋 창 (P)"));
-            if (GUI.Button(wait, new GUIContent(""), GUIStyle.none)) TogglePresets();
+            if (wait.Contains(Event.current.mousePosition)) Hover(wait, r, new HudTip(Lang.T("대기")).Line(Lang.T("어느 부대에도 들지 않은 병사")).Line(Lang.F($"{_waitCard.Count}기")).Line(Lang.T("누르면 부대 프리셋 창 (P)")));
+            GUI.Button(wait, GUIContent.none, GUIStyle.none);
 
             DrawScoutCell(CardRect(1), selected);
 
@@ -1134,25 +1152,26 @@ namespace PJ1.Presentation
                 var (health, combat, hill, hillFighting, all) = squad.Count > 0 ? _cardCache.Get(em, i, squad.Units, selected) : (0f, false, 0, false, false);
                 var card = new SquadCard
                 {
-                    Title = KeyBindings.SquadName(i) + new string('★', squad.Veterancy),   // 부대 숙련 별 (13-6 A)
-                    Name = squad.Preset?.Name,
+                    Title = squad.Veterancy > 0 ? KeyBindings.SquadName(i) + new string('★', squad.Veterancy) : KeyBindings.SquadName(i),   // 부대 숙련 별 (13-6 A)
+                    Name = Lang.T(squad.Preset?.Name),
                     Lead = SquadCardMath.Lead(squad.CountsByType),
                     Count = squad.Count,
                     Capacity = squad.Preset != null ? squad.Preset.Total : SquadRoster.MaxSquadSize,
                     Health = health,
                     Food = squad.FoodCapacity > 0f ? Mathf.Clamp01(squad.Food / squad.FoodCapacity) : 0f,
                     Formation = squad.Formation,
-                    Selected = all, Starving = squad.Starving, Starvation = squad.StarvationStage, InCombat = combat,
+                    Selected = all, Changing = _cardGlow.Left(i, all), Starving = squad.Starving, Starvation = squad.StarvationStage, InCombat = combat,
                     HillGuard = hill, HillFighting = hillFighting,
                     RearHit = RearHitMarks.Current != null ? RearHitMarks.Current.SquadFlash(i) : 0f,
                 };
                 SquadCardView.Draw(cell, card, Scale);
                 if (cell.Contains(Event.current.mousePosition)) Hover(cell, r, SquadCardView.Tip(card, squad));   // 설명 글은 마우스를 올린 카드만 만든다
-                if (GUI.Button(cell, new GUIContent(""), GUIStyle.none)) SelectSquad(i, Event.current.shift);
+                GUI.Button(cell, GUIContent.none, GUIStyle.none);
             }
         }
 
         private HashSet<Entity> _cardSelected;
+        private readonly CardGlow _cardGlow = new();   // 고를 때 테두리가 부드럽게 바뀜
         private SquadCard _waitCard;
         private int _waitFrame;
         private readonly SquadCardCache _cardCache = new();
@@ -1164,33 +1183,71 @@ namespace PJ1.Presentation
         private void DrawScoutCell(Rect cell, HashSet<Entity> selected)
         {
             var scouts = ScoutRoster;
+            if (Event.current.type != EventType.Repaint)   // 누르는 자리만
+            {
+                for (int i = 0; i < ScoutRules.MaxTeams; i++)
+                    if (scouts[i] != null && GUI.Button(ScoutSlot(cell, i), GUIContent.none, GUIStyle.none)) SelectScoutTeam(i, Event.current.shift);
+                if (GUI.Button(cell, GUIContent.none, GUIStyle.none)) PickScoutSlot();
+                return;
+            }
             var teams = scouts.AllTeams.ToList();
             bool any = teams.Count > 0 && teams.All(t => t.Units.All(u => !Field.IsAlive(u) || selected.Contains(u)));
-            Card(cell, ScoutPicking ? new Color(0.55f, 0.8f, 0.95f) : any ? new Color(0.98f, 0.78f, 0.3f) : HudArt.Gui(new Color(0.42f, 0.34f, 0.2f)), ScoutPicking || any);
-            float x = cell.x + 5f * Scale, y = cell.y + 2f * Scale, cw = cell.width - 10f * Scale;
-            GUI.Label(new Rect(x, y, cw, 26f * Scale), "<b>특수 `</b>", _small);
-            float top = y + 24f * Scale, w = cw / 3f, h = (cell.yMax - 4f * Scale - top) / 3f;
+            var border = ScoutPicking ? new Color(0.55f, 0.8f, 0.95f) : any ? new Color(0.98f, 0.78f, 0.3f) : HudArt.Gui(new Color(0.42f, 0.34f, 0.2f));
+            int slots = 0;   // 번호 칸마다 0 빈 칸, 1 부대, 2 고른 부대
+            for (int i = ScoutRules.MaxTeams - 1; i >= 0; i--)
+                slots = slots * 3 + (scouts[i] == null ? 0 : scouts[i].Units.All(u => !Field.IsAlive(u) || selected.Contains(u)) ? 2 : 1);
+            var key = (cell, border, -1f, slots);   // 두께 -1 = 특수 칸 (부대 카드와 섞이지 않게)
+            if (!HudPlate.TryDraw(key))
+            {
+                HudPlate.Begin(true, cell);
+                float t = (ScoutPicking || any ? 2.5f : 1.2f) * Scale;
+                HudPlate.Fill(cell, border);
+                HudPlate.Fill(new Rect(cell.x + t, cell.y + t, cell.width - 2 * t, cell.height - 2 * t), HudArt.Gui(new Color(0.13f, 0.115f, 0.095f, 0.96f)));
+                for (int i = 0, s = slots; i < ScoutRules.MaxTeams; i++, s /= 3)
+                    HudPlate.Fill(ScoutSlot(cell, i), s % 3 == 2 ? new Color(0.98f, 0.78f, 0.3f, 0.35f) : new Color(0f, 0f, 0f, s % 3 == 1 ? 0.45f : 0.2f));
+                HudPlate.End(key);
+            }
+            SquadCardView.Text(new Rect(cell.x + 5f * Scale, cell.y + 2f * Scale, cell.width - 10f * Scale, 26f * Scale), Lang.T("<b>특수 `</b>"), _small);
             for (int i = 0; i < ScoutRules.MaxTeams; i++)
             {
-                var slot = new Rect(x + i % 3 * w, top + i / 3 * h, w - 1.5f * Scale, h - 1.5f * Scale);
+                var slot = ScoutSlot(cell, i);
                 var team = scouts[i];
-                bool on = team != null && team.Units.All(u => !Field.IsAlive(u) || selected.Contains(u));
-                Fill(slot, on ? new Color(0.98f, 0.78f, 0.3f, 0.35f) : new Color(0f, 0f, 0f, team != null ? 0.45f : 0.2f));
-                string color = team == null ? "#606060" : !team.IsScout ? "#e0a070" : team.Mounted ? "#e8c860" : "#e8e8e0";
-                GUI.Label(slot, team == null ? $"<color={color}>{i + 1}</color>" : $"<size={Mathf.RoundToInt(9 * Scale)}><color={color}>{i + 1}</color></size>", _tinyLine);
+                var (number, count) = ScoutTexts(i, team);
+                SquadCardView.Text(slot, number, _tinyLine);
                 // 칸이 좁아 번호는 위에 작게, 병종과 인원은 아래 줄에 (한 줄이면 인원이 밀려 잘렸다, 2026-12-25)
-                if (team != null)
-                    GUI.Label(new Rect(slot.x, slot.y + 11f * Scale, slot.width + 2f * Scale, slot.height - 11f * Scale), $"<size={Mathf.RoundToInt(12 * Scale)}><color={color}><b>{SpecialShort(team)}{team.Count}</b></color></size>", _tinyLine);
                 if (team == null) continue;
-                Hover(slot, SquadBarRect, new HudTip(team.Name).Line($"{team.TypeName} {team.Count} / {scouts.CapOf(team.TypeId)}")
-                    .Line($"누르면 이 부대만 선택 (` 다음 {i + 1})"));
-                if (GUI.Button(slot, new GUIContent(""), GUIStyle.none)) SelectScoutTeam(i, Event.current.shift);
+                SquadCardView.Text(new Rect(slot.x, slot.y + 11f * Scale, slot.width + 2f * Scale, slot.height - 11f * Scale), count, _tinyLine);
+                if (slot.Contains(Event.current.mousePosition)) Hover(slot, SquadBarRect, new HudTip(team.Name).Line($"{team.TypeName} {team.Count} / {scouts.CapOf(team.TypeId)}")
+                    .Line(Lang.F($"누르면 이 부대만 선택 (` 다음 {i + 1})")));
+                GUI.Button(slot, GUIContent.none, GUIStyle.none);
             }
-            if (GUI.Button(cell, new GUIContent(""), GUIStyle.none)) PickScoutSlot();
+            GUI.Button(cell, GUIContent.none, GUIStyle.none);
+        }
+
+        /// <summary>특수 칸 안의 번호 칸 자리 (3×3).</summary>
+        private Rect ScoutSlot(Rect cell, int i)
+        {
+            float x = cell.x + 5f * Scale, top = cell.y + 26f * Scale, w = (cell.width - 10f * Scale) / 3f, h = (cell.yMax - 4f * Scale - top) / 3f;
+            return new Rect(x + i % 3 * w, top + i / 3 * h, w - 1.5f * Scale, h - 1.5f * Scale);
+        }
+
+        private readonly (int Type, int Count, float Scale, string Number, string Text)[] _scoutTexts = new (int, int, float, string, string)[ScoutRules.MaxTeams];
+
+        /// <summary>번호 칸 글자 (번호, 병종과 인원). 병종·인원·화면 크기가 바뀔 때만 새로 만든다.</summary>
+        private (string Number, string Text) ScoutTexts(int i, ScoutTeam team)
+        {
+            ref var t = ref _scoutTexts[i];
+            int type = team == null ? -1 : team.TypeId, n = team == null ? 0 : team.Count;
+            if (t.Number != null && t.Type == type && t.Count == n && t.Scale == Scale) return (t.Number, t.Text);
+            string color = team == null ? "#606060" : !team.IsScout ? "#e0a070" : team.Mounted ? "#e8c860" : "#e8e8e0";
+            string number = team == null ? $"<color={color}>{i + 1}</color>" : $"<size={Mathf.RoundToInt(9 * Scale)}><color={color}>{i + 1}</color></size>";
+            string text = team == null ? null : $"<size={Mathf.RoundToInt(12 * Scale)}><color={color}><b>{SpecialShort(team)}{team.Count}</b></color></size>";
+            t = (type, n, Scale, number, text);
+            return (number, text);
         }
 
         private static string SpecialShort(ScoutTeam t)
-            => t.TypeId == SiegeRules.RamTypeId ? "충" : t.TypeId == SiegeRules.CatapultTypeId ? "투" : t.Mounted ? "기" : "정";
+            => t.TypeId == SiegeRules.RamTypeId ? Lang.T("충", "short") : t.TypeId == SiegeRules.CatapultTypeId ? Lang.T("투", "short") : t.Mounted ? Lang.T("기", "short") : Lang.T("정", "short");
 
         /// <summary>병종별 인원 "창60 검50 궁40" (병종 순서, 보병 흰색·궁병 초록·기병 금색).</summary>
         private static string TypeCounts(Squad squad)
@@ -1207,9 +1264,9 @@ namespace PJ1.Presentation
 
         private static string ShortName(string key) => key switch
         {
-            "spearman" => "창", "swordsman" => "검", "dagger" => "단검", "hammer" => "망치", "scout" => "정찰",
-            "archer" => "궁", "longbow" => "장궁", "crossbow" => "석궁",
-            "sword_cav" => "기검", "lancer" => "창기", "horse_archer" => "기궁", "heavy_cav" => "중기", "scout_cav" => "기정",
+            "spearman" => Lang.T("창", "short"), "swordsman" => Lang.T("검", "short"), "dagger" => Lang.T("단검", "short"), "hammer" => Lang.T("망치", "short"), "scout" => Lang.T("정찰", "short"),
+            "archer" => Lang.T("궁", "short"), "longbow" => Lang.T("장궁", "short"), "crossbow" => Lang.T("석궁", "short"),
+            "sword_cav" => Lang.T("기검", "short"), "lancer" => Lang.T("창기", "short"), "horse_archer" => Lang.T("기궁", "short"), "heavy_cav" => Lang.T("중기", "short"), "scout_cav" => Lang.T("기정", "short"),
             _ => key,
         };
 
@@ -1241,9 +1298,9 @@ namespace PJ1.Presentation
             if (_formationFrame == Time.frameCount) return;
             _formationFrame = Time.frameCount;
             var (squads, rest) = Field.SplitBySquad(_game.PlayerTeam, Selection.Selected);
-            if (squads.Count == 1 && rest.Count == 0) { _formationTitle = $"{KeyBindings.SquadName(squads[0].Index)} 부대 진형"; _formationNow = squads[0].Formation; }
-            else if (squads.Count >= 2) { _formationTitle = $"전군 진형 (부대 {squads.Count}개)"; _formationNow = Roster.ArmyFormation; }
-            else { _formationTitle = "진형 (고른 무리)"; _formationNow = null; }
+            if (squads.Count == 1 && rest.Count == 0) { _formationTitle = Lang.F($"{KeyBindings.SquadName(squads[0].Index)} 부대 진형"); _formationNow = squads[0].Formation; }
+            else if (squads.Count >= 2) { _formationTitle = Lang.F($"전군 진형 (부대 {squads.Count}개)"); _formationNow = Roster.ArmyFormation; }
+            else { _formationTitle = Lang.T("진형 (고른 무리)"); _formationNow = null; }
         }
 
         /// <summary>
@@ -1275,7 +1332,7 @@ namespace PJ1.Presentation
                     Notice($"{Formation.Name(kinds[i])}: {Formation.Description(kinds[i])}");
                 }
                 GUI.backgroundColor = old;
-                Hover(cell, r, new HudTip(Formation.Name(kinds[i])).Line(Formation.Description(kinds[i])).Line(_formationNow == kinds[i] ? "<color=#9be08a>지금 진형</color>" : null));
+                Hover(cell, r, new HudTip(Formation.Name(kinds[i])).Line(Formation.Description(kinds[i])).Line(_formationNow == kinds[i] ? Lang.T("<color=#9be08a>지금 진형</color>") : null));
             }
         }
 
@@ -1288,7 +1345,7 @@ namespace PJ1.Presentation
             Field.SetRallySquad(_building, next);
         }
 
-        private static string RallyText(int? squad) => squad is int s ? KeyBindings.SquadName(s) : "자동";
+        private static string RallyText(int? squad) => squad is int s ? KeyBindings.SquadName(s) : Lang.T("자동");
 
         private void DrawPanel()
         {
@@ -1358,7 +1415,7 @@ namespace PJ1.Presentation
                 if (_pending == Pending.Skill && _skill.Kind == skill.Kind) GUI.backgroundColor = new Color(0.4f, 1f, 0.4f);
                 else if (auto) GUI.backgroundColor = new Color(0.5f, 0.85f, 1f);
                 if (GUI.Button(cell, GUIContent.none, _button)) PressSkill(i);
-                Hover(cell, r, new HudTip(skill.Name, slotKey).Line(skill.HasAuto ? "오른쪽 클릭: 자동 사용 켜기/끄기" + (auto ? " (<color=#80d0ff>켜짐</color>)" : "") : null));
+                Hover(cell, r, new HudTip(skill.Name, slotKey).Line(skill.HasAuto ? Lang.T("오른쪽 클릭: 자동 사용 켜기/끄기") + (auto ? Lang.T(" (<color=#80d0ff>켜짐</color>)") : "") : null));
                 GUI.backgroundColor = old;
                 float icon = Mathf.Min(cell.width, cell.height) - 8f * Scale;
                 GUI.DrawTexture(new Rect(cell.center.x - icon / 2f, cell.center.y - icon / 2f, icon, icon), HudIcons.Skill(skill.Kind));
@@ -1376,20 +1433,20 @@ namespace PJ1.Presentation
             if (OnlyCarts) { }   // 보급 수레는 스스로 움직인다
             else if (HasUnits)
             {
-                list.Add(("공격 이동\n(A)", _pending == Pending.AttackMove || Selection.PendingAttackMove, () => Begin(Pending.AttackMove),
-                    new HudTip("공격 이동", "A").Line("땅을 고르면 가는 길에 만난 적과 싸우며 이동")));
-                list.Add(("정지\n(S)", false, () => Selection.StopSelected(), new HudTip("정지", "S").Line("하던 이동·공격을 멈춤")));
+                list.Add((Lang.T("공격 이동\n(A)"), _pending == Pending.AttackMove || Selection.PendingAttackMove, () => Begin(Pending.AttackMove),
+                    new HudTip(Lang.T("공격 이동"), "A").Line(Lang.T("땅을 고르면 가는 길에 만난 적과 싸우며 이동"))));
+                list.Add((Lang.T("정지\n(S)"), false, () => Selection.StopSelected(), new HudTip(Lang.T("정지"), "S").Line(Lang.T("하던 이동·공격을 멈춤"))));
                 string retreatKey = KeyBindings.Label(GameKey.Retreat);
-                list.Add(($"후퇴\n({retreatKey})", false, () => { if (Selection.RetreatSelected() is { } text) Notice(text); },
-                    new HudTip("후퇴", retreatKey).Line("고른 부대가 반격하지 않고 가장 가까운 보급원으로 빠르게 물러남")
-                        .Line($"이동 속도 ×{SquadRules.RetreatSpeed} · {SquadRules.RetreatLockSeconds:0}초 동안 다른 명령 불가 · 쿨타임 {SquadRules.RetreatCooldownSeconds:0}초")));
+                list.Add((Lang.F($"후퇴\n({retreatKey})"), false, () => { if (Selection.RetreatSelected() is { } text) Notice(text); },
+                    new HudTip(Lang.T("후퇴"), retreatKey).Line(Lang.T("고른 부대가 반격하지 않고 가장 가까운 보급원으로 빠르게 물러남"))
+                        .Line(Lang.F($"이동 속도 ×{SquadRules.RetreatSpeed} · {SquadRules.RetreatLockSeconds:0}초 동안 다른 명령 불가 · 쿨타임 {SquadRules.RetreatCooldownSeconds:0}초"))));
                 if (_guiHasSquad && Field.EconomyOf(_game.PlayerTeam) != null)
                 {
-                    list.Add(("보급 경로\n(O)", _pending == Pending.SupplyRoute, BeginSupplyRoute,
-                        new HudTip("보급 경로", "O").Line("보급 범위 밖으로 나간 부대에는 수레가 저절로 생겨 식량을 나릅니다").Line("길이 있으면 길로, 없으면 들판으로 갑니다")
-                            .Line($"지날 자리를 차례로 클릭하면 그 길로 다닙니다 (최대 {SupplyCartRules.MaxWaypoints}곳, 오른쪽 클릭으로 끝)")));
+                    list.Add((Lang.T("보급 경로\n(O)"), _pending == Pending.SupplyRoute, BeginSupplyRoute,
+                        new HudTip(Lang.T("보급 경로"), "O").Line(Lang.T("보급 범위 밖으로 나간 부대에는 수레가 저절로 생겨 식량을 나릅니다")).Line(Lang.T("길이 있으면 길로, 없으면 들판으로 갑니다"))
+                            .Line(Lang.F($"지날 자리를 차례로 클릭하면 그 길로 다닙니다 (최대 {SupplyCartRules.MaxWaypoints}곳, 오른쪽 클릭으로 끝)"))));
                     if (_guiHasRoute)
-                        list.Add(("자동 경로", false, ClearSupplyRoute, new HudTip("자동 경로").Line("찍어 둔 자리를 지우고 수레가 스스로 길을 고릅니다")));
+                        list.Add((Lang.T("자동 경로"), false, ClearSupplyRoute, new HudTip(Lang.T("자동 경로")).Line(Lang.T("찍어 둔 자리를 지우고 수레가 스스로 길을 고릅니다"))));
                 }
             }
             else if (_building != Entity.Null)
@@ -1401,10 +1458,10 @@ namespace PJ1.Presentation
                     if (scouts.TrainingLevel < ScoutRules.MaxTrainingLevel)
                     {
                         int next = scouts.TrainingLevel + 1;
-                        list.Add(($"정찰 훈련 {next}단계\n(E)", Field.ScoutTrainingPending(_game.PlayerTeam), ResearchScoutTraining,
-                            new HudTip($"정찰 훈련 {next}단계", "E").WithCost(ScoutRules.TrainingCost(next))
-                                .Line($"연구 시간 {ScoutRules.TrainingSeconds(next):0}초")
-                                .Line($"정찰대 팀당 인원 {scouts.Cap} → {ScoutRules.CapFor(next)}명 (진영 전체, 사령부가 부서져도 남음)")));
+                        list.Add((Lang.F($"정찰 훈련 {next}단계\n(E)"), Field.ScoutTrainingPending(_game.PlayerTeam), ResearchScoutTraining,
+                            new HudTip(Lang.F($"정찰 훈련 {next}단계"), "E").WithCost(ScoutRules.TrainingCost(next))
+                                .Line(Lang.F($"연구 시간 {ScoutRules.TrainingSeconds(next):0}초"))
+                                .Line(Lang.F($"정찰대 팀당 인원 {scouts.Cap} → {ScoutRules.CapFor(next)}명 (진영 전체, 사령부가 부서져도 남음)"))));
                     }
                 }
                 else if (TrainUnits(b.Kind) is { } trained)
@@ -1425,21 +1482,21 @@ namespace PJ1.Presentation
                         if (TroopResearch.PlaceOf(group) != b.Kind) continue;
                         int next = Field.ResearchLevel(_game.PlayerTeam, group) + 1;
                         if (next > TroopResearch.MaxLevel) continue;
-                        list.Add(($"{TroopResearch.Name(group)} 연구 {next}\n({ResearchKeys[i]})", Field.ResearchPending(_game.PlayerTeam, group), () => ResearchTroops(group),
-                            new HudTip($"{TroopResearch.Name(group)} 무기·갑옷 {next}단계", ResearchKeys[i]).WithCost(TroopResearch.CostOf(next))
-                                .Line($"연구 시간 {TroopResearch.SecondsOf(next):0}초")
-                                .Line($"{TroopResearch.Name(group)} 전체 공격 +{TroopResearch.Step * next * 100f:0}% · 받는 피해 -{TroopResearch.Step * next * 100f:0}%")));
+                        list.Add((Lang.F($"{TroopResearch.Name(group)} 연구 {next}\n({ResearchKeys[i]})"), Field.ResearchPending(_game.PlayerTeam, group), () => ResearchTroops(group),
+                            new HudTip(Lang.F($"{TroopResearch.Name(group)} 무기·갑옷 {next}단계"), ResearchKeys[i]).WithCost(TroopResearch.CostOf(next))
+                                .Line(Lang.F($"연구 시간 {TroopResearch.SecondsOf(next):0}초"))
+                                .Line(Lang.F($"{TroopResearch.Name(group)} 전체 공격 +{TroopResearch.Step * next * 100f:0}% · 받는 피해 -{TroopResearch.Step * next * 100f:0}%"))));
                     }
-                    list.Add(($"편입 부대\n{RallyText(Field.RallySquadOf(_building))}", false, CycleRallySquad,
-                        new HudTip("편입 부대").Line($"지금: {RallyText(Field.RallySquadOf(_building))}").Line("누를 때마다 훈련한 병사가 들어갈 부대를 차례로 바꿈")));
+                    list.Add((Lang.F($"편입 부대\n{RallyText(Field.RallySquadOf(_building))}"), false, CycleRallySquad,
+                        new HudTip(Lang.T("편입 부대")).Line(Lang.F($"지금: {RallyText(Field.RallySquadOf(_building))}")).Line(Lang.T("누를 때마다 훈련한 병사가 들어갈 부대를 차례로 바꿈"))));
                 }
                 else if (EconomyRules.IsFort(b.Kind) && b.Level < EconomyRules.MaxFortressLevel)
                 {
                     var next = EconomyRules.Fortress(b.Level + 1);
-                    list.Add(($"증설 {b.Level + 1}단계\n(U)", b.Upgrading, UpgradeFortress,
-                        new HudTip($"증설 {b.Level + 1}단계", "U").WithCost(next.UpgradeCost)
-                            .Line($"걸리는 시간 {EconomyRules.UpgradeSecondsOf(b.Kind, b.Level + 1):0}초")
-                            .Line($"식량 보유량 {next.Capacity:0} · 주둔 {next.Garrison}기")));
+                    list.Add((Lang.F($"증설 {b.Level + 1}단계\n(U)"), b.Upgrading, UpgradeFortress,
+                        new HudTip(Lang.F($"증설 {b.Level + 1}단계"), "U").WithCost(next.UpgradeCost)
+                            .Line(Lang.F($"걸리는 시간 {EconomyRules.UpgradeSecondsOf(b.Kind, b.Level + 1):0}초"))
+                            .Line(Lang.F($"식량 보유량 {next.Capacity:0} · 주둔 {next.Garrison}기"))));
                 }
             }
             else if (Field.EconomyOf(_game.PlayerTeam) != null)
@@ -1452,12 +1509,12 @@ namespace PJ1.Presentation
                     list.Add(($"{type.Name}\n({key})", _pending == Pending.Build && _buildKind == k, () => BeginBuild(k), HudTip.ForBuilding(type, key)));
                 }
                 string dirt = KeyBindings.Label(GameKey.DirtRoad), paved = KeyBindings.Label(GameKey.PavedRoad), bridge = KeyBindings.Label(GameKey.Bridge);
-                list.Add(($"흙길\n({dirt})", _pending == Pending.Road && _roadKind == TerrainType.DirtRoad, () => BeginRoad(TerrainType.DirtRoad),
-                    new HudTip("흙길", dirt).WithCost(EconomyRules.RoadCellPrice(TerrainType.DirtRoad), "칸당").Line("두 점을 찍어 길을 깖. 보급 수레도 길로 다님")));
-                list.Add(($"돌길\n({paved})", _pending == Pending.Road && _roadKind == TerrainType.PavedRoad, () => BeginRoad(TerrainType.PavedRoad),
-                    new HudTip("돌길", paved).WithCost(EconomyRules.RoadCellPrice(TerrainType.PavedRoad), "칸당").Line("두 점을 찍어 길을 깖. 보급 수레도 길로 다님")));
-                list.Add(($"다리\n({bridge})", _pending == Pending.Bridge, () => Begin(Pending.Bridge),
-                    new HudTip("다리", bridge).WithCost(BuildingCatalog.Bridge.Cost, "칸당").Line("강 양쪽을 찍어 놓음").Line("물줄기는 느리고 피해 +15%, 여울은 그냥 건넘")));
+                list.Add((Lang.F($"흙길\n({dirt})"), _pending == Pending.Road && _roadKind == TerrainType.DirtRoad, () => BeginRoad(TerrainType.DirtRoad),
+                    new HudTip(Lang.T("흙길"), dirt).WithCost(EconomyRules.RoadCellPrice(TerrainType.DirtRoad), Lang.T("칸당")).Line(Lang.T("두 점을 찍어 길을 깖. 보급 수레도 길로 다님"))));
+                list.Add((Lang.F($"돌길\n({paved})"), _pending == Pending.Road && _roadKind == TerrainType.PavedRoad, () => BeginRoad(TerrainType.PavedRoad),
+                    new HudTip(Lang.T("돌길"), paved).WithCost(EconomyRules.RoadCellPrice(TerrainType.PavedRoad), Lang.T("칸당")).Line(Lang.T("두 점을 찍어 길을 깖. 보급 수레도 길로 다님"))));
+                list.Add((Lang.F($"다리\n({bridge})"), _pending == Pending.Bridge, () => Begin(Pending.Bridge),
+                    new HudTip(Lang.T("다리"), bridge).WithCost(BuildingCatalog.Bridge.Cost, Lang.T("칸당")).Line(Lang.T("강 양쪽을 찍어 놓음")).Line(Lang.T("물줄기는 느리고 피해 +15%, 여울은 그냥 건넘"))));
             }
             return list;
         }

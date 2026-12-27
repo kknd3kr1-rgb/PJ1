@@ -30,24 +30,24 @@ namespace PJ1.Simulation
 
         public static string Name(FormationKind k) => k switch
         {
-            FormationKind.Box => "방진",
-            FormationKind.Line => "횡진",
-            FormationKind.Column => "직진",
-            FormationKind.Wedge => "추행진",
-            FormationKind.Crane => "학익진",
-            FormationKind.FishScale => "어린진",
-            _ => "원진",
+            FormationKind.Box => Lang.T("방진"),
+            FormationKind.Line => Lang.T("횡진"),
+            FormationKind.Column => Lang.T("직진"),
+            FormationKind.Wedge => Lang.T("추행진"),
+            FormationKind.Crane => Lang.T("학익진"),
+            FormationKind.FishScale => Lang.T("어린진"),
+            _ => Lang.T("원진"),
         };
 
         public static string Description(FormationKind k) => k switch
         {
-            FormationKind.Box => "네모 대열. 근접 보병 앞, 궁병 뒤, 기병 양옆. 옆에서 받는 피해 -15%",
-            FormationKind.Line => "넓고 얕은 횡대. 정면을 넓게 막고 궁병이 모두 쏜다",
-            FormationKind.Column => "좁고 긴 종대. 길·협곡을 지날 때",
-            FormationKind.Wedge => "쐐기. 기병·근접이 끝에서 적 대열을 뚫는다. 돌격 첫 타 +15%",
-            FormationKind.Crane => "앞으로 벌린 반달. 날개(기병)로 적을 감싼다",
-            FormationKind.FishScale => "작은 방진을 비늘처럼 쐐기꼴로. 가운데를 두껍게 민다. 앞에서 받는 피해 -10%",
-            _ => "둥근 진. 사방을 막고 궁병은 안쪽에서 쏜다. 뒤가 없어 후방 공격을 안 받지만 이동 -10%",
+            FormationKind.Box => Lang.T("네모 대열. 근접 보병 앞, 궁병 뒤, 기병 양옆. 옆에서 받는 피해 -15%"),
+            FormationKind.Line => Lang.T("넓고 얕은 횡대. 정면을 넓게 막고 궁병이 모두 쏜다"),
+            FormationKind.Column => Lang.T("좁고 긴 종대. 길·협곡을 지날 때"),
+            FormationKind.Wedge => Lang.T("쐐기. 기병·근접이 끝에서 적 대열을 뚫는다. 돌격 첫 타 +15%"),
+            FormationKind.Crane => Lang.T("앞으로 벌린 반달. 날개(기병)로 적을 감싼다"),
+            FormationKind.FishScale => Lang.T("작은 방진을 비늘처럼 쐐기꼴로. 가운데를 두껍게 민다. 앞에서 받는 피해 -10%"),
+            _ => Lang.T("둥근 진. 사방을 막고 궁병은 안쪽에서 쏜다. 뒤가 없어 후방 공격을 안 받지만 이동 -10%"),
         };
 
         public static FormationRole RoleOf(in UnitStats s, int typeId)

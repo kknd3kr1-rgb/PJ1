@@ -24,7 +24,7 @@ namespace PJ1.Presentation
             Goal = goal;
         }
 
-        public static AchievementRow Of(Achievement a, bool unlocked, int progress) => new AchievementRow(a.Key, a.Name, a.Text, a.Hidden, unlocked, progress, a.Goal);
+        public static AchievementRow Of(Achievement a, bool unlocked, int progress) => new AchievementRow(a.Key, Lang.IsEnglish ? a.NameEn : a.Name, Lang.IsEnglish ? a.TextEn : a.Text, a.Hidden, unlocked, progress, a.Goal);
 
         /// <summary>정해진 순서의 모든 도전과제와 지금 기록.</summary>
         public static List<AchievementRow> All(AchievementRecord record)
@@ -33,7 +33,7 @@ namespace PJ1.Presentation
         /// <summary>숨김 도전과제는 달성하기 전까지 이름과 조건을 보이지 않는다.</summary>
         public bool Secret => Hidden && !Unlocked;
         public string Title => Secret ? "???" : Name;
-        public string Body => Secret ? "숨겨진 도전과제입니다. 달성하면 내용이 보입니다." : Text;
+        public string Body => Secret ? Lang.T("숨겨진 도전과제입니다. 달성하면 내용이 보입니다.") : Text;
 
         /// <summary>그림 이름 (Resources). 숨은 것은 그림으로도 드러나지 않게 null.</summary>
         public string Icon => Secret ? null : $"PJ1/Achievements/{Key.ToLowerInvariant()}{(Unlocked ? "" : "_off")}";
@@ -86,7 +86,7 @@ namespace PJ1.Presentation
         public void Draw(Rect area, IReadOnlyList<AchievementRow> rows, float scale)
         {
             Styles(scale);
-            string summary = $"{rows.Count(r => r.Unlocked)} / {rows.Count} 달성";
+            string summary = Lang.F($"{rows.Count(r => r.Unlocked)} / {rows.Count} 달성");
             GUI.Label(new Rect(area.x, area.y, area.width, 28f * scale), summary, _count);
             var view = new Rect(area.x, area.y + 52f * scale, area.width, area.height - 52f * scale);   // 제목 아래에 틈을 둔다 (불러오기 화면과 같은 자리)
             float gap = 12f * scale, bar = Mathf.Max(18f, 18f * scale) /* 세로 막대 폭은 화면이 작아도 그대로 */, rowH = 84f * scale, colW = (view.width - bar - gap) / 2f;
@@ -106,7 +106,7 @@ namespace PJ1.Presentation
             float barW = row.HasBar ? 170f * scale : row.Unlocked ? 60f * scale : 0f;
             GUI.Label(new Rect(x, r.y + 6f * scale, w - barW, 26f * scale), row.Title, HudArt.Fit(row.Unlocked ? _name : _off, row.Title, w - barW));
             GUI.Label(new Rect(x, r.y + 32f * scale, w, r.height - 34f * scale), row.Body, _text);
-            if (row.Unlocked) GUI.Label(new Rect(r.xMax - pad - barW, r.y + 6f * scale, barW, 26f * scale), "달성", _count);
+            if (row.Unlocked) GUI.Label(new Rect(r.xMax - pad - barW, r.y + 6f * scale, barW, 26f * scale), Lang.T("달성"), _count);
             if (!row.HasBar) return;
             var bar = new Rect(r.xMax - pad - barW, r.y + 10f * scale, barW, 20f * scale);
             Fill(bar, new Color(0f, 0f, 0f, 0.6f));

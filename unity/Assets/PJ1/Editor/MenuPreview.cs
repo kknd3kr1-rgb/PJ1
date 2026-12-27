@@ -27,6 +27,7 @@ namespace PJ1.EditorTools
                 int at = Array.IndexOf(args, "-out");
                 string dir = at >= 0 && at + 1 < args.Length ? args[at + 1] : "Logs/MenuPreview";
                 Directory.CreateDirectory(dir);
+                AccessibilityArgs.Apply();
                 foreach (var size in new[] { new Vector2Int(1920, 1080), new Vector2Int(1280, 720) }) Shots(dir, size);
             }
             catch (Exception e) { Debug.LogException(e); code = 1; }
