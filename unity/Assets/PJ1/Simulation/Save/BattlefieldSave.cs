@@ -54,6 +54,7 @@ namespace PJ1.Simulation
             w.Map(_rosters, w.Byte, x => x.SaveState(w));
             w.Map(_rallySquads, w.Ref, w.Int);
             w.Map(_scoutRosters, w.Byte, x => x.SaveState(w));
+            SaveOrderQueues(w);   // 명령 예약·집결 지점 (13-20)
         }
 
         /// <summary>갓 만든 빈 전장에 저장한 상태를 채운다.</summary>
@@ -77,6 +78,7 @@ namespace PJ1.Simulation
             r.Map(_rosters, r.Byte, () => SquadRoster.LoadFrom(this, r));
             r.Map(_rallySquads, r.Ref, r.Int);
             r.Map(_scoutRosters, r.Byte, () => ScoutRoster.LoadFrom(this, r));
+            LoadOrderQueues(r);
 
             Changed();
             UpdateContext();

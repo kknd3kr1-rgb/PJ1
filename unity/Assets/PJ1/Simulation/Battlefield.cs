@@ -734,6 +734,7 @@ namespace PJ1.Simulation
             if (TickNumber % HoldIntervalTicks == 2 && (Strategic != null || _garrisonApplied || HasGarrisonBuilding())) ApplyHolds();
             if (TickNumber % HillGuardRules.IntervalTicks == HillGuardRules.Phase) UpdateHillGuard();   // 언덕 지킴 보너스
             if (TickNumber % ReturnIntervalTicks == ReturnPhase) UpdateReturns();   // 멀리 벗어난 유닛 제자리로
+            if (TickNumber % QueueIntervalTicks == QueuePhase && (_queues.Count > 0 || _viaPoints.Count > 0)) UpdateQueues();   // 명령 예약 차례·집결 지점
             if (TickNumber % VisionIntervalTicks == 1)
             {
                 Profile?.Add(Profile.Length - 1, ref t0);

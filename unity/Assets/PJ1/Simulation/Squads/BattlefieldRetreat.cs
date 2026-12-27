@@ -32,7 +32,13 @@ namespace PJ1.Simulation
         public bool IsCommandable(Entity unit) => EntityManager.GetComponentData<UnitOrder>(unit).CommandLockTick <= TickNumber;
 
         /// <summary>명령을 받을 수 있는 (살아 있고 후퇴 잠금이 아닌) 유닛만. 부대로 가는 중인 병력은 뺀다 (<see cref="WithoutJoiners"/>).</summary>
-        List<Entity> Commandable(IEnumerable<Entity> units) => WithoutJoiners(units.Where(u => IsAlive(u) && IsCommandable(u)).ToList());
+        /// 직접 명령을 받는 유닛은 명령 예약 차례·집결 길에서 빠진다 (<see cref="RemoveFromQueues"/>, 차례가 스스로 다음 단계를 줄 때는 빼지 않음).
+        List<Entity> Commandable(IEnumerable<Entity> units)
+        {
+            var list = WithoutJoiners(units.Where(u => IsAlive(u) && IsCommandable(u)).ToList());
+            RemoveFromQueues(list);
+            return list;
+        }
 
         /// <summary>부대가 다시 후퇴할 수 있을 때까지 남은 시간 (초, 0 이면 지금 가능).</summary>
         public float RetreatCooldownLeft(Squad squad) => math.max(0, squad.RetreatReadyTick - TickNumber) * SimTime.TickSeconds;

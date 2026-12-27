@@ -365,7 +365,7 @@ namespace PJ1.Presentation
                 else if (right && HasUnits)
                 {
                     if (_pending != Pending.None) CancelPending();
-                    else { Field.IssueMoveKeepingFormation(_game.PlayerTeam, Selection.Selected, ground); CommandMarkers.Notify(ground, CommandMarkKind.Move, Selection.Selected); }
+                    else { Selection.OrderMove(Selection.Selected, ground, attackMove: false); CommandMarkers.Notify(ground, CommandMarkKind.Move, Selection.Selected); }
                 }
                 return;
             }
@@ -439,6 +439,20 @@ namespace PJ1.Presentation
         }
 
         private static string Income(float perSecond) => Lang.F($"(+{perSecond:0.#}/초)");
+
+        /// <summary>고른 내 건물 (없으면 Entity.Null).</summary>
+        public Entity SelectedBuilding => _building;
+
+        /// <summary>병영·마구간을 골랐으면 집결 지점을 그곳으로 (오른쪽 클릭, 13-20). 정했으면 true.</summary>
+        public bool SetRallyAt(float2 ground)
+        {
+            if (Field == null || HasUnits || _building == Entity.Null || !Field.IsBuilding(_building)) return false;
+            var kind = Field.BuildingOf(_building).Kind;
+            if (kind != BuildingKind.Barracks && kind != BuildingKind.Stable) return false;
+            Field.SetRallyPoint(_building, ground);
+            CommandMarkers.Notify(Field.RallyPointOf(_building) ?? ground, CommandMarkKind.Move, null);
+            return true;
+        }
 
         private bool BarracksSelected => Field != null && !HasUnits && _building != Entity.Null && Field.IsBuilding(_building)
             && TrainUnits(Field.BuildingOf(_building).Kind) != null;
@@ -532,9 +546,14 @@ namespace PJ1.Presentation
             switch (_pending)
             {
                 case Pending.AttackMove:
-                    if (units.Count > 0) { Field.IssueMoveKeepingFormation(_game.PlayerTeam, units, ground, attackMove: true); CommandMarkers.Notify(ground, CommandMarkKind.AttackMove, units); }
+                    if (units.Count > 0) { Selection.OrderMove(units, ground, attackMove: true); CommandMarkers.Notify(ground, CommandMarkKind.AttackMove, units); }
                     break;
                 case Pending.Skill:
+                    if (_skill.Kind == SkillKind.Patrol && keep)   // Shift+순찰 = 차례 끝에 (13-20)
+                    {
+                        if (Field.QueueOrder(_game.PlayerTeam, units, new QueuedOrder { Kind = QueuedOrderKind.Patrol, At = ground })) CommandMarkers.Notify(ground, CommandMarkKind.Patrol, units);
+                        break;
+                    }
                     if (Field.UseSkill(units, _skill.Kind, ground) == 0) Notice(Lang.F($"{_skill.Name}: 쓸 수 있는 유닛이 없음"));
                     else if (_skill.Kind == SkillKind.Patrol) CommandMarkers.Notify(ground, CommandMarkKind.Patrol, units);
                     break;

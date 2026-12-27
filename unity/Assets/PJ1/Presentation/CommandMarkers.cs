@@ -97,6 +97,8 @@ namespace PJ1.Presentation
             _dotMaterial = dotMat;
             _dots = new InstanceBatch(_dotMesh, dotMat);
             _route = new InstanceBatch(_dotMesh, dotMat);
+            _queueDots = new InstanceBatch(_dotMesh, dotMat);
+            _queueData = new NativeArray<InstanceData>(MaxQueueDots, Allocator.Persistent);
             _routeData = new NativeArray<InstanceData>(MaxRouteDots, Allocator.Persistent);
             _ringData = new NativeArray<InstanceData>(MaxRings * 2, Allocator.Persistent);
             float cs = game != null && game.Battlefield != null ? game.Battlefield.Terrain.CellSize : 2f;
@@ -200,9 +202,96 @@ namespace PJ1.Presentation
             DrawRings(now, zoom);
             DrawDots(now, zoom);
             DrawSupplyRoutes(zoom);
+            DrawQueues(zoom);
             var hud = GameHud.Instance;
             if (hud != null && hud.PlacingKind is BuildingKind kind && hud.PlacingGround is { } ground) ShowBuildSite(kind, ground);
             else _siteCells.Clear();
+        }
+
+        // ── 명령 예약·집결 지점 (13-20) ──
+
+        const int MaxQueueDots = 1024;
+        const float QueueDotEvery = 2.5f;
+        InstanceBatch _queueDots;
+        NativeArray<InstanceData> _queueData;
+
+        /// <summary>지난 프레임에 그린 예약 깃발(단계·집결 지점) 수와 점선·깃발 점 수 (시험용).</summary>
+        public int QueueFlagCount { get; private set; }
+        public int QueueDotCount { get; private set; }
+
+        static Color StepColor(QueuedOrderKind kind) => kind switch
+        {
+            QueuedOrderKind.Move => MoveColor,
+            QueuedOrderKind.Patrol => PatrolColor,
+            _ => AttackColor,
+        };
+
+        void DrawQueues(float zoom)
+        {
+            QueueFlagCount = QueueDotCount = 0;
+            if (_game == null || _game.Battlefield == null) return;
+            var hud = GameHud.Instance;
+            ShowQueues(_game.Selection != null ? _game.Selection.Selected : null, hud != null ? hud.SelectedBuilding : Entity.Null, zoom);
+        }
+
+        /// <summary>
+        /// 고른 무리의 예약 차례를 무리 중심에서 단계마다 점선으로 잇고 단계 자리에 큰 점(깃발)을 둔다 (이동 초록·공격 빨강·순찰 노랑).
+        /// 고른 병영·마구간의 집결 지점은 건물에서 초록 점선과 깃발로. 미리보기·시험은 직접 부른다.
+        /// </summary>
+        public void ShowQueues(IReadOnlyList<Entity> selected, Entity building, float zoom)
+        {
+            var field = _game.Battlefield;
+            int n = 0, flags = 0;
+            float2 lo = float.MaxValue, hi = float.MinValue;
+            void Dot(float2 p, Color color, float radius)
+            {
+                if (n >= MaxQueueDots) return;
+                var c = color.linear;
+                _queueData[n++] = new InstanceData
+                {
+                    PosYaw = new float4(p.x, HeightAt(p) + 0.12f, p.y, 0f), Color = new float4(c.r, c.g, c.b, radius), Anim = new float4(0f, 1f, 0f, 0f),
+                };
+                lo = math.min(lo, p); hi = math.max(hi, p);
+            }
+            void Line(float2 a, float2 b, Color color)
+            {
+                int steps = math.max(1, (int)(math.distance(a, b) / (QueueDotEvery * zoom)));
+                for (int k = 1; k < steps; k++) Dot(math.lerp(a, b, k / (float)steps), color, 0.16f * zoom);
+            }
+            void Flag(float2 p, Color color) { Dot(p, color, 0.5f * zoom); flags++; }
+
+            if (selected != null && selected.Count > 0)
+                foreach (var q in field.QueuesOf(selected))
+                {
+                    var from = float2.zero;
+                    int alive = 0;
+                    foreach (var u in q.Units)
+                        if (field.IsAlive(u)) { from += field.PositionOf(u); alive++; }
+                    if (alive == 0) continue;
+                    from /= alive;
+                    for (int i = math.max(0, q.Index); i < q.Steps.Count; i++)
+                    {
+                        var s = q.Steps[i];
+                        bool live = s.Kind == QueuedOrderKind.Attack && (field.IsAlive(s.Target) || field.IsBuilding(s.Target));
+                        float2 at = live ? field.PositionOf(s.Target) : s.At;
+                        if (s.Kind == QueuedOrderKind.Attack && !live) continue;   // 이미 쓰러진 대상은 건너뛴다
+                        var color = StepColor(s.Kind);
+                        Line(from, at, color);
+                        Flag(at, color);
+                        from = at;
+                    }
+                }
+            if (building != Entity.Null && field.IsBuilding(building) && field.RallyPointOf(building) is float2 rally)
+            {
+                Line(field.PositionOf(building), rally, MoveColor);
+                Flag(rally, MoveColor);
+            }
+            QueueFlagCount = flags;
+            QueueDotCount = n;
+            if (n == 0) return;
+            _queueDots.Upload(_queueData, n);
+            var center = (lo + hi) * 0.5f;
+            _queueDots.Draw(new Bounds(new Vector3(center.x, 0, center.y), new Vector3(hi.x - lo.x + 6f, 400f, hi.y - lo.y + 6f)));
         }
 
         /// <summary>보급 경로 점의 간격 (m)과 한 번에 그리는 최대 수.</summary>
@@ -360,6 +449,8 @@ namespace PJ1.Presentation
             _rings?.Dispose();
             _dots?.Dispose();
             _route?.Dispose();
+            _queueDots?.Dispose();
+            if (_queueData.IsCreated) _queueData.Dispose();
             if (_routeData.IsCreated) _routeData.Dispose();
             if (_ringData.IsCreated) _ringData.Dispose();
             if (_dotData.IsCreated) { _dotData.Dispose(); _dotShow.Dispose(); }

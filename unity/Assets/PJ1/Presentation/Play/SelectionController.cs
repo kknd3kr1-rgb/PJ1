@@ -181,25 +181,43 @@ namespace PJ1.Presentation
         public bool CommandAt(Vector2 screen)
         {
             PruneDead();
-            if (_selected.Count == 0) return false;
+            if (_selected.Count == 0)   // 병영·마구간을 골랐으면 집결 지점 (13-20)
+                return GameHud.Instance != null && GroundAt(screen) is { } point && GameHud.Instance.SetRallyAt(point);
             if (_selected.All(Field.IsSupplyCart)) return false;   // 보급 수레는 스스로 움직인다
             var enemy = Pick(screen, mine: false);
             if (enemy != Entity.Null)
             {
-                Field.IssueAttack(_selected, enemy);
+                OrderAttack(_selected, enemy);
                 return true;
             }
             if (GroundAt(screen) is not { } ground) return false;
             // 공성 병기를 골랐고 보이는 적 건물을 가리키면 모두 그 건물을 친다
             if (_selected.Any(Field.IsSiege) && EnemyBuildingAt(ground) is var target && target != Entity.Null)
             {
-                Field.IssueAttack(_selected, target);
+                OrderAttack(_selected, target);
                 CommandMarkers.Notify(ground, CommandMarkKind.AttackMove, _selected);
                 return true;
             }
-            Field.IssueMoveKeepingFormation(_game.PlayerTeam, _selected, ground);   // 부대 단위로 골랐으면 부대·전군 진형을 지킨다
+            OrderMove(_selected, ground, attackMove: false);   // 부대 단위로 골랐으면 부대·전군 진형을 지킨다
             CommandMarkers.Notify(ground, CommandMarkKind.Move, _selected);
             return true;
+        }
+
+        /// <summary>Shift 를 누르고 있는지: 누르고 내린 명령은 차례 끝에 붙는다 (명령 예약, 13-20).</summary>
+        public static bool ShiftHeld => Keyboard.current != null && (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed);
+
+        /// <summary>이동·공격 이동: Shift 면 차례 끝에, 아니면 바로 (차례는 지워진다). 진형은 그대로 지킨다.</summary>
+        public void OrderMove(IReadOnlyList<Entity> units, float2 ground, bool attackMove)
+        {
+            if (ShiftHeld) Field.QueueOrder(_game.PlayerTeam, units, new QueuedOrder { Kind = attackMove ? QueuedOrderKind.AttackMove : QueuedOrderKind.Move, At = ground });
+            else Field.IssueMoveKeepingFormation(_game.PlayerTeam, units, ground, attackMove);
+        }
+
+        /// <summary>대상 공격: Shift 면 차례 끝에, 아니면 바로.</summary>
+        public void OrderAttack(IReadOnlyList<Entity> units, Entity target)
+        {
+            if (ShiftHeld) Field.QueueOrder(_game.PlayerTeam, units, new QueuedOrder { Kind = QueuedOrderKind.Attack, Target = target });
+            else Field.IssueAttack(units, target);
         }
 
         /// <summary>이 지면 위의 지금 보이는 적 건물 (가장 가까운 것). 없으면 Entity.Null.</summary>
@@ -225,7 +243,7 @@ namespace PJ1.Presentation
             PendingAttackMove = false;
             PruneDead();
             if (_selected.Count == 0 || GroundAt(screen) is not { } ground) return false;
-            Field.IssueMoveKeepingFormation(_game.PlayerTeam, _selected, ground, attackMove: true);
+            OrderMove(_selected, ground, attackMove: true);
             CommandMarkers.Notify(ground, CommandMarkKind.AttackMove, _selected);
             return true;
         }
@@ -236,7 +254,7 @@ namespace PJ1.Presentation
         /// </summary>
         public bool ClickCommand(Vector2 screen, bool left, float now)
         {
-            if (SecondClick(screen, left, now)) return SprintSelected();
+            if (!ShiftHeld && SecondClick(screen, left, now)) return SprintSelected();   // Shift 로 가까운 곳을 잇달아 찍으면 예약 (뛰기 아님)
             if (!(left ? AttackMoveAt(screen) : CommandAt(screen))) return false;
             _lastCommandTime = now;
             _lastCommandPos = screen;

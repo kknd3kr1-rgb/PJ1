@@ -41,7 +41,9 @@ namespace PJ1.Tests
                                           + "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|" + AttackWatch.Rule + SupplyWatch.Rule + ShortageWatch.Rule + RecoveryWatch.Rule + "\n");
             var summary = new StringBuilder("| 쌍 | 앞쪽 승 | 뒤쪽 승 | 안 끝남 | 평균 시간(분) |\n|---|---|---|---|---|\n");
             var flow = new StringBuilder(ArmyTimeline.Title);   // 5분마다의 흐름 (ArmyTimeline.cs)
-            foreach (var (a, b) in Pairs)
+            // PJ1_SIMAI_PAIR=0·1·2 이면 그 쌍 하나만 돈다 (없으면 세 쌍 모두)
+            var pairs = int.TryParse(Environment.GetEnvironmentVariable("PJ1_SIMAI_PAIR"), out int only) && only >= 0 && only < Pairs.Length ? new[] { Pairs[only] } : Pairs;
+            foreach (var (a, b) in pairs)
             {
                 int winA = 0, winB = 0, open = 0;
                 double minutes = 0;

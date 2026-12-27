@@ -74,6 +74,8 @@ namespace PJ1.Simulation
         {
             var joining = JoiningUnits();
             if (joining == null) return;
+            if (_viaPoints.Count > 0) joining.ExceptWith(_viaPoints.Keys);   // 집결 지점으로 가는 중: 닿은 뒤에 부대로
+            if (joining.Count == 0) return;
             var waiting = new HashSet<Squad>();
             foreach (var u in joining)
                 if (_rosters.TryGetValue(EntityManager.GetComponentData<Team>(u).Value, out var r) && r.SquadOf(u) is int s) waiting.Add(r.Squads[s]);

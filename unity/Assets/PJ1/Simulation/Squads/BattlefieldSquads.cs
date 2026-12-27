@@ -70,6 +70,7 @@ namespace PJ1.Simulation
                 return;
             }
             var squad = SquadsOf(team).EnlistNew(unit, _ => true, fromBuilding != Entity.Null ? RallySquadOf(fromBuilding) : null);
+            if (fromBuilding != Entity.Null && RallyPointOf(fromBuilding) is float2 point) SendToRally(unit, point);   // 집결 지점을 거쳐 부대로
             if (squad != null) StartJoining(unit, squad);
         }
 
