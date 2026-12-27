@@ -38,6 +38,45 @@ namespace PJ1.Tests
             Assert.That(FxRules.MarchSpeed, Is.LessThan(FxRules.HoofSpeed), "보병 먼지는 말보다 느린 속도에서도 난다");
         }
 
+        /// <summary>2026-12-27 큰 전투: 건물 무너짐·투석 착탄은 입자 자리를 남겨 두고, 자리 칸은 화면 너비 안에서 겹치지 않는다.</summary>
+        [Test]
+        public void 흔한_효과만_자리를_양보하고_칸은_화면_안에서_겹치지_않는다()
+        {
+            foreach (var k in new[] { FxKind.Collapse, FxKind.Stone, FxKind.Done, FxKind.Build }) Assert.That(FxRules.Common(k), Is.False, k.ToString());
+            foreach (var k in new[] { FxKind.Sword, FxKind.Spear, FxKind.Hit, FxKind.Heavy, FxKind.Hoof }) Assert.That(FxRules.Common(k), Is.True, k.ToString());
+            Assert.That(FxRules.ReservedParticles, Is.GreaterThan(SoftParticleRules.CountOf(FxKind.Collapse) * 5), "건물 몇 채가 함께 무너져도 남는 자리");
+            var seen = new HashSet<int>();
+            for (int y = 0; y < 58; y++)
+                for (int x = 0; x < 58; x++)
+                    Assert.That(seen.Add(FxRules.ThrottleIndex(new float2(x - 29 + 0.5f, y - 29 + 0.5f) * FxRules.ThrottleCell)), Is.True, $"{x},{y}");
+            Assert.That(FxRules.ThrottleIndex(new float2(0.1f, 0.1f)), Is.EqualTo(FxRules.ThrottleIndex(new float2(2.4f, 2.4f))), "같은 칸");
+        }
+
+        /// <summary>화살은 가까이서 제 굵기, 기본 줌에서는 굵혀 한 픽셀 남짓.</summary>
+        [Test]
+        public void 화살은_멀리서만_굵어진다()
+        {
+            Assert.That(ProjectileRenderer.WidthScale(60f), Is.EqualTo(1f));
+            Assert.That(ProjectileRenderer.WidthScale(13.5f), Is.EqualTo(2f).Within(0.01f));
+            Assert.That(ProjectileRenderer.WidthScale(1f), Is.LessThanOrEqualTo(2.4f));
+        }
+
+        [Test]
+        public void 잔해_연기는_옅고_스스로_사라진다()
+        {
+            var buf = new SoftParticle[8];
+            int n = SoftParticleRules.EmitSmoke(3, float3.zero, 1f, buf, 0);
+            Assert.That(n, Is.GreaterThan(0));
+            for (int i = 0; i < n; i++)
+            {
+                Assert.That(buf[i].Opacity, Is.LessThan(0.5f));
+                int step = 0;
+                while (SoftParticleRules.Step(ref buf[i], 0.05f) && step < 200) step++;
+                Assert.That(step, Is.LessThan(80), "4초 안에 사라짐");
+                Assert.That(buf[i].Pos.y, Is.GreaterThan(0.5f), "피어오름");
+            }
+        }
+
         [Test]
         public void 효과_그림_묶음_표에_모든_종류가_있다()
         {

@@ -10,7 +10,7 @@ namespace PJ1.Presentation
 {
     /// <summary>
     /// 화살·석궁 볼트·투석기 돌 그리기. 시뮬레이션의 <see cref="Projectile"/> 엔티티를 읽기만 한다.
-    /// 매 프레임 Burst Job 으로 화면 안 투사체만 골라 화살·볼트·돌 세 메시로 나눠 한 번씩 그린다 (그리기 호출 최대 3번).
+    /// 매 프레임 Burst Job 으로 화면 안 투사체만 골라 화살·볼트·돌 세 메시로 나눠 한 번씩 그린다 (그리기 호출 최대 3번, 돌이 떠 있으면 땅 그림자 1번 더).
     /// 높이는 출발점→목표점 진행도로 포물선을 그리고(볼트는 낮게), 날아가는 방향으로 기울인다.
     /// 보는 팀이 지금 보지 못하는 칸의 투사체는 그리지 않는다.
     /// </summary>
@@ -37,6 +37,9 @@ namespace PJ1.Presentation
         private EntityQuery _query;
         private World _queryWorld;
         private float _boltSpeed;
+        private InstanceBatch _stoneShadow;          // 떠 있는 돌의 땅 그림자: 높이와 떨어질 곳이 읽힌다 (돌이 있을 때만 그리기 호출 1번)
+        private NativeArray<InstanceData> _shadowData;
+        private const int MaxStoneShadows = 64;
 
         public void Init(TerrainRenderer terrain, RtsCameraController camera)
         {
@@ -46,31 +49,47 @@ namespace PJ1.Presentation
             _batch = new MultiMeshBatch(new[] { ArrowMesh(), BoltMesh(), StoneMesh() }, material);
             _starts = new NativeArray<int>(4, Allocator.Persistent);
             _noVision = new NativeArray<byte>(0, Allocator.Persistent);
+            var quad = new Mesh { name = "PJ1 Stone Shadow", vertices = new[] { new Vector3(-1, 0, -1), new Vector3(1, 0, -1), new Vector3(1, 0, 1), new Vector3(-1, 0, 1) }, triangles = new[] { 0, 2, 1, 0, 3, 2 } };
+            _stoneShadow = new InstanceBatch(quad, new Material(Resources.Load<Shader>("PJ1/UnitShadow")) { name = "PJ1 Stone Shadow" });
+            _shadowData = new NativeArray<InstanceData>(MaxStoneShadows, Allocator.Persistent);
             _boltSpeed = UnitCatalog.Crossbowman.Stats.ProjectileSpeed - 0.5f;   // 석궁 볼트는 화살보다 빠르다 (화살 22·25, 볼트 35 m/s)
         }
 
-        /// <summary>화살: 가는 나무 대 + 쇠 촉 + 흰 깃 (길이 1m, +Z 가 앞).</summary>
+        /// <summary>
+        /// 화살: 가는 나무 대 + 쇠 촉 + 흰 깃 (길이 0.75m, +Z 가 앞) + 뒤로 가늘어지는 옅은 꼬리.
+        /// 2026-12-27: 길이 1m·굵기 7cm 는 줌인하면 병사만 한 통나무로 보였다. 멀리서는 <see cref="WidthScale"/> 로 굵힌다.
+        /// </summary>
         public static Mesh ArrowMesh()
         {
             var k = new MeshKit();
-            k.Bar(new Vector3(0, 0, -0.5f), new Vector3(0, 0, 0.38f), 0.07f, new Color(0.62f, 0.46f, 0.28f));
-            k.Bar(new Vector3(0, 0, 0.36f), new Vector3(0, 0, 0.52f), 0.1f, new Color(0.55f, 0.56f, 0.6f));
-            var white = new Color(0.95f, 0.94f, 0.9f);
-            k.Quad(new Vector3(0, 0, -0.5f), new Vector3(0, 0, -0.28f), new Vector3(0, 0.12f, -0.34f), new Vector3(0, 0.12f, -0.52f), white);
-            k.Quad(new Vector3(0, 0, -0.5f), new Vector3(0, 0, -0.28f), new Vector3(0.12f, 0, -0.34f), new Vector3(0.12f, 0, -0.52f), white);
-            k.Quad(new Vector3(0, 0, -0.5f), new Vector3(0, 0, -0.28f), new Vector3(-0.12f, 0, -0.34f), new Vector3(-0.12f, 0, -0.52f), white);
+            k.Bar(new Vector3(0, 0, -0.38f), new Vector3(0, 0, 0.28f), 0.04f, new Color(0.62f, 0.46f, 0.28f));
+            k.Bar(new Vector3(0, 0, 0.27f), new Vector3(0, 0, 0.38f), 0.06f, new Color(0.6f, 0.61f, 0.65f));
+            var white = new Color(0.9f, 0.88f, 0.8f);
+            k.Quad(new Vector3(0, 0, -0.38f), new Vector3(0, 0, -0.2f), new Vector3(0, 0.07f, -0.25f), new Vector3(0, 0.07f, -0.4f), white);
+            k.Quad(new Vector3(-0.07f, 0, -0.4f), new Vector3(0, 0, -0.2f), new Vector3(0.07f, 0, -0.4f), new Vector3(0, 0, -0.38f), white);
+            Tail(k, -0.38f, 1.0f, 0.05f, new Color(0.42f, 0.44f, 0.28f));
             return k.ToMesh("PJ1 Arrow");
         }
+
+        /// <summary>날아온 자취: 뒤로 가늘어지는 두 면 (엇갈려 어느 각도에서도 보임). 불투명이라 풀밭보다 조금만 밝은 색을 쓴다.</summary>
+        private static void Tail(MeshKit k, float from, float length, float width, Color color)
+        {
+            float w = width * 0.5f;
+            var tip = new Vector3(0, 0, from - length);
+            k.Tri(new Vector3(-w, 0, from), new Vector3(w, 0, from), tip, color);
+            k.Tri(new Vector3(0, -w, from), new Vector3(0, w, from), tip, color);
+        }
+
+        /// <summary>1m 가 이만큼 적은 픽셀로 보이면 화살·볼트를 굵혀 대가 한 픽셀 남짓은 되게 한다 (기본 줌 13.5px 에서 약 2배, 최대 2.4배).</summary>
+        public static float WidthScale(float pixelsPerMeter) => math.clamp(27f / math.max(1f, pixelsPerMeter), 1f, 2.4f);
 
         /// <summary>석궁 볼트: 짧고 굵은 대 + 넓은 촉.</summary>
         public static Mesh BoltMesh()
         {
             var k = new MeshKit();
-            k.Bar(new Vector3(0, 0, -0.3f), new Vector3(0, 0, 0.2f), 0.11f, new Color(0.42f, 0.3f, 0.18f));
-            k.Bar(new Vector3(0, 0, 0.18f), new Vector3(0, 0, 0.34f), 0.15f, new Color(0.45f, 0.46f, 0.5f));
-            var fl = new Color(0.3f, 0.22f, 0.15f);
-            k.Quad(new Vector3(0, 0, -0.3f), new Vector3(0, 0, -0.14f), new Vector3(0, 0.1f, -0.18f), new Vector3(0, 0.1f, -0.32f), fl);
-            k.Quad(new Vector3(0, 0, -0.3f), new Vector3(0, 0, -0.14f), new Vector3(0, -0.1f, -0.18f), new Vector3(0, -0.1f, -0.32f), fl);
+            k.Bar(new Vector3(0, 0, -0.24f), new Vector3(0, 0, 0.14f), 0.06f, new Color(0.3f, 0.2f, 0.11f));
+            k.Bar(new Vector3(0, 0, 0.13f), new Vector3(0, 0, 0.28f), 0.09f, new Color(0.5f, 0.52f, 0.57f));
+            Tail(k, -0.24f, 1.5f, 0.06f, new Color(0.5f, 0.52f, 0.5f));   // 화살보다 빨라 자취가 길고 쇠빛
             return k.ToMesh("PJ1 Bolt");
         }
 
@@ -114,6 +133,7 @@ namespace PJ1.Presentation
             {
                 Shots = shots,
                 BoltSpeed = _boltSpeed,
+                Width = WidthScale(FxRules.PixelsPerMeter(_camera.Camera)),
                 Alpha = Units != null ? math.saturate(Units.TickAlpha) : 1f,
                 Dt = SimTime.TickSeconds,
                 Vision = viewer >= 0 ? field.VisionOf((byte)viewer).States : _noVision.AsReadOnly(),
@@ -127,12 +147,27 @@ namespace PJ1.Presentation
             count.Dispose();
             if (DrawnCount == 0) return;
             var center = new Vector3(view.center.x, 0, view.center.y);
-            _batch.Draw(_sorted, DrawnCount, _starts, new Bounds(center, new Vector3(view.width, 60f, view.height)));
+            var bounds = new Bounds(center, new Vector3(view.width, 60f, view.height));
+            _batch.Draw(_sorted, DrawnCount, _starts, bounds);
+            int stones = GraphicsOptions.Shadows ? math.min(DrawnCount - _starts[2], MaxStoneShadows) : 0;
+            for (int i = 0; i < stones; i++)
+            {
+                var s = _sorted[_starts[2] + i];
+                float ground = _terrain.HeightAt(s.PosYaw.xz);
+                float up = math.max(0f, s.PosYaw.y - ground);
+                s.PosYaw.y = ground;
+                s.Color.w = 1f + math.min(up * 0.06f, 0.6f);   // 높이 뜰수록 넓게 (2 를 넘으면 셰이더가 건물 그림자로 본다)
+                _shadowData[i] = s;
+            }
+            _stoneShadow.Upload(_shadowData, stones);
+            _stoneShadow.Draw(bounds);
         }
 
         private void OnDestroy()
         {
             _batch?.Dispose();
+            _stoneShadow?.Dispose();
+            if (_shadowData.IsCreated) _shadowData.Dispose();
             if (_out.IsCreated) { _out.Dispose(); _sorted.Dispose(); _keys.Dispose(); }
             if (_starts.IsCreated) _starts.Dispose();
             if (_noVision.IsCreated) _noVision.Dispose();
@@ -142,7 +177,7 @@ namespace PJ1.Presentation
         private struct BuildJob : IJob
         {
             [ReadOnly] public NativeArray<Projectile> Shots;
-            public float BoltSpeed;
+            public float BoltSpeed, Width;
             public float Alpha, Dt;
             [ReadOnly] public NativeArray<byte>.ReadOnly Vision;
             [ReadOnly] public NativeArray<float> Corner;
@@ -189,7 +224,7 @@ namespace PJ1.Presentation
                     Out[n++] = new InstanceData
                     {
                         PosYaw = new float4(p.x, y, p.y, math.atan2(dir.x, dir.y)),
-                        Color = new float4(1, 1, 1, 1),
+                        Color = new float4(stone ? 1f : Width, 1, 1, 1),
                         Anim = new float4(math.atan(slope), 0, 0, 0),
                     };
                 }

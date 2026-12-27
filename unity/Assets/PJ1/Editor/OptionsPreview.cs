@@ -45,7 +45,7 @@ namespace PJ1.EditorTools
                 foreach (var size in sizes)
                 {
                     open.SetValue(options, true);
-                    foreach (var (t, name) in new[] { (1, "graphics"), (2, "sound"), (3, "keys"), (4, "access") })
+                    foreach (var (t, name) in new[] { (1, "graphics"), (2, "sound"), (3, "keys"), (4, "access"), (5, "mouse") })
                     {
                         tab.SetValue(options, t);
                         Shot(dir, size, $"options_{size.x}x{size.y}_{name}.png", backdrop, () => onGui.Invoke(options, null), options);
@@ -62,6 +62,10 @@ namespace PJ1.EditorTools
                         open.SetValue(options, true);
                         tab.SetValue(options, 0);
                         Shot(dir, size, $"options_{size.x}x{size.y}_game.png", backdrop, () => onGui.Invoke(options, null), options);
+                        var leave = typeof(OptionsMenu).GetField("_leave", I);
+                        leave.SetValue(options, System.Enum.ToObject(leave.FieldType, 2));
+                        Shot(dir, size, $"options_{size.x}x{size.y}_leave.png", backdrop, () => onGui.Invoke(options, null), options);
+                        leave.SetValue(options, System.Enum.ToObject(leave.FieldType, 0));
                         // 저장 목록 (가짜 목록, 플레이어의 저장 파일은 읽지도 쓰지도 않는다)
                         var slots = new System.Collections.Generic.List<SaveEntry>();
                         foreach (string name in new[] { "산성에서 버티는 중", "언덕 싸움 전", "저장 1" })
@@ -89,7 +93,7 @@ namespace PJ1.EditorTools
             }
         }
 
-        static void Shot(string dir, Vector2Int size, string file, Texture backdrop, System.Action draw, Object owner)
+        internal static void Shot(string dir, Vector2Int size, string file, Texture backdrop, System.Action draw, Object owner)
         {
             GameHud.ScreenOverride = size;
             var target = new RenderTexture(size.x, size.y, 24) { antiAliasing = 1 };

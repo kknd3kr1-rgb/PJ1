@@ -281,6 +281,9 @@ namespace PJ1.Presentation
             return true;
         }
 
+        /// <summary>A 를 누르고 지점을 기다리던 것을 그만둔다 (ESC, GameHud 가 부른다).</summary>
+        public void CancelAttackMove() => PendingAttackMove = false;
+
         public void StopSelected()
         {
             PruneDead();
@@ -340,7 +343,6 @@ namespace PJ1.Presentation
                     PendingAttackMove = false;
                 }
                 else if (kb.aKey.wasPressedThisFrame && _selected.Count > 0) PendingAttackMove = true;
-                if (kb.escapeKey.wasPressedThisFrame) PendingAttackMove = false;
                 if (kb.sKey.wasPressedThisFrame) StopSelected();
                 if (KeyBindings.Pressed(GameKey.Retreat) && RetreatSelected() is { } retreat) GameHud.Announce(retreat);
             }

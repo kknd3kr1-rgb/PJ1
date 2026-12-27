@@ -63,7 +63,19 @@ namespace PJ1.Presentation
         {
             int room = _budget - _count;
             if (room <= 0 || !_particles.IsCreated) return false;
-            int n = math.min(room, SoftParticleRules.Emit(kind, ++_seed, at, dir, scale, _scratch, 0));
+            return Take(math.min(room, SoftParticleRules.Emit(kind, ++_seed, at, dir, scale, _scratch, 0)));
+        }
+
+        /// <summary>잔해 연기 한 모금 (<see cref="SoftParticleRules.EmitSmoke"/>).</summary>
+        public bool EmitSmoke(float3 at, float scale)
+        {
+            int room = _budget - _count;
+            if (room <= 0 || !_particles.IsCreated) return false;
+            return Take(math.min(room, SoftParticleRules.EmitSmoke(++_seed, at, scale, _scratch, 0)));
+        }
+
+        bool Take(int n)
+        {
             for (int i = 0; i < n; i++) _particles[_count + i] = _scratch[i];
             _count += n;
             return n > 0;

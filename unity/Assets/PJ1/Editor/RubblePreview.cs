@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using PJ1.Presentation;
 using PJ1.Simulation;
+using Unity.Entities;
 using Unity.Mathematics;
 using UnityEditor;
 using UnityEngine;
@@ -117,9 +118,45 @@ namespace PJ1.EditorTools
             Debug.Log($"[RubblePreview] 건물 {CountBuildings(field)}채 그리기 {b:F3}ms (피해 상태 포함), 잔해 {rubble.DrawnPiles}개·연기 {rubble.DrawnSmoke}덩이 {rb:F3}ms");
             Shot(cam, target, root, buildings, rubble, Path.Combine(dir, "perf_30.png"));
 
+            States(field, game, em, origin + forward * 100f, side, forward, cam, rts, target, root, buildings, rubble, dir);
+
             Object.DestroyImmediate(game.gameObject);
             Object.DestroyImmediate(camObject);
             target.Release();
+        }
+
+        /// <summary>짓는 중(진행 25·55·95%)과 완성·손상 두 단계를 한 줄에: 건물 아홉 종류를 세 줄씩, 산성·평야 성채는 따로. 기본 줌(40)과 가까이(24).</summary>
+        static void States(Battlefield field, PlayGame game, EntityManager em, float2 at, float2 side, float2 forward, Camera cam, RtsCameraController rts, RenderTexture target, GameObject root, BuildingRenderer buildings, BuildingRubble rubble, string dir)
+        {
+            void Put(BuildingKind kind, float2 p, float progress, float health)
+            {
+                var e = field.SpawnBuilding(kind, game.PlayerTeam, p, progress >= 1f);
+                var b = em.GetComponentData<Building>(e); b.Progress = progress; em.SetComponentData(e, b);
+                em.SetComponentData(e, new Health { Value = BuildingCatalog.Of(kind).MaxHp * health });
+            }
+            (float progress, float health)[] steps = { (0.25f, 1f), (0.55f, 1f), (0.95f, 1f), (1f, 1f), (1f, 0.5f), (1f, 0.2f) };
+            BuildingKind[] kinds = { BuildingKind.CommandCenter, BuildingKind.Barracks, BuildingKind.Storehouse, BuildingKind.Stable, BuildingKind.Lodge, BuildingKind.Farm, BuildingKind.LumberCamp, BuildingKind.Quarry };
+            for (int r = 0; r < kinds.Length; r++)
+                for (int c = 0; c < steps.Length; c++) Put(kinds[r], at + side * ((c - 2.5f) * 14f) - forward * (r * 14f), steps[c].progress, steps[c].health);
+            for (int page = 0; page < 3; page++)
+                foreach (float zoom in new[] { 24f, 40f })
+                {
+                    cam.orthographicSize = zoom;
+                    rts.CenterOn(at - forward * (14f + page * 35f));
+                    Shot(cam, target, root, buildings, rubble, Path.Combine(dir, $"building_states_{page + 1}_{zoom:0}.png"));
+                }
+            var forts = at + side * 110f;
+            (BuildingKind kind, float progress, float health)[] four = { (BuildingKind.Fortress, 0.5f, 1f), (BuildingKind.Fortress, 1f, 0.5f), (BuildingKind.Fortress, 1f, 0.2f), (BuildingKind.PlainFort, 0.5f, 1f), (BuildingKind.PlainFort, 1f, 0.5f), (BuildingKind.PlainFort, 1f, 0.2f) };
+            for (int i = 0; i < four.Length; i++) Put(four[i].kind, forts + side * ((i % 3 - 1) * 32f) - forward * (i / 3 * 34f), four[i].progress, four[i].health);
+            foreach (float zoom in new[] { 24f, 40f })
+            {
+                cam.orthographicSize = zoom;
+                rts.CenterOn(forts - forward * 17f);
+                Shot(cam, target, root, buildings, rubble, Path.Combine(dir, $"fort_states_{zoom:0}.png"));
+            }
+            var sw = Stopwatch.StartNew();
+            for (int i = 0; i < 200; i++) buildings.SendMessage("LateUpdate");
+            Debug.Log($"[RubblePreview] 짓는 중·손상 섞은 건물 {CountBuildings(field)}채 그리기 {sw.Elapsed.TotalMilliseconds / 200:F3}ms");
         }
 
         static int CountBuildings(Battlefield field)

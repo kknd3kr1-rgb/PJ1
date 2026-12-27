@@ -18,11 +18,13 @@ namespace PJ1.Presentation
 
         public const float Lifetime = 30f, SinkSeconds = 6f, SmokeSeconds = 8f;
         const int MaxPiles = 128, SmokePuffs = 3;
+        const float SmokeEvery = 0.35f;
+        bool _softSmoke;   // 연기를 부드러운 입자로 냈다 → 덩이 메시는 그리지 않는다
 
         struct Pile
         {
             public float2 Position;
-            public float Radius, Born, Yaw;
+            public float Radius, Born, Yaw, NextSmoke;
             public byte Team;
         }
 
@@ -90,6 +92,23 @@ namespace PJ1.Presentation
         {
             _time += dt;
             while (_list.Count > 0 && _time - _list[0].Born >= Lifetime) _list.RemoveAt(0);
+            _softSmoke = false;
+            var fx = FxEffects.Current;
+            if (fx == null || !FxEffects.SoftMode) return;
+            var vision = _game != null && _game.Battlefield != null ? _game.Battlefield.VisionOf(_game.PlayerTeam) : null;
+            for (int i = _list.Count - 1; i >= 0; i--)
+            {
+                var p = _list[i];
+                float age = _time - p.Born;
+                if (age >= SmokeSeconds) break;   // 태어난 순서라 그 앞은 더 오래됐다
+                _softSmoke = true;
+                if (_time < p.NextSmoke || (vision != null && !vision.IsVisible(p.Position))) continue;
+                p.NextSmoke = _time + SmokeEvery;
+                _list[i] = p;
+                float a = p.Yaw + _time * 5f, r = p.Radius * 0.3f;
+                var at = new float3(p.Position.x + math.cos(a) * r, _game != null ? _game.HeightAt(p.Position) : 0f, p.Position.y + math.sin(a) * r);
+                if (!fx.Smoke(at, p.Radius * 0.3f * math.lerp(1f, 0.6f, age / SmokeSeconds))) _softSmoke = false;   // 부드러운 입자를 못 쓰면 옛 덩이로
+            }
         }
 
         void LateUpdate()
@@ -125,7 +144,7 @@ namespace PJ1.Presentation
                     Anim = new float4(0f, 1f, 0f, 0.35f),   // w = 그을림 (Instanced 셰이더의 얼룩)
                 };
                 lo = math.min(lo, p.Position - p.Radius); hi = math.max(hi, p.Position + p.Radius);
-                if (age < SmokeSeconds)
+                if (age < SmokeSeconds && !_softSmoke)
                     for (int k = 0; k < SmokePuffs; k++)
                     {
                         // 덩이마다 시차를 두고 올라가며 커졌다가 옅어진다 (옅어짐 = 작아짐)

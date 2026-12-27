@@ -37,6 +37,29 @@ namespace PJ1.Presentation
             return 1f;
         }
 
+        // 큰 전투에서 읽히게 (2026-12-27): 가까이서는 휘두름 궤적, 멀리서는 싸우는 줄을 따라 옅은 흙먼지.
+        /// <summary>1m 가 이보다 적은 픽셀로 보이면 멀리로 본다 (1080p 기본 줌 13.5).</summary>
+        public const float FarPixels = 20f;
+        /// <summary>같은 자리(<see cref="ThrottleCell"/> m 칸)에서 휘두름·맞음 효과를 다시 띄우기까지 (초). 수천 기가 싸워도 싸움터 전체에 고르게 나고 겹겹이 쌓이지 않는다.</summary>
+        public const float ThrottleCell = 2.5f, SwingGap = 0.22f, HitGap = 0.1f, FarHitGap = 0.2f;
+        /// <summary>멀리서 먼지를 키우는 배율 (맞음·발굽).</summary>
+        public const float FarHitScale = 1.6f, FarHoofScale = 1.35f;
+        /// <summary>전투 효과가 입자 자리를 다 채워 건물 무너짐·투석 착탄이 빠지지 않게 남겨 두는 알 수.</summary>
+        public const int ReservedParticles = 600;
+
+        /// <summary>땅 1m 의 화면 픽셀 수 (UnitRenderer 의 LOD 기준과 같은 셈).</summary>
+        public static float PixelsPerMeter(UnityEngine.Camera cam) => cam.pixelHeight / (2f * UnityEngine.Mathf.Max(0.01f, cam.orthographicSize));
+
+        /// <summary>자리가 남을 때만 띄우는 흔한 효과인지.</summary>
+        public static bool Common(FxKind kind) => kind is FxKind.Sword or FxKind.Spear or FxKind.Hit or FxKind.Heavy or FxKind.Hoof or FxKind.Wood or FxKind.Fall;
+
+        /// <summary>자리를 나누는 칸 번호 (64×64 칸 = 160m 마다 되풀이, 기본 화면 너비 142m 보다 넓다).</summary>
+        public static int ThrottleIndex(Unity.Mathematics.float2 at)
+        {
+            var c = (Unity.Mathematics.int2)Unity.Mathematics.math.floor(at / ThrottleCell) & 63;
+            return c.y * 64 + c.x;
+        }
+
         /// <summary>쓰러진 자리 흙먼지 크기 (말 탄 병종은 크게, 모르면 보통).</summary>
         public static float FallScale(int typeId)
             => typeId >= 0 && typeId < UnitCatalog.All.Count && UnitCatalog.All[typeId].Stats.Mounted ? 1.4f : 1f;

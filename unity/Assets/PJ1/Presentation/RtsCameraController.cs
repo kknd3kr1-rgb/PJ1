@@ -117,7 +117,7 @@ namespace PJ1.Presentation
             if (mouse != null)
             {
                 float wheel = mouse.scroll.ReadValue().y;
-                if (wheel != 0f) _targetSize = math.clamp(_targetSize * (wheel > 0 ? 0.85f : 1f / 0.85f), MinSize, DefaultSize);
+                if (wheel != 0f) _targetSize = math.clamp(_targetSize * CameraOptions.ZoomStep(wheel), MinSize, DefaultSize);
             }
             Camera.orthographicSize = Mathf.Lerp(Camera.orthographicSize, _targetSize, 1f - Mathf.Exp(-12f * dt));
 
@@ -130,7 +130,7 @@ namespace PJ1.Presentation
                 if (kb.upArrowKey.isPressed) move.y += 1;
                 if (kb.downArrowKey.isPressed) move.y -= 1;
             }
-            if (mouse != null && EdgePixels > 0 && Application.isFocused)
+            if (mouse != null && EdgePixels > 0 && CameraOptions.EdgeScroll && Application.isFocused)
             {
                 var p = mouse.position.ReadValue();
                 if (p.x <= EdgePixels) move.x -= 1;
@@ -144,7 +144,7 @@ namespace PJ1.Presentation
                 float r = math.radians(Yaw);
                 float2 right = new float2(math.cos(r), -math.sin(r));
                 float2 forward = new float2(math.sin(r), math.cos(r));
-                float2 delta = (right * move.x + forward * move.y) * (Camera.orthographicSize * PanSpeed * dt);
+                float2 delta = (right * move.x + forward * move.y) * (Camera.orthographicSize * PanSpeed * CameraOptions.Pan * dt);
                 CenterOn(Focus.xz + delta);
             }
             Place();
@@ -170,7 +170,7 @@ namespace PJ1.Presentation
             }
             if (_rotateStart is not { } start) return;
             if (!_rotating && Mathf.Abs(p.x - start.x) >= SelectionController.DragThreshold) _rotating = true;
-            if (_rotating) Yaw = Mathf.Repeat(Yaw + (p.x - _rotateLastX) * RotateDegreesPerPixel, 360f);
+            if (_rotating) Yaw = Mathf.Repeat(Yaw + (p.x - _rotateLastX) * RotateDegreesPerPixel * CameraOptions.Rotate, 360f);
             _rotateLastX = p.x;
         }
 

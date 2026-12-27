@@ -68,10 +68,13 @@ namespace PJ1.Presentation
         };
         private string _tip;
 
-        public static MainMenu Show(Camera cam)
+        private SaveEntry _openFirst;   // 게임 중 "불러오기": 첫 화면 대신 바로 여는 저장
+
+        public static MainMenu Show(Camera cam, SaveEntry open = null)
         {
             var m = new GameObject("PJ1 Menu").AddComponent<MainMenu>();
             m._cam = cam;
+            m._openFirst = open;
             return m;
         }
 
@@ -112,6 +115,7 @@ namespace PJ1.Presentation
 
             Step(1f, Lang.T("완료"));
             while (Time.realtimeSinceStartup - t0 < 0.9f) yield return null;   // 로딩 화면이 깜빡이고 사라지지 않게 잠깐 둔다
+            if (_openFirst != null) { StartCoroutine(ContinueRoutine(_openFirst)); yield break; }
             Go(Page.Title);
             if (CaptureMode.MenuRequested) StartCoroutine(CaptureTour());
         }
@@ -429,7 +433,7 @@ namespace PJ1.Presentation
             GUIStyle Narrow(string text) => HudArt.Fit(_button, text, half - 20 * S);   // 영어는 길어 반 너비 단추에서 글자를 줄인다
             if (GUI.Button(new Rect(x, by + (bh + gap), half, bh), Lang.T("병종 스킨"), Narrow(Lang.T("병종 스킨")))) Go(Page.Skins);
             if (GUI.Button(new Rect(x + half + gap, by + (bh + gap), half, bh), Lang.T("도전과제"), Narrow(Lang.T("도전과제")))) Go(Page.Achievements);
-            if (GUI.Button(new Rect(x, by + 2 * (bh + gap), half, bh), Lang.T("옵션"), Narrow(Lang.T("옵션")))) OptionsMenu.Toggle();
+            if (GUI.Button(new Rect(x, by + 2 * (bh + gap), half, bh), Lang.T("설정"), Narrow(Lang.T("설정")))) OptionsMenu.Toggle();
             if (GUI.Button(new Rect(x + half + gap, by + 2 * (bh + gap), half, bh), Lang.T("만든 이"), Narrow(Lang.T("만든 이")))) Go(Page.Credits);
             if (GUI.Button(new Rect(x, by + 3 * (bh + gap), bw, bh), Lang.T("종료"), _button)) Quit();
         }

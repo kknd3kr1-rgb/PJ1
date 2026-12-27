@@ -27,7 +27,7 @@ Shader "PJ1/Projectile"
             Varyings vert(Attributes v)
             {
                 Inst inst = _Instances[v.id + _InstanceOffset];
-                float3 p = v.positionOS.xyz * inst.color.a;
+                float3 p = v.positionOS.xyz * inst.color.a * float3(inst.color.r, inst.color.r, 1);   // color.r = 굵기 배율 (멀리서 한 픽셀보다 가늘어지지 않게)
                 float sp = sin(inst.anim.x), cp = cos(inst.anim.x);
                 p = float3(p.x, p.y * cp + p.z * sp, -p.y * sp + p.z * cp);   // 기울기 (X 축)
                 float s = sin(inst.posYaw.w), c = cos(inst.posYaw.w);

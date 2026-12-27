@@ -48,18 +48,18 @@ namespace PJ1.Presentation
         /// <summary>종류별 겹 (FxKind 순서). 절제판: 한 번에 수십 알 이하, 1~2.5초 안에 사라진다.</summary>
         static readonly ParticleLayer[][] Table =
         {
-            /* Sword    */ new[] { L(ParticlePattern.Arc, 22, Steel, 0.52f, 0.3f, 0.3f, 0.5f, 0f, 0f, 4f, 1.2f, 1.1f, 0.55f, 2, 0f, 1) },
-            /* Spear    */ new[] { L(ParticlePattern.Line, 16, Steel, 0.28f, 0.16f, 0.24f, 0.6f, 0f, 0f, 4f, 1.9f, 1.2f, 0.5f, 2, 0f, 1) },
-            /* Hit      */ new[] { L(ParticlePattern.Burst, 3, Dust, 0.3f, 0.75f, 0.45f, 1.0f, 0.4f, 0.5f, 3f, 0.25f, 0.2f, 0.32f),
+            /* Sword    */ new[] { L(ParticlePattern.Arc, 14, Steel, 0.32f, 0.18f, 0.22f, 0.5f, 0f, 0f, 4f, 0.8f, 0.9f, 0.4f, 2, 0f, 1) },
+            /* Spear    */ new[] { L(ParticlePattern.Line, 12, Steel, 0.2f, 0.12f, 0.2f, 0.6f, 0f, 0f, 4f, 1.6f, 0.9f, 0.4f, 2, 0f, 1) },
+            /* Hit      */ new[] { L(ParticlePattern.Burst, 3, PaleDust, 0.3f, 0.85f, 0.6f, 1.0f, 0.4f, 0.4f, 3f, 0.25f, 0.2f, 0.36f),
                                    L(ParticlePattern.Burst, 3, Blood, 0.13f, 0.08f, 0.38f, 2.0f, 1.6f, 9.8f, 0.5f, 0.12f, 1.0f, 0.8f, 1, 0.6f) },
-            /* Heavy    */ new[] { L(ParticlePattern.Burst, 6, Dust, 0.4f, 1.15f, 0.7f, 1.7f, 0.5f, 0.4f, 2.5f, 0.35f, 0.2f, 0.36f),
+            /* Heavy    */ new[] { L(ParticlePattern.Burst, 6, PaleDust, 0.4f, 1.15f, 0.75f, 1.7f, 0.5f, 0.4f, 2.5f, 0.35f, 0.2f, 0.38f),
                                    L(ParticlePattern.Burst, 5, Blood, 0.14f, 0.09f, 0.45f, 2.6f, 2.0f, 9.8f, 0.5f, 0.15f, 1.0f, 0.8f, 1, 0.6f) },
             /* Wood     */ new[] { L(ParticlePattern.Burst, 6, WoodChip, 0.16f, 0.14f, 0.7f, 2.0f, 2.6f, 9.8f, 0.4f, 0.2f, 0.8f, 1f, 1),
                                    L(ParticlePattern.Burst, 2, PaleDust, 0.4f, 1.0f, 0.7f, 0.6f, 0.5f, 0f, 2.5f, 0.2f, 0.5f, 0.35f) },
             /* Stone    */ new[] { L(ParticlePattern.Burst, 6, StoneChip, 0.15f, 0.13f, 0.6f, 1.8f, 2.4f, 9.8f, 0.4f, 0.2f, 0.6f, 1f, 1),
                                    L(ParticlePattern.Burst, 2, StoneChip, 0.4f, 1.0f, 0.7f, 0.6f, 0.5f, 0f, 2.5f, 0.2f, 0.4f, 0.35f) },
             /* Build    */ new[] { L(ParticlePattern.Burst, 5, PaleDust, 0.45f, 1.3f, 1.0f, 0.6f, 0.6f, -0.1f, 1.5f, 0.6f, 0.4f, 0.4f) },
-            /* Hoof     */ new[] { L(ParticlePattern.Burst, 3, Dust, 0.35f, 0.9f, 0.7f, 0.5f, 0.3f, 0f, 2f, 0.3f, 0.15f, 0.4f, 0, 0.7f) },
+            /* Hoof     */ new[] { L(ParticlePattern.Burst, 3, PaleDust, 0.4f, 1.2f, 1.0f, 0.5f, 0.35f, 0f, 2f, 0.3f, 0.15f, 0.42f, 0, 0.7f) },
             /* Collapse */ new[] { L(ParticlePattern.Ring, 18, PaleDust, 0.9f, 3.0f, 2.2f, 3.0f, 0.4f, 0f, 1.2f, 1.0f, 0.4f, 0.26f),
                                    L(ParticlePattern.Burst, 9, PaleDust, 1.0f, 3.2f, 2.0f, 1.8f, 0.6f, 0f, 1.2f, 1.2f, 0.4f, 0.3f),
                                    L(ParticlePattern.Burst, 10, Smoke, 1.0f, 3.0f, 2.5f, 0.4f, 1.6f, -0.4f, 0.6f, 1.0f, 1.0f, 0.5f),
@@ -67,6 +67,9 @@ namespace PJ1.Presentation
             /* Fall     */ new[] { L(ParticlePattern.Ring, 8, Dust, 0.3f, 1.0f, 0.8f, 1.2f, 0.1f, 0f, 3f, 0.3f, 0.1f, 0.45f) },
             /* Done     */ new[] { L(ParticlePattern.Ring, 16, PaleDust, 0.5f, 1.5f, 1.1f, 3.0f, 0.2f, 0f, 2.2f, 1.0f, 0.15f, 0.32f) },
         };
+
+        /// <summary>무너진 건물 자리에서 이어서 피어오르는 연기 한 모금 (0.35초마다, 2026-12-27: 불투명한 다면체 덩이는 회색 바위로 보였다).</summary>
+        static readonly ParticleLayer[] SmokeLayers = { L(ParticlePattern.Burst, 2, Smoke, 0.5f, 1.9f, 2.4f, 0.25f, 1.0f, -0.35f, 0.5f, 0.5f, 0.6f, 0.34f) };
 
         /// <summary>그 종류의 겹들 (시험·미리보기용).</summary>
         public static ParticleLayer[] Layers(FxKind kind) => Table[(int)kind];
@@ -82,13 +85,18 @@ namespace PJ1.Presentation
         /// at = 발밑 자리, dir = 때린 방향 (xz, 0 이면 쏠림 없음·호는 +x), seed 가 같으면 같은 모양.
         /// </summary>
         public static int Emit(FxKind kind, uint seed, float3 at, float2 dir, float scale, SoftParticle[] buf, int count)
+            => Emit(Table[(int)kind], kind != FxKind.Collapse && kind != FxKind.Done && kind != FxKind.Build, seed, at, dir, scale, buf, count);   // 건물 먼지는 짙어도 된다
+
+        /// <summary>잔해 연기 한 모금.</summary>
+        public static int EmitSmoke(uint seed, float3 at, float scale, SoftParticle[] buf, int count) => Emit(SmokeLayers, false, seed, at, float2.zero, scale, buf, count);
+
+        static int Emit(ParticleLayer[] layers, bool thin, uint seed, float3 at, float2 dir, float scale, SoftParticle[] buf, int count)
         {
             var rng = new Random(seed * 747796405u + 2891336453u | 1u);
             bool hasDir = math.lengthsq(dir) > 1e-6f;
             float2 d = hasDir ? math.normalize(dir) : new float2(1f, 0f);
             scale = math.max(0.1f, scale);
-            bool thin = kind != FxKind.Collapse && kind != FxKind.Done && kind != FxKind.Build;   // 건물 먼지는 짙어도 된다
-            foreach (var layer in Table[(int)kind])
+            foreach (var layer in layers)
             {
                 for (int i = 0; i < layer.Count && count < buf.Length; i++)
                 {

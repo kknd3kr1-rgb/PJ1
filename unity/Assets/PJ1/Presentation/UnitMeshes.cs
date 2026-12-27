@@ -36,6 +36,10 @@ namespace PJ1.Presentation
         private static readonly Color DarkCloth = new(0.27f, 0.25f, 0.27f);
         private static readonly Color Bamboo = new(0.66f, 0.52f, 0.3f);
         private static readonly Color Leather = new(0.42f, 0.27f, 0.18f);  // 찰갑 드림의 가죽
+        private static readonly Color FarSteel = new(0.8f, 0.82f, 0.85f);
+        private static readonly Color BowWood = new(0.86f, 0.66f, 0.36f);
+        private static readonly Color ShieldRim = new(0.86f, 0.79f, 0.62f);
+        private static readonly Color Linen = new(0.8f, 0.71f, 0.53f);
         private static readonly Color Feather = new(0.93f, 0.9f, 0.82f);
 
         /// <summary>유닛 재질 (게임·미리보기 공용).</summary>
@@ -59,7 +63,7 @@ namespace PJ1.Presentation
 
         public static Mesh Build(UnitType type, UnitSkin skin, int lod = 0)
         {
-            var b = new Builder(UnitModelData.Shared, type.Stats.Mounted, Mathf.Clamp(lod, 0, LodCount - 1));
+            var b = new Builder(UnitModelData.Shared, type.Stats.Mounted, Mathf.Clamp(lod, 0, LodCount - 1), MarkOf(type));
             b.Make(skin);
             return b.ToMesh($"Unit_{type.Key}_{skin.Head}_{skin.Top}_{skin.Bottom}_{skin.Weapon}_{skin.Shield}_{skin.Mount}_L{lod}",
                 AttackClip(skin.Weapon), IdleClip(skin.Weapon), MoveClip);
@@ -155,21 +159,40 @@ namespace PJ1.Presentation
             _ => "idle",
         };
 
+        /// <summary>
+        /// 기본 줌(유닛 약 13px)에서 병종을 가려내는 표시 (2026-12-27). 무기·모자만으로는 검·단검·정찰·활·석궁 보병과 창기병이 아닌 기병이 서로 같아 보였다.
+        /// 스킨을 어떻게 골라도 붙는다: 정찰 = 등에 진 작은 팀 색 깃발, 단검 = 검은 옷자락, 일꾼 = 삼베 옷자락과 등에 진 빈 지게,
+        /// 중갑기병 = 말 얼굴 쇠 가리개와 쇠 두른 긴 덮개, 기마궁수·기병 정찰대 = 짧은 안장 천 (말 몸통이 드러남).
+        /// </summary>
+        private enum Mark { None, Scout, Dagger, Worker, HeavyHorse, HorseArcher }
+
+        private static Mark MarkOf(UnitType type) => type.Key switch
+        {
+            "scout" or "scout_cav" => Mark.Scout,
+            "dagger" => Mark.Dagger,
+            "worker" => Mark.Worker,
+            "heavy_cav" => Mark.HeavyHorse,
+            "horse_archer" => Mark.HorseArcher,
+            _ => Mark.None,
+        };
+
         private sealed class Builder
         {
             private readonly UnitModelData _d;
             private readonly bool _mounted;
             private readonly int _lod;
+            private readonly Mark _mark;
             private readonly List<Vector3> _pos = new(), _nrm = new();
             private readonly List<Color32> _col = new();
             private readonly List<Vector4> _bones = new();
             private readonly List<int> _idx = new();
 
-            public Builder(UnitModelData d, bool mounted, int lod)
+            public Builder(UnitModelData d, bool mounted, int lod, Mark mark = Mark.None)
             {
                 _d = d;
                 _mounted = mounted;
                 _lod = lod;
+                _mark = mark;
             }
 
             public void Make(UnitSkin s)
@@ -181,10 +204,13 @@ namespace PJ1.Presentation
                 Shoulders(s.Top, s.Weapon);
                 Weapon(s.Weapon);
                 Shield(s.Shield);
+                if (_mark == Mark.Scout) Pennant();
+                if (_mark == Mark.Worker) CarryFrame();
                 if (_mounted)
                 {
                     Add("Horse_" + s.Mount switch { SkinMount.Black => "black", SkinMount.White => "white", SkinMount.Dun => "dun", _ => "bay" });
                     Caparison();
+                    if (_mark == Mark.HeavyHorse) HorseArmor();
                 }
             }
 
@@ -265,6 +291,7 @@ namespace PJ1.Presentation
 
             private void Weapon(SkinWeapon w)
             {
+                if (Simple && FarWeapon(w)) return;
                 switch (w)
                 {
                     case SkinWeapon.Sword: Held("sword_1handed", true); break;
@@ -278,16 +305,153 @@ namespace PJ1.Presentation
                         Held("bow_withString", false, w == SkinWeapon.Recurve ? 0.85f : 1f);
                         Add("Ranger_Quiver");
                         break;
-                    case SkinWeapon.Longbow: Held("bow_withString", false, 1.4f); Add("Ranger_Quiver"); break;
+                    case SkinWeapon.Longbow: Held("bow_withString", false, 1.75f); Add("Ranger_Quiver"); break;
                     case SkinWeapon.Crossbow: Held("crossbow_1handed", true); Add("Ranger_Quiver"); break;
                     case SkinWeapon.Arbalest: Held("crossbow_2handed", true); Add("Ranger_Quiver"); break;
                     default: ProcWeapon(w); break;
                 }
             }
 
+            /// <summary>
+            /// 먼 모델의 칼·활·쇠뇌·둔기 (2026-12-27): 부품 모델은 날 두께가 한 픽셀도 안 돼 기본 줌에서 사라진다 → 넓은 면 몇 개로 굵게, 바탕 풀밭보다 밝게.
+            /// 창·도끼처럼 이미 잘 읽히는 무기는 false (원래 모양).
+            /// </summary>
+            private bool FarWeapon(SkinWeapon w)
+            {
+                switch (w)
+                {
+                    case SkinWeapon.Sword: FarBlade(1.15f, 0.2f, true); return true;
+                    case SkinWeapon.ShortSword: FarBlade(0.95f, 0.17f, true); return true;
+                    case SkinWeapon.Dagger: FarBlade(0.7f, 0.17f, true); return true;
+                    case SkinWeapon.TwinDaggers: FarBlade(0.7f, 0.17f, true); FarBlade(0.7f, 0.17f, false); return true;
+                    case SkinWeapon.Bow: FarBow(0.7f); return true;
+                    case SkinWeapon.Recurve: FarBow(0.64f); return true;
+                    case SkinWeapon.Longbow: FarBow(1.5f); return true;
+                    case SkinWeapon.Crossbow: FarCrossbow(0.5f); return true;
+                    case SkinWeapon.Arbalest: FarCrossbow(0.58f); return true;
+                    case SkinWeapon.WarHammer: FarHammer(1.15f, 0.27f, 0.3f); return true;
+                    case SkinWeapon.Mace: FarHammer(0.85f, 0.17f, 0.32f); return true;
+                    default: return false;
+                }
+            }
+
+            /// <summary>엇갈린 두 면의 날: 어느 쪽에서 봐도 폭이 있다.</summary>
+            private void FarBlade(float len, float w, bool right)
+            {
+                Begin(right ? "handslot.r" : "handslot.l");
+                Bar(new Vector3(-w, 0.05f, 0), new Vector3(w, 0.05f, 0), 0.1f, Bronze);
+                Vector3 tip = new(0, len, 0);
+                Vector3 x = new(w * 0.5f, 0, 0), z = new(0, 0, w * 0.5f), b = new(0, 0.05f, 0), m = new(0, len * 0.8f, 0);
+                Quad(b - x, m - x, m + x, b + x, FarSteel); Tri(m - x, tip, m + x, FarSteel, false);
+                Quad(b - z, m - z, m + z, b + z, FarSteel); Tri(m - z, tip, m + z, FarSteel, false);
+            }
+
+            /// <summary>활: 앞(+X 의 반대)으로 휜 활채를 네 토막으로. 시위는 그리지 않는다 (한 픽셀보다 가늘다).</summary>
+            private void FarBow(float half)
+            {
+                Begin("handslot.l");
+                Vector3 P(float k) => new(-0.06f + 0.42f * k * k * Mathf.Min(half, 1.1f), 0, k * half);
+                float[] at = { -1f, -0.55f, 0f, 0.55f, 1f };
+                for (int i = 0; i + 1 < at.Length; i++) Bar(P(at[i]), P(at[i + 1]), 0.12f, BowWood);
+                Add("Ranger_Quiver");
+            }
+
+            /// <summary>쇠뇌: 손에 든 틀과 앞쪽의 넓은 활채 (T 자).</summary>
+            private void FarCrossbow(float half)
+            {
+                Begin("handslot.r");
+                Bar(new Vector3(0, 0, -0.2f), new Vector3(0, 0, 0.75f), 0.13f, DarkWood);
+                Bar(new Vector3(-half, 0, 0.42f), new Vector3(0, 0, 0.66f), 0.13f, FarSteel);
+                Bar(new Vector3(0, 0, 0.66f), new Vector3(half, 0, 0.42f), 0.13f, FarSteel);
+                Add("Ranger_Quiver");
+            }
+
+            /// <summary>둔기: 굵은 자루와 큰 쇠뭉치 (half = 뭉치 반폭, t = 굵기).</summary>
+            private void FarHammer(float len, float half, float t)
+            {
+                Begin("handslot.r");
+                Bar(new Vector3(0, -0.25f, 0), new Vector3(0, len, 0), 0.1f, Wood);
+                Bar(new Vector3(-half, len, 0), new Vector3(half, len, 0), t, DarkMetal * 0.8f);
+                float s = t * 0.5f;
+                for (int side = -1; side <= 1; side += 2)   // 때리는 면은 밝게
+                    Quad(new Vector3(half * side, len - s, -s), new Vector3(half * side, len + s, -s), new Vector3(half * side, len + s, s), new Vector3(half * side, len - s, s), Metal * 0.8f);
+            }
+
+            /// <summary>먼 모델의 방패: 밝은 넓은 테 + 팀 색 가운데. 윤곽(둥근·연·네모)은 스킨대로. 방패 든 병종을 옷 색과 떼어 보이게 한다.</summary>
+            private void FarShield(SkinShield s)
+            {
+                Begin("handslot.l");
+                Vector2[] o = s switch
+                {
+                    SkinShield.Round => new[] { new Vector2(0.43f, 0), new Vector2(0.3f, 0.3f), new Vector2(0, 0.43f), new Vector2(-0.3f, 0.3f), new Vector2(-0.43f, 0), new Vector2(-0.3f, -0.3f), new Vector2(0, -0.43f), new Vector2(0.3f, -0.3f) },
+                    SkinShield.Kite => new[] { new Vector2(0.38f, 0.32f), new Vector2(0, 0.44f), new Vector2(-0.38f, 0.32f), new Vector2(-0.3f, -0.1f), new Vector2(0, -0.58f), new Vector2(0.3f, -0.1f) },
+                    _ => new[] { new Vector2(0.36f, 0.5f), new Vector2(-0.36f, 0.5f), new Vector2(-0.36f, -0.5f), new Vector2(0.36f, -0.5f) },
+                };
+                for (int i = 0; i < o.Length; i++)
+                {
+                    Vector3 a = new(o[i].x, o[i].y, 0.03f), b = new(o[(i + 1) % o.Length].x, o[(i + 1) % o.Length].y, 0.03f);
+                    Vector3 c = new(b.x * 0.62f, b.y * 0.62f, 0.09f), d = new(a.x * 0.62f, a.y * 0.62f, 0.09f);
+                    Quad(a, b, c, d, ShieldRim);
+                    Tri(d, c, new Vector3(0, 0, 0.13f), Color.white, true);
+                }
+            }
+
+            /// <summary>정찰병 등에 진 작은 깃발: 장대 + 팀 색 제비꼬리 깃. 깃이 앞뒤로 놓여 옆에서 넓게 보이고, 가로 천 하나를 더해 앞뒤에서도 보인다.</summary>
+            private void Pennant()
+            {
+                _local = Matrix4x4.identity;
+                _localBone = HumanBone(_d.Bone("chest"));
+                float t = _lod == 0 ? 0.035f : _lod == 1 ? 0.05f : 0.08f;
+                Vector3 foot = new(0.1f, 0.75f, -0.3f), top = new(0.1f, 2.28f, -0.4f);
+                Bar(foot, top, t, Wood);
+                Vector3 P(float down, float back) => new(0.1f, 2.26f - down, -0.4f - back);
+                Vector3 S(float down, float side) => new(0.1f + side, 2.26f - down, -0.4f);
+                Quad(P(0, 0), P(0.5f, 0), P(0.4f, 0.4f), P(0.1f, 0.4f), Color.white, true);
+                Tri(P(0.1f, 0.4f), P(0.25f, 0.4f), P(0.04f, 0.72f), Color.white, true);
+                Tri(P(0.25f, 0.4f), P(0.4f, 0.4f), P(0.46f, 0.72f), Color.white, true);
+                Quad(S(0, -0.02f), S(0.46f, -0.02f), S(0.46f, 0.38f), S(0, 0.38f), new Color(0.9f, 0.9f, 0.9f), true);
+            }
+
+            /// <summary>일꾼 등의 빈 지게: 위로 모이는 다리 둘과 짐 받치는 가지 둘.</summary>
+            private void CarryFrame()
+            {
+                _local = Matrix4x4.identity;
+                _localBone = HumanBone(_d.Bone("chest"));
+                float t = _lod == 0 ? 0.05f : _lod == 1 ? 0.065f : 0.09f;
+                var wood = Simple ? BowWood : Wood;
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    Bar(new Vector3(0.24f * side, 0.42f, -0.36f), new Vector3(0.13f * side, 1.4f, -0.32f), t, wood);
+                    Bar(new Vector3(0.2f * side, 0.7f, -0.34f), new Vector3(0.2f * side, 0.86f, -0.66f), t, wood);
+                }
+                Bar(new Vector3(-0.17f, 1.12f, -0.33f), new Vector3(0.17f, 1.12f, -0.33f), t, wood);
+            }
+
+            /// <summary>중갑기병의 말 얼굴 쇠 가리개와 가슴 갑옷.</summary>
+            private void HorseArmor()
+            {
+                int horse = 2 * _d.HumanBoneCount;
+                _local = Matrix4x4.identity;
+                _localBone = horse + System.Array.IndexOf(_d.HorseBones, "Head");
+                var steel = Simple ? FarSteel : Metal * 0.9f;
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    Vector3 a = new(0, 1.5f, 0.82f), b = new(0, 1.16f, 1.17f), c = new(0.13f * side, 1.1f, 1.06f), d = new(0.17f * side, 1.38f, 0.8f);
+                    if (side > 0) Quad(a, b, c, d, steel); else Quad(d, c, b, a, steel);
+                }
+                Tri(new Vector3(-0.05f, 1.46f, 0.88f), new Vector3(0, 1.72f, 0.86f), new Vector3(0.05f, 1.46f, 0.88f), Color.white, true);   // 이마 술
+                _localBone = horse + System.Array.IndexOf(_d.HorseBones, "Torso3");
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    Vector3 a = new(0, 1.06f, 0.66f), b = new(0, 0.66f, 0.62f), c = new(0.34f * side, 0.64f, 0.34f), d = new(0.31f * side, 1.08f, 0.3f);
+                    if (side > 0) Quad(a, b, c, d, steel * 0.9f); else Quad(d, c, b, a, steel * 0.9f);
+                }
+            }
+
             private void Shield(SkinShield s)
             {
                 if (s == SkinShield.None) return;
+                if (Simple) { FarShield(s); return; }
                 Held(s switch { SkinShield.Round => "shield_round_color", SkinShield.Kite => "shield_badge_color", _ => "shield_square_color" }, false, teamFace: true);
             }
 
@@ -381,6 +545,11 @@ namespace PJ1.Presentation
                 float[] wide = { 0.35f, 0.38f, 0.33f, 0.31f };
                 float[] back = { 1.14f, 1.19f, 1.17f, 1.2f };
                 float[] hem = { 0.8f, 0.68f, 0.76f, 0.7f };   // 물결 밑단
+                bool light = _mark is Mark.Scout or Mark.HorseArcher, heavy = _mark == Mark.HeavyHorse;
+                if (light) { z = new[] { -0.4f, -0.2f, 0f, 0.16f }; hem = new[] { 0.86f, 0.84f, 0.84f, 0.88f }; }   // 말의 엉덩이·가슴이 드러난다
+                if (heavy) { z = new[] { -0.68f, -0.32f, -0.02f, 0.32f }; hem = new[] { 0.6f, 0.52f, 0.54f, 0.52f }; }
+                float band = heavy ? 0.2f : light ? 0.04f : 0.06f;
+                var edge = heavy ? (Simple ? FarSteel * 0.88f : Metal * 0.8f) : new Color(0.9f, 0.82f, 0.62f);
                 var cloth = new Color(0.86f, 0.86f, 0.86f);
                 for (int side = -1; side <= 1; side += 2)
                     for (int r = 0; r + 1 < z.Length; r++)
@@ -393,14 +562,14 @@ namespace PJ1.Presentation
                                 0 => new Vector3(0, back[row], z[row]),
                                 1 => new Vector3(w * 0.6f, back[row] - 0.05f, z[row]),
                                 2 => new Vector3(w, 0.98f, z[row]),
-                                3 => new Vector3(w * 1.08f, hem[row] + 0.06f, z[row]),
+                                3 => new Vector3(w * 1.08f, hem[row] + band, z[row]),
                                 _ => new Vector3(w * 1.11f, hem[row], z[row]),
                             };
                         }
                         for (int k = 0; k < 4; k++)
                         {
                             bool trim = k == 3;
-                            var col = trim ? new Color(0.9f, 0.82f, 0.62f) : cloth;
+                            var col = trim ? edge : cloth;
                             if (side > 0) Quad(P(r, k), P(r + 1, k), P(r + 1, k + 1), P(r, k + 1), col, !trim);
                             else Quad(P(r + 1, k), P(r, k), P(r, k + 1), P(r + 1, k + 1), col, !trim);
                         }
@@ -770,6 +939,11 @@ namespace PJ1.Presentation
                 _local = Matrix4x4.identity;
                 _localBone = HumanBone(_d.Bone("hips"));
                 int n = Round(9, 8, 4);
+                if (_mark is Mark.Dagger or Mark.Worker)
+                {
+                    Band(n, 0.35f, _mark == Mark.Dagger ? 0.24f : 0.16f, 0.295f, 0.45f, _mark == Mark.Dagger ? DarkCloth : Linen);
+                    return;
+                }
                 if (t is SkinTop.Tunic or SkinTop.Leather or SkinTop.Cloak)
                 {
                     Band(n, 0.345f, 0.2f, 0.29f, 0.45f, new Color(0.62f, 0.62f, 0.62f), true);

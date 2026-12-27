@@ -29,9 +29,15 @@ namespace PJ1.Presentation
         /// 결과 화면 "첫 화면으로" (13-19): 장면을 다시 열어 판·화면 묶음을 모두 지우고 (PlayGame.OnDestroy 가 판을 정리), HUD 와 첫 화면 메뉴를 새로 띄운다.
         /// RuntimeInitializeOnLoadMethod 는 처음 한 번만 불리므로 다시 연 장면에서는 여기서 직접 차린다.
         /// </summary>
-        public static void ReturnToMenu()
+        public static void ReturnToMenu() => LoadFromGame(null);
+
+        private static SaveEntry _openAfter;   // 첫 화면을 거쳐 바로 열 저장
+
+        /// <summary>게임 중 불러오기 (사용자 결정 2026-12-27): 첫 화면으로 돌아가듯 판을 지운 뒤 고른 저장을 바로 연다. slot 이 없으면 첫 화면에 머문다.</summary>
+        public static void LoadFromGame(SaveEntry slot)
         {
             if (ScreenFade.Darkening) return;
+            _openAfter = slot;
             ScreenFade.Out(() =>
             {
                 Time.timeScale = 1f;
@@ -47,7 +53,8 @@ namespace PJ1.Presentation
             var cam = Camera.main;
             if (cam == null) { Debug.LogWarning("[화면] 첫 화면으로: Main Camera 가 없음"); return; }
             if (GameHud.Instance == null) new GameObject("PJ1 Hud").AddComponent<GameHud>();
-            MainMenu.Show(cam);
+            MainMenu.Show(cam, _openAfter);
+            _openAfter = null;
         }
 
         /// <summary>명령줄에 게임 설정(-pj1-seed=·-pj1-teams=·-pj1-units=·-pj1-real=) 이나 -pj1-skip-menu 가 있으면 메뉴를 건너뛴다.</summary>

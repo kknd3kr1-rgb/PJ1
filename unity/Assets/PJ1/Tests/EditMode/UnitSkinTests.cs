@@ -136,6 +136,47 @@ namespace PJ1.Tests
             Assert.Greater(longbow, archer + 0.1f, "장궁병은 챙이 있어 궁병보다 넓음");
         }
 
+        /// <summary>2026-12-27: 스킨을 어떻게 골라도 병종 표시가 붙는다 (정찰 깃발, 중갑기병 긴 덮개와 말 얼굴 가리개, 기마궁수 짧은 안장 천).</summary>
+        [Test]
+        public void 스킨과_상관없이_병종_표시가_있다()
+        {
+            for (int lod = 0; lod < UnitMeshes.LodCount; lod++)
+                for (int n = 0; n < 4; n++)
+                {
+                    Assert.Greater(TeamTop(UnitCatalog.Scout, n, lod), TeamTop(UnitCatalog.Dagger, n, lod) + 0.2f, $"정찰 깃발 {n} L{lod}");
+                    Assert.Greater(TeamTop(UnitCatalog.ScoutCavalry, n, lod), TeamTop(UnitCatalog.HorseArcher, n, lod) + 0.2f, $"기병 정찰대 깃발 {n} L{lod}");
+                    float heavy = CoverArea(UnitCatalog.HeavyCavalry, n, lod), sword = CoverArea(UnitCatalog.SwordCavalry, n, lod), bow = CoverArea(UnitCatalog.HorseArcher, n, lod);
+                    Assert.Greater(heavy, sword * 1.1f, $"중갑기병 덮개가 더 넓음 {n} L{lod}");
+                    Assert.Greater(sword, bow * 1.5f, $"기마궁수 안장 천은 짧음 {n} L{lod}");
+                }
+        }
+
+        /// <summary>팀 색 정점의 가장 높은 곳 (모델 단위, 바인드 자세).</summary>
+        private static float TeamTop(UnitType type, int variant, int lod)
+        {
+            var mesh = UnitMeshes.Build(type, UnitSkinCatalog.ByType[type.Id].Variant(variant), lod);
+            var v = mesh.vertices; var c = mesh.colors32;
+            float top = 0f;
+            for (int k = 0; k < v.Length; k++) if (c[k].a > 127) top = Mathf.Max(top, v[k].y);
+            UnityEngine.Object.DestroyImmediate(mesh);
+            return top;
+        }
+
+        /// <summary>말 뼈에 붙은 팀 색 넓이 (말 덮개).</summary>
+        private static float CoverArea(UnitType type, int variant, int lod)
+        {
+            var mesh = UnitMeshes.Build(type, UnitSkinCatalog.ByType[type.Id].Variant(variant), lod);
+            var bones = new System.Collections.Generic.List<Vector4>();
+            mesh.GetUVs(1, bones);
+            var v = mesh.vertices; var c = mesh.colors32; var t = mesh.triangles;
+            int horse = 2 * UnitModelData.Shared.HumanBoneCount;
+            float area = 0f;
+            for (int k = 0; k < t.Length; k += 3)
+                if (c[t[k]].a > 127 && bones[t[k]].x >= horse - 0.5f) area += Vector3.Cross(v[t[k + 1]] - v[t[k]], v[t[k + 2]] - v[t[k]]).magnitude * 0.5f;
+            UnityEngine.Object.DestroyImmediate(mesh);
+            return area;
+        }
+
         private static float HatWidth(UnitType type)
         {
             var mesh = UnitMeshes.Build(type, UnitSkinCatalog.ByType[type.Id].Default, 0);

@@ -390,6 +390,23 @@ namespace PJ1.EditorTools
                 bool wasOpen = OptionsMenu.IsOpen;
                 OptionsMenu.Toggle();
                 Check(OptionsMenu.IsOpen != wasOpen, $"옵션창 열기/닫기 (열림 {OptionsMenu.IsOpen})");
+                {
+                    var menuHud = Object.FindFirstObjectByType<GameHud>();   // ESC: 떠 있는 것부터 한 겹씩, 아무것도 없을 때만 메뉴
+                    if (OptionsMenu.IsOpen) OptionsMenu.Toggle();
+                    if (menuHud != null)
+                    {
+                        menuHud.TogglePresets();
+                        menuHud.Escape();
+                        Check(!menuHud.PresetsOpen && !OptionsMenu.IsOpen, "ESC → 프리셋 창만 닫힘");
+                        menuHud.Escape();
+                        Check(OptionsMenu.IsOpen, "ESC → 메뉴 열림");
+                        menuHud.Escape();
+                        Check(!OptionsMenu.IsOpen, "ESC → 메뉴 닫힘");
+                        HelpOverlay.Open();
+                        menuHud.Escape();
+                        Check(!HelpOverlay.IsOpen && OptionsMenu.IsOpen, "도움말에서 ESC → 메뉴로");
+                    }
+                }
                 OptionsMenu.SetPaused(true);
                 Check(Time.timeScale == 0f && OptionsMenu.Paused, $"일시정지 → 시간 멈춤 (timeScale {Time.timeScale})");
                 OptionsMenu.SetPaused(false);

@@ -53,7 +53,7 @@ namespace PJ1.Presentation
         /// <summary>바꿀 수 없는 키와 하는 일. 숫자는 Ctrl+숫자로 지정한 무리 고르기라 특수 칸(같은 숫자를 먼저 받음)에만 쓸 수 있다.</summary>
         static readonly Dictionary<string, string> Fixed = new Dictionary<string, string>
         {
-            ["escape"] = "취소·옵션", ["space"] = "경고 자리로", ["p"] = "부대 프리셋", ["backquote"] = "특수 칸", ["pause"] = "일시정지",
+            ["escape"] = "취소·메뉴", ["space"] = "경고 자리로", ["p"] = "부대 프리셋", ["backquote"] = "특수 칸", ["pause"] = "일시정지",
             ["leftArrow"] = "화면 이동", ["rightArrow"] = "화면 이동", ["upArrow"] = "화면 이동", ["downArrow"] = "화면 이동",
             ["numpadPlus"] = "게임 빠르게", ["numpadMinus"] = "게임 느리게",
             ["leftShift"] = "함께 누르는 키", ["rightShift"] = "함께 누르는 키", ["leftCtrl"] = "함께 누르는 키", ["rightCtrl"] = "함께 누르는 키",

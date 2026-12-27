@@ -280,6 +280,7 @@ namespace PJ1.Presentation
             var wood = new Color(0.55f, 0.38f, 0.22f);
             var roof = new Color(0.45f, 0.47f, 0.52f);
             var thatch = new Color(0.82f, 0.68f, 0.36f);
+            var shingle = new Color(0.62f, 0.38f, 0.26f);
             var team = new Color(0.25f, 0.42f, 0.88f);
             var door = new Color(0.35f, 0.24f, 0.14f);
             switch (kind)
@@ -314,7 +315,7 @@ namespace PJ1.Presentation
                     c.Shape(p => Sdf.Box(p, new float2(32, 21), new float2(25, 11)), door);
                     foreach (float x in new[] { 8f, 56f }) c.Shape(p => Sdf.Segment(p, new float2(x, 10), new float2(x, 32)) - 1.8f, wood);
                     c.Shape(p => math.max(math.abs(Sdf.Circle(p, new float2(32, 21), 8f)) - 2.2f, 14.5f - p.y), new Color(0.86f, 0.87f, 0.9f));
-                    TileRoof(c, 3, 61, 33, 12, thatch);   // 초가 마구간 (병영과 다르게)
+                    TileRoof(c, 3, 61, 33, 12, shingle);   // 붉은 갈색 너와지붕 (병영·일꾼 숙소와 다르게)
                     Flag(c, 32, 43, 62, 18, team);
                     break;
                 case BuildingKind.Farm:
@@ -336,6 +337,12 @@ namespace PJ1.Presentation
                     for (int i = 0; i < 4; i++) { float x = 18 + i * 9.3f; c.Shape(p => Sdf.Segment(p, new float2(x, 19), new float2(x, 35)) - 0.6f, new Color(0.35f, 0.24f, 0.14f), outline: false); }
                     foreach (float x in new[] { 22f, 42f }) Cloth(c, x, 34, 6, 12, team);
                     TileRoof(c, 6, 58, 36, 17, roof);
+                    foreach (float x in new[] { 14f, 34f })   // 앞의 둥근 짚 뒤주 둘
+                    {
+                        c.Shape(p => Sdf.Box(p, new float2(x, 9), new float2(7, 6)), new Color(0.86f, 0.72f, 0.36f));
+                        float2[] cap = { new(x - 10, 15), new(x + 10, 15), new(x, 27) };
+                        c.Shape(p => Sdf.Polygon(p, cap), thatch);
+                    }
                     break;
                 case BuildingKind.Lodge:   // 초가 두 채 + 팀 색 깃발
                     foreach (float x in new[] { 19f, 43f })
@@ -393,7 +400,7 @@ namespace PJ1.Presentation
                     c.Shape(p => Sdf.Box(p, new float2(32, 13), new float2(7, 11)), door);                       // 성문
                     c.Shape(p => Sdf.Box(p, new float2(32, 32), new float2(13, 5)), plaster);                    // 문루
                     foreach (float x in new[] { 20f, 28f, 36f, 44f }) c.Shape(p => Sdf.Segment(p, new float2(x, 27), new float2(x, 37)) - 1.3f, lacquer, outline: false);
-                    TileRoof(c, 14, 50, 37, 11, roof);
+                    TileRoof(c, 14, 50, 37, 11, kind == BuildingKind.Fortress ? roof : shingle);
                     Flag(c, 32, 46, 63, 17, team);
                     break;
             }

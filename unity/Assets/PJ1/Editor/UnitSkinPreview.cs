@@ -82,8 +82,35 @@ namespace PJ1.EditorTools
             foreach (var g in groups) batches.Add((g.Key, g.Value.ToArray()));
             Draw(batches.ToArray(), Vector3.zero, 12f, 45f, 3200, 1800, Path.Combine(dir, "crowd_12.png"));   // 최대 줌인
             Draw(batches.ToArray(), Vector3.zero, 24f, 45f, 3200, 1800, Path.Combine(dir, "crowd_24.png"));   // 중간 줌
+            Lineup(2, 40f, Path.Combine(dir, "lineup_40.png"));   // 기본 줌 (먼 모델)
+            Lineup(1, 24f, Path.Combine(dir, "lineup_24.png"));   // 중간 줌 (중간 모델)
             MenuTitle(Path.Combine(dir, "menu_title.png"));
             Debug.Log($"[UnitSkinPreview] {UnitCatalog.All.Count}병종 × {Variants}조합 + 무리 그림 → {Path.GetFullPath(dir)}");
+        }
+
+        /// <summary>병종 구분 확인 (2026-12-27): 병종마다 한 줄, 네 팀을 옆으로. 팀마다 서기·이동·공격 여섯 (1920×1080, 게임과 같은 크기 배율). 줄 순서 = 병종 번호, 화면 위부터.</summary>
+        static void Lineup(int lod, float zoom, string path)
+        {
+            var batches = new List<(Mesh, InstanceData[])>();
+            float ang = math.radians(45f);
+            float3 right = new(math.cos(ang), 0, -math.sin(ang)), up = new(math.sin(ang), 0, math.cos(ang));   // 화면 오른쪽·위쪽의 땅 방향
+            int n = UnitCatalog.All.Count;
+            float row = zoom * 1.8f / n / math.sin(math.radians(35f)), col = zoom * 3.3f / 28f;
+            for (int i = 0; i < n; i++)
+                for (int team = 0; team < 4; team++)
+                {
+                    var type = UnitCatalog.All[i];
+                    var inst = new InstanceData[6];
+                    for (int k = 0; k < 6; k++)
+                    {
+                        float3 p = right * ((team * 7 + k - 13f) * col) + up * (((n - 1) * 0.5f - i) * row);
+                        float yaw = ang + math.radians(new[] { 135f, -60f, 20f, 100f, -110f, 120f }[k]);
+                        inst[k] = Inst(p, yaw, team, k is 3 or 4 ? 1f : 0f, k == 5 ? 0.3f : 1f, k * 1.3f);
+                        inst[k].Color.w *= UnitMeshes.BodyScale(type);
+                    }
+                    batches.Add((UnitMeshes.Build(type, UnitSkinCatalog.ByType[i].Variant(team), lod), inst));
+                }
+            Draw(batches.ToArray(), Vector3.zero, zoom, 45f, 1920, 1080, path);
         }
 
         static InstanceData Inst(float3 pos, float yaw, int team, float walk, float attack = 1f, float phase = 0f)

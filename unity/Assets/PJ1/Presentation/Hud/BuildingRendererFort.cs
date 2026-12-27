@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace PJ1.Presentation
 {
-    /// <summary>성 둘레: 산성은 여장(총안 있는 낮은 담)을 올린 석축 성벽, 평야 성채는 빈틈없는 통나무 울타리. 성문은 석축 위 문루.</summary>
+    /// <summary>성 둘레: 산성은 여장(총안 있는 낮은 담)을 올린 석축 성벽, 평야 성채는 빈틈없는 통나무 울타리. 성문도 산성은 석축 위 기와 문루, 평야 성채는 통나무 문루.</summary>
     public sealed partial class BuildingRenderer
     {
         private const float WallPiece = 1.62f;     // 성벽 조각 길이 (m). 놓는 간격(약 1.5m)보다 길어 원을 따라 꺾여도 틈이 없다
@@ -13,8 +13,9 @@ namespace PJ1.Presentation
         /// <summary>
         /// 둘레 조각마다 그 자리 땅 높이에 세운다 (산비탈에서 한 메시로 세우면 높은 쪽이 땅에 묻힌다). 동서남북 성문 자리는 비우고 문루를 세운다.
         /// </summary>
-        private void Palisade(float2 center, float r, bool plain, float4 team, int[] counts, ref float2 min, ref float2 max)
+        private void Palisade(float2 center, float r, bool plain, float4 team, int[] counts, ref float2 min, ref float2 max, int stage, float scorch, float rise)
         {
+            float Cut(int k) => rise >= 1f ? BuildingLook.NoCut : math.max(0.02f, rise * _bodies[k].Top);   // 짓는 중: 벽마다 그 높이만큼
             float gap = math.asin(math.min(0.9f, (GateHalf - 0.15f) / r)), span = math.PI * 0.5f - gap * 2f;
             int n = math.max(1, (int)math.ceil(span * r / 1.52f));
             for (int side = 0; side < 4; side++)
@@ -24,11 +25,18 @@ namespace PJ1.Presentation
                     float yaw = side * math.PI * 0.5f + gap + (i + 0.5f) * span / n;
                     var w = center + Rotate(new float2(0f, -r), yaw);
                     float lift = i % 2 * 0.015f;   // 겹친 윗면이 같은 높이로 깜빡이지 않게
-                    Add(plain ? _log : _wall, counts, new float4(w.x, _game.HeightAt(w) + lift, w.y, yaw), team);
+                    bool broken = BuildingLook.WallBroken(side * 64 + i, stage);
+                    int piece = plain ? (broken ? _logBroken : _log) : broken ? _wallBroken : _wall;
+                    Add(piece, counts, new float4(w.x, _game.HeightAt(w) + lift, w.y, yaw), team, scorch, Cut(plain ? _log : _wall));
+                    if (rise < 1f && i % 2 == 0)   // 짓는 중: 벽 안쪽에 한 칸 걸러 비계
+                    {
+                        var inside = center + Rotate(new float2(0f, -(r - 1.5f)), yaw);
+                        Add(_scaffold, counts, new float4(inside.x, _game.HeightAt(inside), inside.y, yaw + math.PI), new float4(1f, 1f, 1f, 1f));
+                    }
                 }
                 float g = side * math.PI * 0.5f;
                 var at = center + Rotate(new float2(0f, -r), g);
-                Add(_gate, counts, new float4(at.x, _game.HeightAt(at), at.y, g), team);
+                Add(plain ? _logGate : _gate, counts, new float4(at.x, _game.HeightAt(at), at.y, g), team, scorch, Cut(plain ? _logGate : _gate));
             }
             min = math.min(min, center - r); max = math.max(max, center + r);
         }
@@ -70,6 +78,12 @@ namespace PJ1.Presentation
         private static Mesh GateMesh()
         {
             var k = NewKit();
+            GateShape(k);
+            return k.ToMesh("FortGate");
+        }
+
+        private static void GateShape(MeshKit k)
+        {
             const float top = 3.3f, depth = 2.4f, pier = GateHalf - GateOpening;
             foreach (float s in new[] { -1f, 1f })
             {
@@ -92,10 +106,47 @@ namespace PJ1.Presentation
             Box(k, new Vector3(0, top + 1.05f, 0), new Vector3(3.3f, 1.3f, 1.3f), PlasterCol);                  // 문루 안쪽 방
             Box(k, new Vector3(0, top + 1.95f, 0), new Vector3(5.4f, 0.2f, 2.1f), GreenTrim);                   // 단청 띠
             HipRoof(k, new Vector3(0, top + 2.15f, 0), 3.5f, 1.75f, 1.35f, 0.55f, 0.32f);
+            RoofCloth(k, new Vector3(0, top + 2.15f, 0), 1.75f, 1.35f, 0f, 1.3f);
             var pole = new Vector3(GateHalf - 0.2f, top + 0.4f, depth * 0.5f);
             k.Bar(pole, pole + Vector3.up * 4.3f, 0.12f, TimberDark);
-            k.TeamTint = true; Flag(k, pole + Vector3.up * 4.25f, 1.9f, 1.1f); k.TeamTint = false;
-            return k.ToMesh("FortGate");
+            k.TeamTint = true; Flag(k, pole + Vector3.up * 4.25f, 2.5f, 1.4f); k.TeamTint = false;
+        }
+
+        /// <summary>평야 성채의 성문 (-z 가 바깥): 뾰족 통나무 기둥 묶음 사이로 길이 트이고, 위에 난간 두른 망대와 너와지붕. 석축 문루보다 낮고 가볍다.</summary>
+        private static Mesh LogGateMesh()
+        {
+            var k = NewKit();
+            LogGateShape(k);
+            return k.ToMesh("LogGate");
+        }
+
+        private static void LogGateShape(MeshKit k)
+        {
+            const float top = 3.0f, depth = 1.7f, pier = GateHalf - GateOpening;
+            foreach (float s in new[] { -1f, 1f })
+            {
+                float x = s * (GateOpening + pier * 0.5f);
+                Box(k, new Vector3(x, -0.95f, 0), new Vector3(pier + 0.1f, 2.5f, depth + 0.1f), StoneCol);   // 돌 밑단 (땅속까지)
+                foreach (float dx in new[] { -0.25f, 0.25f })
+                    foreach (float dz in new[] { -0.6f, 0f, 0.6f })
+                        k.Bar(new Vector3(x + dx, 0.2f, dz), new Vector3(x + dx, top, dz), 0.5f, dz == 0f ? TimberCol * 0.86f : TimberCol);
+                foreach (float z in new[] { -depth * 0.5f - 0.08f, depth * 0.5f + 0.08f })
+                    Cloth(k, new Vector3(x, top - 0.2f, z), Vector3.right, 0.76f, 2.0f);
+            }
+            Box(k, new Vector3(0, top + 0.12f, 0), new Vector3(GateHalf * 2f + 0.2f, 0.24f, depth + 0.4f), TimberDark);   // 망대 마루
+            foreach (float z in new[] { -depth * 0.5f - 0.1f, depth * 0.5f + 0.1f })
+            {
+                k.Bar(new Vector3(-GateHalf, top + 0.85f, z), new Vector3(GateHalf, top + 0.85f, z), 0.12f, TimberCol);
+                for (int i = 0; i <= 4; i++) k.Bar(new Vector3(-GateHalf + i * GateHalf * 0.5f, top + 0.2f, z), new Vector3(-GateHalf + i * GateHalf * 0.5f, top + 0.9f, z), 0.12f, TimberDark);
+            }
+            foreach (float x in new[] { -1.9f, 1.9f })
+                foreach (float z in new[] { -0.7f, 0.7f })
+                    k.Bar(new Vector3(x, top + 0.2f, z), new Vector3(x, top + 1.9f, z), 0.18f, TimberDark);
+            HipRoof(k, new Vector3(0, top + 1.8f, 0), 2.5f, 1.35f, 0.95f, 0.6f, 0f, ShingleCol);
+            RoofCloth(k, new Vector3(0, top + 1.8f, 0), 1.35f, 0.95f, 0f, 1.2f);
+            var pole = new Vector3(GateHalf - 0.2f, top + 0.2f, depth * 0.5f);
+            k.Bar(pole, pole + Vector3.up * 3.9f, 0.12f, TimberDark);
+            k.TeamTint = true; Flag(k, pole + Vector3.up * 3.85f, 2.5f, 1.4f); k.TeamTint = false;
         }
     }
 }

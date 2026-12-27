@@ -17,6 +17,7 @@ namespace PJ1.Presentation
     {
         public const string Quality = "pj1.quality", Shadows = "pj1.shadows", Silhouettes = "pj1.silhouettes";
         public const string SafeColors = "pj1.safe_colors", TextSize = "pj1.text_size";
+        public const string CameraPan = "pj1.camera.pan", CameraRotate = "pj1.camera.rotate", CameraZoom = "pj1.camera.zoom", EdgeScroll = "pj1.camera.edge";
         public const string WindowWidth = "pj1.window_w", WindowHeight = "pj1.window_h";
         public const string SoundMaster = "pj1.sound.master", SoundEffects = "pj1.sound.effects", SoundMusic = "pj1.sound.music";
         public const string Keys = "pj1.keys", Language = "pj1.language";
@@ -29,6 +30,7 @@ namespace PJ1.Presentation
         {
             (Quality, typeof(int)), (Shadows, typeof(int)), (Silhouettes, typeof(int)),
             (SafeColors, typeof(int)), (TextSize, typeof(int)),
+            (CameraPan, typeof(float)), (CameraRotate, typeof(float)), (CameraZoom, typeof(float)), (EdgeScroll, typeof(int)),
             (WindowWidth, typeof(int)), (WindowHeight, typeof(int)),
             (SoundMaster, typeof(float)), (SoundEffects, typeof(float)), (SoundMusic, typeof(float)),
             (Keys, typeof(string)), (Language, typeof(int)),

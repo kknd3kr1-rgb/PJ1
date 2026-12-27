@@ -28,7 +28,7 @@ namespace PJ1.Presentation
         public const float MetersPerPixel = 0.045f;
         public const int MaxActive = 1500, MaxSpawnPerTick = 80;
         const float ChipEvery = 0.9f, BuildEvery = 0.8f, HoofEvery = 0.25f;
-        const int HoofBudget = 40, MarchBudget = 20;
+        const int HoofBudget = 60, MarchBudget = 20;
 
         [StructLayout(LayoutKind.Sequential)]
         struct FxInstance { public float4 A, B, C, D; public const int Stride = 64; }
@@ -60,6 +60,29 @@ namespace PJ1.Presentation
         float _time, _nextHoof, _nextPrune;
         int _spawnedThisTick;
         readonly List<Entity> _gone = new();
+        readonly float[] _nextSwing = new float[64 * 64], _nextHit = new float[64 * 64];   // 칸마다 다음에 띄울 수 있는 때 (FxRules.ThrottleIndex)
+        EntityQuery _shots;
+        readonly List<(float2 At, int Tick)> _landing = new();   // 곧 떨어질 투석기 돌
+        int _tick;
+        const int StoneScan = 4;   // 몇 틱마다 돌을 훑는지 (1/15초)
+
+        /// <summary>지금 화면이 멀리 본 것인지 (<see cref="FxRules.FarPixels"/>).</summary>
+        bool Far
+        {
+            get
+            {
+                var cam = _game != null && _game.Selection != null && _game.Selection.Camera != null ? _game.Selection.Camera : Camera.main;
+                return cam != null && FxRules.PixelsPerMeter(cam) < FxRules.FarPixels;
+            }
+        }
+
+        bool Throttle(float[] next, float2 at, float gap)
+        {
+            int c = FxRules.ThrottleIndex(at);
+            if (next[c] > _time) return false;
+            next[c] = _time + gap;
+            return true;
+        }
 
         /// <summary>지금 살아 있는 효과 수(부드러운 입자는 알 수), 지난 프레임에 그린 수 (시험·측정용).</summary>
         public int Active => _live.Count + (_soft?.Active ?? 0);
@@ -123,10 +146,12 @@ namespace PJ1.Presentation
             _source = field;
             _live.Clear();
             _soft?.Clear();
-            _nextChip.Clear(); _buildProgress.Clear(); _nextBuild.Clear();
+            _nextChip.Clear(); _buildProgress.Clear(); _nextBuild.Clear(); _landing.Clear();
+            Array.Clear(_nextSwing, 0, _nextSwing.Length); Array.Clear(_nextHit, 0, _nextHit.Length);
             if (_source != null)
             {
                 _source.Ticked += Collect;
+                _shots = _source.EntityManager.CreateEntityQuery(ComponentType.ReadOnly<Projectile>());
                 _units = _source.EntityManager.CreateEntityQuery(ComponentType.ReadOnly<UnitCore>(), ComponentType.ReadOnly<Position>(), ComponentType.ReadOnly<TickStart>());
             }
         }
@@ -152,6 +177,7 @@ namespace PJ1.Presentation
         {
             if (_spawnedThisTick >= MaxSpawnPerTick) return false;
             bool soft = SoftMode && _soft != null && _soft.Ready;
+            if (soft && FxRules.Common(kind) && _soft.Active > _soft.Budget - FxRules.ReservedParticles) return false;
             if (!soft && (!Loaded(kind) || _live.Count >= MaxActive)) return false;
             float y = _game != null && _game.HeightAt != null ? _game.HeightAt(at) : 0f;
             if (soft)
@@ -185,8 +211,18 @@ namespace PJ1.Presentation
             var field = _source;
             _spawnedThisTick = 0;
             var em = field.EntityManager;
+            // 무너진 건물: 먼지 덩이·연기. 맨 먼저 띄운다: 전투가 크면 맞음 효과가 한 틱 몫을 다 써서 빠졌다 (그래픽 품질을 낮추면 몫이 더 작다)
+            var gone = field.DestroyedBuildingsThisTick;   // IReadOnlyList 를 foreach 로 돌면 틱마다 열거자가 할당된다
+            for (int i = 0; i < gone.Count; i++)
+            {
+                var d = gone[i];
+                if (field.VisionOf(_game.PlayerTeam).IsVisible(d.Position)) Spawn(FxKind.Collapse, d.Position, false, math.max(1f, d.Radius / 5f));
+            }
             // 맞음: 때린 병종의 휘두름(때린 자리, 맞은 쪽을 보고) + 맞은 자리
             var hits = field.HitsThisTick;
+            bool far = Far;
+            _tick++;
+            Stones(em);
             for (int i = 0; i < hits.Count && _spawnedThisTick < MaxSpawnPerTick; i++)
             {
                 var h = hits[i];
@@ -197,7 +233,10 @@ namespace PJ1.Presentation
                 bool flip = h.AttackerType >= 0 && ScreenRight(h.AttackerPosition, at) < 0f;
                 float scale = FxRules.Scale(h.AttackerType);
                 float2 dir = h.AttackerType >= 0 ? at - h.AttackerPosition : float2.zero;   // 때린 쪽 → 맞은 쪽
-                if (h.AttackerType >= 0 && FxRules.Swing(h.AttackerType) is FxKind swing) Spawn(swing, h.AttackerPosition, flip, scale, dir);
+                if (!far && h.AttackerType >= 0 && FxRules.Swing(h.AttackerType) is FxKind swing && Throttle(_nextSwing, h.AttackerPosition, FxRules.SwingGap))
+                    Spawn(swing, h.AttackerPosition, flip, scale, dir);
+                if (!Throttle(_nextHit, at, far ? FxRules.FarHitGap : FxRules.HitGap)) continue;
+                if (far) scale *= FxRules.FarHitScale;
                 var impact = FxRules.Impact(h.AttackerType, building);
                 var p = building ? at + Jitter(i, em.GetComponentData<Building>(h.Target).Radius * 0.6f) : at;
                 Spawn(impact, p, flip, scale, dir);
@@ -209,14 +248,38 @@ namespace PJ1.Presentation
                 var d = dead[i];
                 if (Seen(d.Position)) Spawn(FxKind.Fall, d.Position, Hash01(d.Id) > 0.5f, FxRules.FallScale(d.TypeId));
             }
-            // 무너진 건물: 먼지 덩이·연기
-            var gone = field.DestroyedBuildingsThisTick;   // IReadOnlyList 를 foreach 로 돌면 틱마다 열거자가 할당된다
-            for (int i = 0; i < gone.Count; i++)
+        }
+
+        /// <summary>
+        /// 투석기 돌이 떨어진 자리: 둥글게 밀려나는 먼지와 튀는 돌 조각. 돌은 자리에 떨어지므로 아무도 안 맞아도 난다.
+        /// 몇 틱마다 훑어, 다음에 훑기 전에 닿을 돌의 자리와 때를 적어 두었다가 띄운다.
+        /// </summary>
+        void Stones(EntityManager em)
+        {
+            for (int i = _landing.Count - 1; i >= 0; i--)
             {
-                var d = gone[i];
-                if (field.VisionOf(_game.PlayerTeam).IsVisible(d.Position)) Spawn(FxKind.Collapse, d.Position, false, math.max(1f, d.Radius / 5f));
+                if (_landing[i].Tick > _tick) continue;
+                var at = _landing[i].At;
+                _landing.RemoveAt(i);
+                if (!Seen(at)) continue;
+                Spawn(FxKind.Done, at, false, 1.2f);
+                Spawn(FxKind.Build, at, false, 1.6f);
+                Spawn(FxKind.Stone, at, false, 1.7f);
+            }
+            if (_tick % StoneScan != 0 || _shots.IsEmptyIgnoreFilter) return;
+            using var shots = _shots.ToComponentDataArray<Projectile>(Allocator.Temp);
+            for (int i = 0; i < shots.Length; i++)
+            {
+                var s = shots[i];
+                if (s.Splash <= 0f) continue;
+                int left = math.max(1, (int)math.ceil(math.distance(s.Position, s.TargetPosition) / math.max(0.01f, s.Speed * SimTime.TickSeconds)));
+                if (left <= StoneScan) _landing.Add((s.TargetPosition, _tick + left));
             }
         }
+
+        /// <summary>무너진 건물에서 피어오르는 옅은 연기 한 모금 (<see cref="BuildingRubble"/>). 부드러운 입자를 못 쓰면 false.</summary>
+        public bool Smoke(float3 at, float scale)
+            => SoftMode && _soft != null && _soft.Ready && (_soft.Active > _soft.Budget - 100 || _soft.EmitSmoke(at, scale));
 
         static float2 Jitter(int i, float r)
         {
@@ -296,6 +359,7 @@ namespace PJ1.Presentation
                 using var start = _units.ToComponentDataArray<TickStart>(Allocator.Temp);
                 float hoofStep = FxRules.HoofSpeed * SimTime.TickSeconds, marchStep = FxRules.MarchSpeed * SimTime.TickSeconds;
                 int hoof = HoofBudget, march = MarchBudget;
+                float hoofScale = Far ? FxRules.FarHoofScale : 1f;
                 int offset = (int)(_time * 37f) % math.max(1, cores.Length);   // 보병은 매번 다른 자리부터 훑어 앞쪽 무리만 먼지를 내지 않게
                 for (int n = 0; n < cores.Length && (hoof > 0 || march > 0); n++)
                 {
@@ -306,8 +370,10 @@ namespace PJ1.Presentation
                     var step = pos[i].Value - start[i].Value;
                     float min = mounted ? hoofStep : marchStep;
                     if (math.lengthsq(step) < min * min || !Seen(pos[i].Value)) continue;
-                    var at = pos[i].Value - math.normalize(step) * (mounted ? 0.8f : 0.4f);
-                    if (Spawn(FxKind.Hoof, at, ScreenRight(start[i].Value, pos[i].Value) < 0f, mounted ? 1f : 0.6f, -step))
+                    // 지난번 훑은 뒤 지나온 길 위 아무 데나: 모두 발밑이면 줄 맞춘 점무늬가 된다
+                    float back = (mounted ? 0.8f : 0.4f) + math.length(step) / SimTime.TickSeconds * HoofEvery * Hash01(i * 7 + (int)(_time * 10f) * 131);
+                    var at = pos[i].Value - math.normalize(step) * back;
+                    if (Spawn(FxKind.Hoof, at, ScreenRight(start[i].Value, pos[i].Value) < 0f, (mounted ? 1f : 0.6f) * hoofScale, -step))
                     {
                         if (mounted) hoof--; else march--;
                     }

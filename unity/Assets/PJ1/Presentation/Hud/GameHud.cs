@@ -177,7 +177,7 @@ namespace PJ1.Presentation
         {
             if (_takesFrame == Time.frameCount) return _takes;
             _takesFrame = Time.frameCount;
-            _takes = Field != null && (OptionsMenu.IsOpen || OverHud(screen) || _pending != Pending.None || OwnBuildingAt(screen) != Entity.Null);
+            _takes = Field != null && (OptionsMenu.IsOpen || HelpOverlay.IsOpen || OverHud(screen) || _pending != Pending.None || OwnBuildingAt(screen) != Entity.Null);
             return _takes;
         }
 
@@ -231,7 +231,7 @@ namespace PJ1.Presentation
             {
                 HandleSpeedKeys();
                 var kb = Keyboard.current;
-                if (kb != null && !KeyBindings.Capturing && kb.escapeKey.wasPressedThisFrame) OptionsMenu.Toggle();
+                if (kb != null && !KeyBindings.Capturing && kb.escapeKey.wasPressedThisFrame) Escape();
                 _cursorHint = null;
             }
             else
@@ -290,11 +290,7 @@ namespace PJ1.Presentation
         {
             var kb = Keyboard.current;
             if (kb == null || KeyBindings.Capturing) return;   // 조작 탭에서 새 키를 기다리는 중
-            if (kb.escapeKey.wasPressedThisFrame)   // 고르던 명령이 있으면 취소, 없으면 옵션창 (사용자 요청 2026-12-20)
-            {
-                if (_pending != Pending.None || (Selection != null && Selection.PendingAttackMove)) CancelPending();
-                else OptionsMenu.Toggle();
-            }
+            if (kb.escapeKey.wasPressedThisFrame) Escape();
             if (kb.spaceKey.wasPressedThisFrame) JumpToAlert();
             if (HasUnits)
             {
@@ -537,6 +533,17 @@ namespace PJ1.Presentation
         {
             _pending = Pending.None;
             _roadStart = null;
+            if (Selection != null) Selection.CancelAttackMove();
+        }
+
+        /// <summary>ESC (사용자 결정 2026-12-27): 떠 있는 창을 한 겹 닫거나 고르던 명령·자리 고르기를 취소하고, 아무것도 없을 때만 메뉴를 연다.</summary>
+        public void Escape()
+        {
+            if (OptionsMenu.IsOpen) OptionsMenu.Toggle();
+            else if (HelpOverlay.IsOpen) HelpOverlay.Close();
+            else if (_pending != Pending.None || (Selection != null && Selection.PendingAttackMove)) CancelPending();
+            else if (PresetsOpen) TogglePresets();
+            else OptionsMenu.Toggle();
         }
 
         private void ApplyPending(float2 ground)

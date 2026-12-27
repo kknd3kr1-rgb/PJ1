@@ -15,7 +15,7 @@ namespace PJ1.EditorTools
     /// 경제 화면 미리보기: 실제 화면 코드로 짓는 중인 건물(기초·뼈대·거의 완성)·짓는 중인 길·일꾼 숙소·벌목장·채석장을 그려 PNG 로 저장한다
     /// (게임 창 없음, 그래픽 장치 필요 → -nographics 빼고 실행).
     /// 실행: Unity.exe -batchmode -projectPath unity -executeMethod PJ1.EditorTools.EconomyPreview.Run -logFile 로그 -- -out 폴더
-    /// 결과: economy_build.png (공사 중 건물·길), economy_income.png (인컴 건물).
+    /// 결과: economy_build.png (공사 중 건물·길), economy_income.png (인컴 건물), buildings_teams_*.png (두 팀 건물 여덟 종류).
     /// </summary>
     public static class EconomyPreview
     {
@@ -68,6 +68,23 @@ namespace PJ1.EditorTools
             var start = game.Session.StartOf(game.PlayerTeam);
 
             for (int t = 0; t < 60; t++) game.Session.Tick();   // 시야(탐색한 칸)가 채워지도록 1초
+            // 0-1) 두 팀의 건물 여덟 종류를 나란히 (다치지 않은 모습): 줌 22·40·60 에서 종류와 팀이 구분되는지
+            field.VisionOf(game.PlayerTeam).RevealAll = true;
+            var ground = OpenGround(field.Terrain, start, 32f, 30f);
+            var show = new[] { BuildingKind.CommandCenter, BuildingKind.Barracks, BuildingKind.Stable, BuildingKind.Storehouse, BuildingKind.Farm, BuildingKind.Lodge, BuildingKind.LumberCamp, BuildingKind.Quarry };
+            var shown = new List<Entity>();
+            for (int team = 0; team < 2; team++)
+                for (int i = 0; i < show.Length; i++)
+                    shown.Add(field.SpawnBuilding(show[i], (byte)team, ground + new float2(-21f + i % 4 * 14f, 20f - i / 4 * 13f - team * 27f)));
+            foreach (float zoom in new[] { 22f, 40f, 60f })
+            {
+                rts.CenterOn(ground);
+                cam.orthographicSize = zoom;
+                Shot(cam, target, root, units, buildings, Path.Combine(dir, $"buildings_teams_{zoom:0}.png"));
+                yield return null;
+            }
+            foreach (var e in shown) em.DestroyEntity(e);
+
             // 0) 인컴 건물 (13-18): 일꾼 숙소·벌목장·채석장. 한 프레임에 여러 장을 찍으면 발밑 그림자가 겹쳐 점점 검어지므로 맨 먼저, 나무에 안 가리는 자리에서
             var camp = OpenGround(field.Terrain, start);
             var income = new[] { (BuildingKind.Lodge, -13f), (BuildingKind.LumberCamp, 0f), (BuildingKind.Quarry, 13f) }
@@ -142,15 +159,15 @@ namespace PJ1.EditorTools
             target.Release();
         }
 
-        /// <summary>시작 자리 둘레에서 가로 48m·세로 36m 안에 숲·산·물이 없는 가장 가까운 곳 (없으면 시작 자리).</summary>
-        static float2 OpenGround(TerrainMap map, float2 start)
+        /// <summary>시작 자리 둘레에서 가로 2hx·세로 2hz (m) 안에 숲·산·물이 없는 가장 가까운 곳 (없으면 시작 자리).</summary>
+        static float2 OpenGround(TerrainMap map, float2 start, float hx = 24f, float hz = 18f)
         {
             for (float r = 24f; r <= 160f; r += 8f)
                 for (int i = 0; i < 24; i++)
                 {
                     float a = i * math.PI * 2f / 24f;
                     var at = start + r * new float2(math.cos(a), math.sin(a));
-                    int2 lo = map.CellOf(at - new float2(24f, 18f)), hi = map.CellOf(at + new float2(24f, 18f));
+                    int2 lo = map.CellOf(at - new float2(hx, hz)), hi = map.CellOf(at + new float2(hx, hz));
                     bool open = map.InBounds(lo.x, lo.y) && map.InBounds(hi.x, hi.y);
                     for (int y = lo.y; open && y <= hi.y; y++)
                         for (int x = lo.x; open && x <= hi.x; x++) open = EconomyRules.Buildable(map[x, y]);
