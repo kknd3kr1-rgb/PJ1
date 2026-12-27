@@ -118,7 +118,7 @@
 |---|---|---|---|---|---|---|
 | 1 | `FORM_UP` | 대열을 갖춰라 | 부대의 진형을 바꾼다. | Form Up | Change a squad's formation. | |
 | 2 | `FIRST_VICTORY` | 첫 승리 | 본 게임에서 이긴다. | First Victory | Win a main game. | |
-| 3 | `BREADBASKET` | 들판의 곡창 | 성채 하나의 목책 안에 밭 3개를 둔다. | Breadbasket | Have 3 farms inside the walls of one stronghold. | |
+| 3 | `BREADBASKET` | 들판의 곡창 | 성채 하나의 목책 안에 밭 3개를 둔다. | Breadbasket | Have 3 farms inside the palisade of one stronghold. | |
 | 4 | `HONED_TO_PERFECTION` | 갈고닦은 군대 | 한 판에서 보병·기병·궁병 연구를 모두 마친다. | Honed to Perfection | Complete all infantry, cavalry and archer research in one game. | |
 | 5 | `BATTLE_HARDENED` | 역전의 부대 | 20명 이상인 부대를 숙련 3단계로 키운다. | Battle-Hardened | Raise a squad of 20 or more soldiers to veteran level 3. | |
 | 6 | `MASTER_OF_THE_FIELD` | 전장의 지배자 | 끝까지 마친 본 게임을 모두 더해 적 5,000명을 쓰러뜨린다. | Master of the Field | Defeat 5,000 enemies in total across completed main games. | |
@@ -132,7 +132,7 @@
 | 16 | `SEASONED_COMMANDER` | 노련한 지휘관 | 모든 상대가 어려움인 본 게임에서 이긴다. | Seasoned Commander | Win a main game where every opponent is Hard. | |
 | 17 | `AGAINST_ALL_ODDS` | 사면초가 | 어려움 상대 세 팀과 겨룬 본 게임에서 이긴다. | Against All Odds | Win a main game against three Hard opponents. | |
 | 18 | `NOT_OVER_YET` | 아직 끝나지 않았다 | 사령부를 모두 잃은 뒤 다시 세워 이긴다. | Not Over Yet | Lose every headquarters, rebuild and win. | 숨김 |
-| 19 | `A_MIGHTY_HOST` | 구름 같은 대군 | 본 게임에서 전투 병력 500명을 한꺼번에 거느린다. | A Mighty Host | Command 500 combat soldiers at once in a main game. | |
+| 19 | `A_MIGHTY_HOST` | 구름 같은 대군 | 본 게임에서 전투 병력 500명을 한꺼번에 거느린다. | A Mighty Host | Command 500 combat troops at once in a main game. | |
 | 20 | `EIGHT_THOUSAND_STRONG` | 팔천의 전장 | 네 팀이 2,000명씩 싸우는 전투 연습에서 적 1,000명을 쓰러뜨린다. | Eight Thousand Strong | Defeat 1,000 enemies in a battle practice with four teams of 2,000. | |
 
 ### 다른 칸에 넣을 값
