@@ -78,16 +78,16 @@ namespace PJ1.Presentation
             if (head.StartsWith(Lang.T("공격 이동"))) return AttackMove;
             if (head.StartsWith(Lang.T("정지"))) return Stop;
             if (head.StartsWith(Lang.T("후퇴"))) return Retreat;
-            if (head.StartsWith(Lang.T("흙길"))) return DirtRoad;
-            if (head.StartsWith(Lang.T("돌길"))) return PavedRoad;
-            if (head.StartsWith(Lang.T("증설"))) return Upgrade;
-            if (head.StartsWith(Lang.T("편입 부대"))) return Rally;
+            if (head.StartsWith(Lang.T("흙길", "button"))) return DirtRoad;
+            if (head.StartsWith(Lang.T("돌길", "button"))) return PavedRoad;
+            if (head.StartsWith(Lang.T("증설", "button"))) return Upgrade;
+            if (head.StartsWith(Lang.T("편입 부대", "button"))) return Rally;
             if (head == SiegeRules.NameOf(SiegeKind.Ram)) return Ram;
             if (head == SiegeRules.NameOf(SiegeKind.Catapult)) return Catapult;
             foreach (var b in BuildingCatalog.All)
-                if (head == b.Name) return Building(b.Kind);
+                if (head == b.Name || head == b.ButtonName) return Building(b.Kind);
             foreach (var t in UnitCatalog.All)
-                if (head == t.Name) return UnitIcons.For(t);
+                if (head == t.Name || head == t.ButtonName) return UnitIcons.For(t);
             return null;
         }
 

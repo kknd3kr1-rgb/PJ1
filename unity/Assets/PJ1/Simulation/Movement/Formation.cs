@@ -39,6 +39,14 @@ namespace PJ1.Simulation
             _ => Lang.T("원진"),
         };
 
+        /// <summary>진형 단추의 이름: 영어에서 긴 이름은 짧은 말로 (학익진 → Crane).</summary>
+        public static string ButtonName(FormationKind k) => k switch
+        {
+            FormationKind.Crane => Lang.T("학익진", "button"),
+            FormationKind.FishScale => Lang.T("어린진", "button"),
+            _ => Name(k),
+        };
+
         public static string Description(FormationKind k) => k switch
         {
             FormationKind.Box => Lang.T("네모 대열. 근접 보병 앞, 궁병 뒤, 기병 양옆. 옆에서 받는 피해 -15%"),

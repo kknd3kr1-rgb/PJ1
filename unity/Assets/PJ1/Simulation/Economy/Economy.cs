@@ -52,6 +52,8 @@ namespace PJ1.Simulation
     {
         public BuildingKind Kind;
         public string Name { get => Lang.T(_name); set => _name = value; }
+        /// <summary>건설 단추의 이름: 영어에서 긴 이름은 짧은 말로 (사령부 → HQ).</summary>
+        public string ButtonName => Lang.T(_name, "button");
         private string _name;
 
         /// <summary>짓는 비용(식량·나무·돌)과 짓는 시간(초).</summary>

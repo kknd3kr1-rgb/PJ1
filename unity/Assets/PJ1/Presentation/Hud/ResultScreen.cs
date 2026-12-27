@@ -197,7 +197,7 @@ namespace PJ1.Presentation
         {
             float inner = (GraphW - 2f * GraphPad) / GraphW * g.width, left = g.x + GraphPad / (float)GraphW * g.width;
             float lw = 40f * scale, lh = 18f * scale;
-            var minuteStyle = new GUIStyle(_small) { alignment = TextAnchor.UpperCenter };
+            var minuteStyle = new GUIStyle(_small) { alignment = TextAnchor.UpperCenter, clipping = TextClipping.Overflow };
             float step = GridStep(_graphTotal);
             for (float m = 0f; m <= _graphTotal + 0.5f; m += step)
             {
@@ -217,8 +217,9 @@ namespace PJ1.Presentation
         public bool DrawReopen(float scale, int screenW, float top)
         {
             Styles(scale);
-            float bw = 200f * scale, bh = 34f * scale;
-            return GUI.Button(new Rect((screenW - bw) * 0.5f, top, bw, bh), Lang.T("결과 보기 (판 끝남)"), _button);
+            string text = Lang.T("결과 보기 (판 끝남)");
+            float bw = Mathf.Max(200f * scale, _button.CalcSize(new GUIContent(text)).x + 16f * scale), bh = 34f * scale;
+            return GUI.Button(new Rect((screenW - bw) * 0.5f, top, bw, bh), text, _button);
         }
 
         private static void DrawRow(float x, float y, float cw, float rowH, string[] cells, float[] widths, GUIStyle style, Color? swatch)

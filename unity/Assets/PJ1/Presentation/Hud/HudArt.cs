@@ -92,7 +92,7 @@ namespace PJ1.Presentation
         public static void Section(Rect r, string title, float scale)
         {
             TabStyles(scale);
-            GUI.Label(r, title, _section);
+            GUI.Label(r, title, Fit(_section, title, r.width));
             if (Event.current.type != EventType.Repaint) return;
             var old = GUI.color;
             GUI.color = new Color(Bronze.r, Bronze.g, Bronze.b, Bronze.a * old.a);   // 화면이 서서히 나타날 때 함께

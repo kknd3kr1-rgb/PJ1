@@ -63,7 +63,7 @@ namespace PJ1.Simulation
         /// <summary>칸 구성으로 이름을 만든다 (예: "검병100+궁병100").</summary>
         public static string NameFor(IEnumerable<SquadSlot> slots)
             => string.Join("+", slots.Where(s => s.Count > 0)
-                .Select(s => $"{UnitCatalog.All.FirstOrDefault(u => u.Key == s.UnitKey)?.Name ?? s.UnitKey}{s.Count}"));
+                .Select(s => $"{UnitCatalog.All.FirstOrDefault(u => u.Key == s.UnitKey)?.Name ?? s.UnitKey}{(Lang.IsEnglish ? " " : "")}{s.Count}"));
 
         /// <summary>칸 구성으로 이름까지 붙여 만든다.</summary>
         public static SquadPreset Of(params SquadSlot[] slots) => new SquadPreset(NameFor(slots), slots);

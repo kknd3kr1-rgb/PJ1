@@ -6,7 +6,7 @@
 > **나눔**: 판정·기록 = 세션 6, 목록 화면·알림 = 세션 7, 스팀으로 알리기 = 세션 5.
 > **코드** (게임 폴더 저장 전, 초안 unity/Logs/drafts-session6/achievements): 이름·조건·수치는 `Achievements.cs` 한 곳, 판 감시 `AchievementWatcher.cs`, 기록 파일 `AchievementStore.cs` (저장 폴더. 스팀 계정마다 `achievements-계정번호.json`, 스팀이 없으면 `achievements.json`. 첫 계정만 스팀 없이 쌓은 기록을 복사해 옴). 한 판 합계는 `TeamStats` 에 넣어 판과 함께 저장(저장 형식 번호 +1). 6번은 본 게임이 승패로 끝날 때만 더한다 (중간에 더하면 불러오기로 거듭 셀 수 있음). 자동 시험·관전·성능 측정 판에서는 주지 않는다.
 
-- 이름과 말은 스토어 글([store-text.md](store-text.md))에 맞췄다 (사령부 headquarters, 저장소 storehouse, 산성 fortress, 성채 stronghold, 요충지 key point).
+- 이름과 말은 스토어 글([store-text.md](store-text.md))에 맞췄다 (사령부 headquarters, 저장소 storehouse, 산성 fortress, 성채 citadel, 요충지 key point).
 - 숫자는 모두 임시값이다. AI 끼리 붙인 기록(unity/Logs/balance-ai-econ3·4.md)의 규모를 보고 잡았고, 사람이 해 본 기록은 아직 없다.
 - 난이도: ★ 첫 몇 판, ★★ 익숙해지면, ★★★ 노려야 함, ★★★★ 끝까지 하는 사람.
 - 판정: **있음** = 지금 값을 읽기만 하면 됨 / **조금** = 지금 있는 값·사건을 화면 쪽에서 지켜보며 더하면 됨 / **새로** = 시뮬레이션이 새로 세야 함.
@@ -118,7 +118,7 @@
 |---|---|---|---|---|---|---|
 | 1 | `FORM_UP` | 대열을 갖춰라 | 부대의 진형을 바꾼다. | Form Up | Change a squad's formation. | |
 | 2 | `FIRST_VICTORY` | 첫 승리 | 본 게임에서 이긴다. | First Victory | Win a main game. | |
-| 3 | `BREADBASKET` | 들판의 곡창 | 성채 하나의 목책 안에 밭 3개를 둔다. | Breadbasket | Have 3 farms inside the palisade of one stronghold. | |
+| 3 | `BREADBASKET` | 들판의 곡창 | 성채 하나의 목책 안에 밭 3개를 둔다. | Breadbasket | Have 3 farms inside the palisade of one citadel. | |
 | 4 | `HONED_TO_PERFECTION` | 갈고닦은 군대 | 한 판에서 보병·기병·궁병 연구를 모두 마친다. | Honed to Perfection | Complete all infantry, cavalry and archer research in one game. | |
 | 5 | `BATTLE_HARDENED` | 역전의 부대 | 20명 이상인 부대를 숙련 3단계로 키운다. | Battle-Hardened | Raise a squad of 20 or more soldiers to veteran level 3. | |
 | 6 | `MASTER_OF_THE_FIELD` | 전장의 지배자 | 끝까지 마친 본 게임을 모두 더해 적 5,000명을 쓰러뜨린다. | Master of the Field | Defeat 5,000 enemies in total across completed main games. | |

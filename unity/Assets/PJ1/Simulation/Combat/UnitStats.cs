@@ -120,6 +120,8 @@ namespace PJ1.Simulation
         public readonly int Id;
         public readonly string Key;
         public string Name => Lang.T(_name);
+        /// <summary>훈련 단추의 이름: 영어에서 긴 이름은 짧은 말로 (장궁병 → Longbow).</summary>
+        public string ButtonName => Lang.T(_name, "button");
         public readonly UnitStats Stats;
 
         /// <summary>표시용 강점·약점 설명.</summary>

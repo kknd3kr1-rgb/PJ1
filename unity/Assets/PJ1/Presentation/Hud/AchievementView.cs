@@ -103,7 +103,7 @@ namespace PJ1.Presentation
             float pad = 12f * scale, medal = 56f * scale;
             Icon(new Rect(r.x + pad, r.center.y - medal / 2f, medal, medal), row, scale);
             float x = r.x + medal + 2f * pad, w = r.xMax - pad - x;
-            float barW = row.HasBar ? 170f * scale : row.Unlocked ? 60f * scale : 0f;
+            float barW = row.HasBar ? 170f * scale : row.Unlocked ? Mathf.Max(60f * scale, _count.CalcSize(new GUIContent(Lang.T("달성"))).x + 4f * scale) : 0f;
             GUI.Label(new Rect(x, r.y + 6f * scale, w - barW, 26f * scale), row.Title, HudArt.Fit(row.Unlocked ? _name : _off, row.Title, w - barW));
             GUI.Label(new Rect(x, r.y + 32f * scale, w, r.height - 34f * scale), row.Body, _text);
             if (row.Unlocked) GUI.Label(new Rect(r.xMax - pad - barW, r.y + 6f * scale, barW, 26f * scale), Lang.T("달성"), _count);
@@ -152,7 +152,7 @@ namespace PJ1.Presentation
             if (_name != null && Mathf.Approximately(_styleScale, scale)) return;
             _styleScale = scale;
             int F(float px) => Mathf.Max(10, Mathf.RoundToInt(px * scale));
-            _name = new GUIStyle(GUI.skin.label) { fontSize = F(19), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, wordWrap = false };
+            _name = new GUIStyle(GUI.skin.label) { clipping = TextClipping.Overflow, fontSize = F(19), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, wordWrap = false };
             _name.normal.textColor = new Color(1f, 0.88f, 0.55f);
             _off = new GUIStyle(_name);
             _off.normal.textColor = new Color(0.8f, 0.78f, 0.72f);

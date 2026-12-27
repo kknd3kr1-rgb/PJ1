@@ -328,7 +328,7 @@ namespace PJ1.Presentation
             _small.normal.textColor = new Color(0.75f, 0.76f, 0.74f);
             _header = new GUIStyle(_label) { fontSize = F(16), fontStyle = FontStyle.Bold };
             _header.normal.textColor = new Color(0.85f, 0.72f, 0.45f);
-            _big = new GUIStyle(_label) { fontSize = F(34), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            _big = new GUIStyle(_label) { clipping = TextClipping.Overflow, fontSize = F(34), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             _big.normal.textColor = new Color(1f, 0.92f, 0.7f);
 
             _button = HudArt.Button(new GUIStyle(GUI.skin.button) { fontSize = F(24), alignment = TextAnchor.MiddleCenter });
@@ -426,10 +426,11 @@ namespace PJ1.Presentation
             by += bh + gap;
             if (GUI.Button(new Rect(x, by, bw, bh), Lang.T("게임 시작"), _button)) Go(Page.Setup);
             float half = (bw - gap) / 2f;
-            if (GUI.Button(new Rect(x, by + (bh + gap), half, bh), Lang.T("병종 스킨"), _button)) Go(Page.Skins);
-            if (GUI.Button(new Rect(x + half + gap, by + (bh + gap), half, bh), Lang.T("도전과제"), _button)) Go(Page.Achievements);
-            if (GUI.Button(new Rect(x, by + 2 * (bh + gap), half, bh), Lang.T("옵션"), _button)) OptionsMenu.Toggle();
-            if (GUI.Button(new Rect(x + half + gap, by + 2 * (bh + gap), half, bh), Lang.T("만든 이"), _button)) Go(Page.Credits);
+            GUIStyle Narrow(string text) => HudArt.Fit(_button, text, half - 20 * S);   // 영어는 길어 반 너비 단추에서 글자를 줄인다
+            if (GUI.Button(new Rect(x, by + (bh + gap), half, bh), Lang.T("병종 스킨"), Narrow(Lang.T("병종 스킨")))) Go(Page.Skins);
+            if (GUI.Button(new Rect(x + half + gap, by + (bh + gap), half, bh), Lang.T("도전과제"), Narrow(Lang.T("도전과제")))) Go(Page.Achievements);
+            if (GUI.Button(new Rect(x, by + 2 * (bh + gap), half, bh), Lang.T("옵션"), Narrow(Lang.T("옵션")))) OptionsMenu.Toggle();
+            if (GUI.Button(new Rect(x + half + gap, by + 2 * (bh + gap), half, bh), Lang.T("만든 이"), Narrow(Lang.T("만든 이")))) Go(Page.Credits);
             if (GUI.Button(new Rect(x, by + 3 * (bh + gap), bw, bh), Lang.T("종료"), _button)) Quit();
         }
 
@@ -623,7 +624,8 @@ namespace PJ1.Presentation
             GUI.enabled = value > min;
             if (GUI.Button(new Rect(ax, r.y + 8 * S, aw, r.height - 16 * S), "◀", _arrow)) value--;
             GUI.enabled = true;
-            GUI.Label(new Rect(ax + aw, r.y, vw, r.height), text(value), new GUIStyle(_label) { alignment = TextAnchor.MiddleCenter });
+            string shown = text(value);
+            GUI.Label(new Rect(ax + aw, r.y, vw, r.height), shown, HudArt.Fit(new GUIStyle(_label) { alignment = TextAnchor.MiddleCenter, wordWrap = false }, shown, vw));
             GUI.enabled = value < max;
             if (GUI.Button(new Rect(ax + aw + vw, r.y + 8 * S, aw, r.height - 16 * S), "▶", _arrow)) value++;
             GUI.enabled = true;
@@ -652,8 +654,10 @@ namespace PJ1.Presentation
         private void DrawSkins(float w, float h)
         {
             float m = 40 * S;
-            GUI.Label(new Rect(m, 20 * S, w, 60 * S), Lang.T("병종 스킨"), new GUIStyle(_big) { alignment = TextAnchor.MiddleLeft });
-            GUI.Label(new Rect(m + 200 * S, 28 * S, w, 50 * S), Lang.T("내 팀 병종의 모양을 부위별로 고릅니다. 갑옷은 병종의 갑옷 무게 안에서만 고를 수 있고, 팀 색은 항상 남습니다. 바꾼 모양은 저절로 저장됩니다."), _small);
+            var heading = new GUIStyle(_big) { alignment = TextAnchor.MiddleLeft };
+            GUI.Label(new Rect(m, 20 * S, w, 60 * S), Lang.T("병종 스킨"), heading);
+            float noteX = m + Mathf.Max(200 * S, heading.CalcSize(new GUIContent(Lang.T("병종 스킨"))).x + 24 * S);   // 제목이 긴 언어에서도 겹치지 않게
+            GUI.Label(new Rect(noteX, 28 * S, w - noteX - m, 50 * S), Lang.T("내 팀 병종의 모양을 부위별로 고릅니다. 갑옷은 병종의 갑옷 무게 안에서만 고를 수 있고, 팀 색은 항상 남습니다. 바꾼 모양은 저절로 저장됩니다."), _small);
 
             // 왼쪽: 병종 목록
             var list = new Rect(m, 90 * S, 300 * S, h - 190 * S);

@@ -136,6 +136,27 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 영어_건설_단추는_짧은_말이고_그림도_찾는다()
+        {
+            Assert.AreEqual("사령부", BuildingCatalog.CommandCenter.ButtonName);
+            Lang.Use(Language.English);
+            Assert.AreEqual("HQ", BuildingCatalog.CommandCenter.ButtonName);
+            Assert.AreEqual("Headquarters", BuildingCatalog.CommandCenter.Name, "단추 밖에서는 긴 이름");
+            foreach (var b in BuildingCatalog.All)
+            {
+                Assert.That(b.ButtonName.Length, Is.LessThanOrEqualTo(10), b.ButtonName);
+                Assert.IsNotNull(HudIcons.ForPanelLabel(b.ButtonName + "\n(C)"), b.ButtonName);
+            }
+            foreach (var t in UnitCatalog.All) Assert.That(t.ButtonName.Length, Is.LessThanOrEqualTo(12), t.ButtonName);   // 훈련 단추는 한 줄 3칸이라 건설 단추(4칸)보다 넓다 (1280x720 그림에서 Horse Archer 가 다 들어감)
+            Assert.AreEqual("Longbow", UnitCatalog.All.First(t => t.Name == "Longbowman").ButtonName);
+            Assert.IsNotNull(HudIcons.ForPanelLabel(Lang.F($"증설 {2}단계\n(U)")));
+            Assert.IsNotNull(HudIcons.ForPanelLabel(Lang.F($"편입 부대\n{"F1"}")));
+            Assert.IsNotNull(HudIcons.ForPanelLabel(Lang.F($"흙길\n({"R"})")));
+            Assert.IsNotNull(HudIcons.ForPanelLabel(Lang.F($"돌길\n({"T"})")));
+            Assert.AreEqual("Swordsman 100+Archer 100", SquadPreset.NameFor(new[] { new SquadSlot("swordsman", 100), new SquadSlot("archer", 100) }));
+        }
+
+        [Test]
         public void 언어를_고르는_차례()
         {
             string[] none = { "PJ1.exe" }, english = { "PJ1.exe", "-pj1lang", "en" };

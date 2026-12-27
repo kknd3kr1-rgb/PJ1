@@ -65,7 +65,7 @@ Command squads, not single soldiers.
 [*][b]Squad command[/b]: Lead up to nine squads of up to 200 soldiers. Choose from seven formations, including the square, the wedge and the crane wing.
 [*][b]Terrain as a weapon[/b]: Troops on high ground hit harder, and archers there shoot farther. Forests shield you from arrows, and a narrow gorge lets a few hold off many.
 [*][b]Supply lines that can be cut[/b]: Extend your supply range with a chain of storehouses. Carts bring food to squads that march beyond it. Destroy enemy carts to take their food.
-[*][b]Fortresses and sieges[/b]: Build fortresses on high mountains and walled strongholds around farms on the plains. Break them with rams and catapults, or capture one left undefended.
+[*][b]Fortresses and sieges[/b]: Build fortresses on high mountains and walled citadels around farms on the plains. Break them with rams and catapults, or capture one left undefended.
 [*][b]Scouting that matters[/b]: Send scouts to explore the land and track the enemy. Hunt down enemy scouts to leave your rivals blind.
 [*][b]Units that counter each other[/b]: Eleven combat unit types, each with strengths and weaknesses. Stop charges with spearmen, run down archers with cavalry, and crack heavy armor with hammermen.
 [/list]

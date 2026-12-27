@@ -259,7 +259,7 @@ namespace PJ1.Presentation
             if (_title != null && Mathf.Approximately(_styleScale, scale)) return;
             _styleScale = scale;
             var baseStyle = GUI.skin.label;
-            _title = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(15f * scale), alignment = TextAnchor.UpperRight, richText = false, fontStyle = FontStyle.Bold, clipping = TextClipping.Overflow };
+            _title = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(15f * scale), alignment = TextAnchor.UpperRight, richText = false, wordWrap = false, fontStyle = FontStyle.Bold, clipping = TextClipping.Overflow };
             _title.normal.textColor = new Color(1f, 0.92f, 0.7f);
             _count = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(14f * scale), alignment = TextAnchor.MiddleCenter, richText = false, fontStyle = FontStyle.Bold, clipping = TextClipping.Overflow };
             _count.normal.textColor = new Color(0.95f, 0.95f, 0.9f);

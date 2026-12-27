@@ -1130,7 +1130,7 @@ namespace PJ1.Presentation
                 foreach (var u in waitingUnits) if (Field.TypeOf(u) is UnitType t) waitCounts[t.Key] = waitCounts.TryGetValue(t.Key, out int k) ? k + 1 : 1;
                 _waitCard = new SquadCard
                 {
-                    Title = Lang.T("대기"), Lead = SquadCardMath.Lead(waitCounts), Count = waitingUnits.Count, Health = -1f, Food = -1f,
+                    Title = Lang.T("대기", "card"), Lead = SquadCardMath.Lead(waitCounts), Count = waitingUnits.Count, Health = -1f, Food = -1f,
                     Selected = waitingUnits.Count > 0 && waitingUnits.All(_cardSelected.Contains),
                 };
             }
@@ -1324,7 +1324,7 @@ namespace PJ1.Presentation
                 bool pressed = GUI.Button(cell, GUIContent.none, _button);
                 float icon = cell.height - 6f * Scale;
                 GUI.DrawTexture(new Rect(cell.x + 3f * Scale, cell.y + 3f * Scale, icon, icon), FormationIcons.Of(kinds[i]), ScaleMode.ScaleToFit);
-                HudTip.FitLabel(new Rect(cell.x + icon + 5f * Scale, cell.y, cell.width - icon - 7f * Scale, cell.height), Formation.Name(kinds[i]), _buttonCaption);
+                HudTip.FitLabel(new Rect(cell.x + icon + 5f * Scale, cell.y, cell.width - icon - 7f * Scale, cell.height), Formation.ButtonName(kinds[i]), _buttonCaption);
                 if (pressed)
                 {
                     Field.ApplyFormation(_game.PlayerTeam, Selection.Selected, kinds[i]);
@@ -1458,7 +1458,7 @@ namespace PJ1.Presentation
                     if (scouts.TrainingLevel < ScoutRules.MaxTrainingLevel)
                     {
                         int next = scouts.TrainingLevel + 1;
-                        list.Add((Lang.F($"정찰 훈련 {next}단계\n(E)"), Field.ScoutTrainingPending(_game.PlayerTeam), ResearchScoutTraining,
+                        list.Add((Lang.F($"정찰 훈련 {next}\n(E)"), Field.ScoutTrainingPending(_game.PlayerTeam), ResearchScoutTraining,
                             new HudTip(Lang.F($"정찰 훈련 {next}단계"), "E").WithCost(ScoutRules.TrainingCost(next))
                                 .Line(Lang.F($"연구 시간 {ScoutRules.TrainingSeconds(next):0}초"))
                                 .Line(Lang.F($"정찰대 팀당 인원 {scouts.Cap} → {ScoutRules.CapFor(next)}명 (진영 전체, 사령부가 부서져도 남음)"))));
@@ -1469,7 +1469,7 @@ namespace PJ1.Presentation
                     for (int i = 0; i < trained.Length; i++)
                     {
                         var t = trained[i];
-                        list.Add(($"{t.Name}\n({i + 1})", false, () => Train(t), HudTip.ForUnit(t, (i + 1).ToString())));
+                        list.Add(($"{t.ButtonName}\n({i + 1})", false, () => Train(t), HudTip.ForUnit(t, (i + 1).ToString())));
                     }
                     if (b.Kind == BuildingKind.Barracks)
                     {
@@ -1506,7 +1506,7 @@ namespace PJ1.Presentation
                 {
                     string key = KeyBindings.BuildKey(k) is { } bound ? KeyBindings.Label(bound) : null;
                     var type = BuildingCatalog.Of(k);
-                    list.Add(($"{type.Name}\n({key})", _pending == Pending.Build && _buildKind == k, () => BeginBuild(k), HudTip.ForBuilding(type, key)));
+                    list.Add(($"{type.ButtonName}\n({key})", _pending == Pending.Build && _buildKind == k, () => BeginBuild(k), HudTip.ForBuilding(type, key)));
                 }
                 string dirt = KeyBindings.Label(GameKey.DirtRoad), paved = KeyBindings.Label(GameKey.PavedRoad), bridge = KeyBindings.Label(GameKey.Bridge);
                 list.Add((Lang.F($"흙길\n({dirt})"), _pending == Pending.Road && _roadKind == TerrainType.DirtRoad, () => BeginRoad(TerrainType.DirtRoad),

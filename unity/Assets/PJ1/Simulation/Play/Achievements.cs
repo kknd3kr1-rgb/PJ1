@@ -114,7 +114,7 @@ namespace PJ1.Simulation
 
             // 경제
             new Achievement("BREADBASKET", "들판의 곡창", $"성채 하나의 목책 안에 밭 {AchievementRules.FarmsInFort}개를 둔다.",
-                "Breadbasket", $"Have {AchievementRules.FarmsInFort} farms inside the palisade of one stronghold.",
+                "Breadbasket", $"Have {AchievementRules.FarmsInFort} farms inside the palisade of one citadel.",
                 f => f.MainGame && f.FarmsInOneFort >= AchievementRules.FarmsInFort),
             new Achievement("HONED_TO_PERFECTION", "갈고닦은 군대", "한 판에서 보병·기병·궁병 연구를 모두 마친다.",
                 "Honed to Perfection", "Complete all infantry, cavalry and archer research in one game.",

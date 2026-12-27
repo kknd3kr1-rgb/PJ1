@@ -81,7 +81,7 @@ namespace PJ1.Presentation
 
         // ── 그리기 ──
 
-        static GUIStyle _title, _body;
+        static GUIStyle _title, _body, _cost;
         static Texture2D _white;
 
         /// <summary>
@@ -127,7 +127,7 @@ namespace PJ1.Presentation
                 if (tip.CostSuffix != null)
                 {
                     var size = _body.CalcSize(new GUIContent(tip.CostSuffix));
-                    GUI.Label(new Rect(cx, cy + 1f * scale, size.x, icon), tip.CostSuffix, _body);
+                    GUI.Label(new Rect(cx, cy + 1f * scale, size.x, icon), tip.CostSuffix, _cost);
                     cx += size.x + 4f * scale;
                 }
                 bool any = false;
@@ -138,13 +138,13 @@ namespace PJ1.Presentation
                     GUI.DrawTexture(new Rect(cx, cy + 1f * scale, icon, icon), tex);
                     string text = need > have ? $"<color=#ff7060>{need:0}</color>" : $"{need:0}";
                     var size = _body.CalcSize(new GUIContent($"{need:0}"));
-                    GUI.Label(new Rect(cx + icon + 3f * scale, cy + 1f * scale, size.x + 4f, icon), text, _body);
+                    GUI.Label(new Rect(cx + icon + 3f * scale, cy + 1f * scale, size.x + 4f, icon), text, _cost);
                     cx += icon + size.x + 14f * scale;
                 }
                 Part(HudIcons.Food, c.Food, economy?.Food ?? float.MaxValue);
                 Part(HudIcons.Wood, c.Wood, economy?.Wood ?? float.MaxValue);
                 Part(HudIcons.Stone, c.Stone, economy?.Stone ?? float.MaxValue);
-                if (!any) GUI.Label(new Rect(cx, cy + 1f * scale, inner, icon), Lang.T("비용 없음"), _body);
+                if (!any) GUI.Label(new Rect(cx, cy + 1f * scale, inner, icon), Lang.T("비용 없음"), _cost);
                 cy += costH;
             }
             for (int i = 0; i < tip.Lines.Count; i++)
@@ -164,6 +164,7 @@ namespace PJ1.Presentation
             _title.normal.textColor = new Color(1f, 0.93f, 0.75f);
             _body = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(14f * scale), richText = true, wordWrap = true };
             _body.normal.textColor = new Color(0.88f, 0.88f, 0.84f);
+            _cost = new GUIStyle(_body) { wordWrap = false, alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Overflow };   // 비용 줄은 칸이 낮아 작은 화면에서 숫자 아래가 잘렸다
         }
     }
 }

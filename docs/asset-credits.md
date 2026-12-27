@@ -25,6 +25,6 @@ Steam 출시 전에 이 목록의 라이선스를 다시 확인한다. 새 외�
 | Steamworks.NET 2025.165.0 (스팀 연결 코드, https://github.com/rlabrecque/Steamworks.NET , 커밋 ea51b029, 2026-12-26 받음, 유니티 패키지로 넣음) | **MIT**, Copyright (c) 2013-2022 Riley Labrecque. 저작권 줄과 허가 문구 전체를 게임과 함께 배포해야 함 |
 | `steam_api64.dll` (위 묶음에 든 스팀 SDK 1.65 파일) | **밸브 소유, MIT 아님.** 스팀 파트너 약관을 따름 → 등록 때 배포 조건 확인. 밸브 디지털 서명 유효함을 확인 (2026-12-26) |
 | Terrain Tiles (양평 높이 자료) | **출처 표기 필요**: Mapzen, "SRTM terrain data courtesy of the U.S. Geological Survey" |
-| OpenGameArt 풀 무늬(terrain_grass)·땅 무늬(terrain_detail) | 페이지가 자동 접속을 막아(403) **다시 확인하지 못함**. 받을 때(2026-12-14) 기록은 CC0. 지금도 지형에 쓰므로 출시 전에 사람이 페이지를 열어 확인한다 |
+| OpenGameArt 풀 무늬(terrain_grass)·땅 무늬(terrain_detail) | 두 페이지를 브라우저로 열어 **CC0** 다시 확인 (2026-12-27, 세션 7). 상업 게임에 쓸 수 있고 출처 표기는 의무가 아님. 풀 무늬: 작가 Cethiel, 따로 적은 표기 조건 없음. 땅 무늬: 작가 Drummyfish, 표기 칸에 "표기는 필요 없고, 적으려면 drummyfish 로" 라는 뜻으로 적혀 있음. 페이지에 dirt.png 로 보이는 파일의 실제 이름이 우리가 받은 dirt_9.png. "만든 이" 화면에 두 작가를 이미 적었으므로 바꿀 것 없음 |
 
 - 게임 안 표시: 첫 화면 "만든 이" (`Presentation/Menu/Credits.cs`). 위 두 의무 항목이 빠지지 않는지 `ScreenOptionsTests` 가 확인한다. 외부 파일을 더하거나 빼면 이 문서와 `Credits.cs` 를 함께 고친다.
