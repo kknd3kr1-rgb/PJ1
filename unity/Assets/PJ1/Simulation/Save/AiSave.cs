@@ -100,6 +100,9 @@ namespace PJ1.Simulation
                 w.Float(m.SeenAt);
                 w.Float2(m.At);
             });
+
+            // 주둔 풀기 (TeamAiFinish.cs, 저장 형식 15)
+            w.Bool(_garrisonsReleased);
         }
 
         internal static TeamAi LoadFrom(Battlefield world, SaveReader r)
@@ -181,6 +184,8 @@ namespace PJ1.Simulation
             SentriesSent = r.Int();
 
             r.Map(_enemyMemory, r.Ref, () => (r.Int(), r.Float(), r.Float2()));
+
+            _garrisonsReleased = r.Bool();
         }
     }
 

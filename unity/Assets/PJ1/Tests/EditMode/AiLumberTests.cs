@@ -22,6 +22,14 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 벌목장_한도는_병영_수에_2를_더하고_6에서_멈춘다()
+        {
+            // 안 A (기획 2026-12-28): 병영 수 + 2, 상한 6 (전에는 + 1, 상한 4)
+            Assert.That(TeamAi.MaxLumberCamps, Is.EqualTo(6));
+            Assert.That(Enumerable.Range(0, 7).Select(TeamAi.LumberCampTarget), Is.EqualTo(new[] { 2, 3, 4, 5, 6, 6, 6 }));
+        }
+
+        [Test]
         public void 벌목장은_나무_없이_짓는다()
             => Assert.That(BuildingCatalog.LumberCamp.WoodCost, Is.EqualTo(0f));
 

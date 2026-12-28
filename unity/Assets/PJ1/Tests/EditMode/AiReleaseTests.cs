@@ -7,14 +7,32 @@ using Unity.Mathematics;
 
 namespace PJ1.Tests
 {
-    /// <summary>주둔 풀기 (기획 안 (나) 2026-12-27, TeamAiFinish.cs, 기본 끔): 넉넉히 이기면 요충지·전선 수비대를 절반으로.</summary>
+    /// <summary>주둔 풀기 (기획 안 (나) 2026-12-27, TeamAiFinish.cs, 2026-12-28 기본 켬): 넉넉히 이기면 요충지·전선 수비대를 절반으로.</summary>
     public class AiReleaseTests
     {
         static readonly float2 Home = new float2(-120, 0);
         static readonly float2 Point = new float2(-60, 30);
 
         [TearDown]
-        public void Restore() => TeamAi.ReleaseGarrisonsWhenWinning = false;
+        public void Restore() => TeamAi.ReleaseGarrisonsWhenWinning = true;
+
+        [Test]
+        public void 기본으로_켜져_있다() => Assert.IsTrue(TeamAi.ReleaseGarrisonsWhenWinning, "2026-12-28 기획 결정");
+
+        /// <summary>풀어 둔 상태가 저장·불러오기를 지나도 남는다: 1.3배~2배 사이에서는 앞 상태를 따르므로, 잃으면 불러온 AI 가 수비대를 다시 채운다.</summary>
+        [Test]
+        public void 풀어_둔_상태는_저장했다_불러와도_남는다()
+        {
+            var field = typeof(TeamAi).GetField("_garrisonsReleased", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            using var original = new PlaySession(new PlaySession.Options { Seed = 7, Teams = 2, MapCells = 200, UnitsPerTeam = 0 });
+            Assert.That(original.Ais.Count, Is.GreaterThan(0));
+            field.SetValue(original.Ais[0], true);
+            using var loaded = SaveGame.Load(SaveGame.Save(original));
+            Assert.IsTrue((bool)field.GetValue(loaded.Ais[0]), "풀어 둔 상태");
+            field.SetValue(loaded.Ais[0], false);
+            using var again = SaveGame.Load(SaveGame.Save(loaded));
+            Assert.IsFalse((bool)field.GetValue(again.Ais[0]), "채운 상태도 그대로");
+        }
 
         [Test]
         public void 두_배면_풀고_1점3배_아래면_다시_채우고_그_사이는_그대로()

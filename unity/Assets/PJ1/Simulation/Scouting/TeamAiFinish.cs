@@ -41,18 +41,17 @@ namespace PJ1.Simulation
             return known;
         }
 
-        // ── 주둔 풀기 (기획 안 (나) 2026-12-27, 기본 끔: 테스트2 측정 뒤 켤지 정함) ──
+        // ── 주둔 풀기 (기획 안 (나) 2026-12-27, 2026-12-28 기본 켬: 테스트2 4판에서 안 끝난 판 1 → 0, 4판 중 3판이 짧아짐) ──
 
         /// <summary>
         /// 켜면: 첫 공격 뒤·쉬움 아님·우리 전투 병력 ≥ 아는 적 × <see cref="FinishRatio"/> 이면 요충지·전선 저장소 수비대를 절반으로 줄여
         /// 남는 병력을 본대에 합친다. 아는 적 × <see cref="HardAttackRatio"/>(1.3) 아래로 떨어지면 다시 다 채운다 (그 사이는 앞의 상태 그대로).
         /// 산성·파수·본진 방어는 그대로.
         /// </summary>
-        public static bool ReleaseGarrisonsWhenWinning = false;
+        public static bool ReleaseGarrisonsWhenWinning = true;
 
         /// <summary>
-        /// 지금 수비대를 절반으로 줄인 때인지. 저장하지 않는다 (SaveLoadTests AiNotSaved) — 불러오면 다음 판단에서 다시 정한다.
-        /// 끈 동안(기본)에는 늘 false. 켜기로 정하면 저장 형식에 넣는다.
+        /// 지금 수비대를 절반으로 줄인 때인지. 앞 상태에 따라 답이 갈리므로(1.3배~2배 사이는 그대로) 저장한다 (저장 형식 15).
         /// </summary>
         bool _garrisonsReleased;
 

@@ -41,7 +41,44 @@ namespace PJ1.Simulation
         public const int MaxPlainForts = 1;
         public const int MinPlainFortFarms = 2;
 
-        public const int MaxLumberCamps = 4;
+        /// <summary>벌목장 상한 (나무 부족 줄이기 안 A, 기획 2026-12-28: 4 → 6).</summary>
+        public const int MaxLumberCamps = 6;
+
+        /// <summary>지을 벌목장 수의 한도: 병영 수 + 2, 상한 <see cref="MaxLumberCamps"/> (안 A, 기획 2026-12-28. 전에는 병영 수 + 1, 상한 4).</summary>
+        public static int LumberCampTarget(int barracks) => math.min(2 + barracks, MaxLumberCamps);
+
+        /// <summary>차례 병종을 못 산 까닭 (측정 칸).</summary>
+        public enum TurnMiss { Wood, Stone, Kept, Food }
+
+        /// <summary>
+        /// 병종 type 을 지금 못 사는 까닭. 살 수 있으면 null. 차례: 식량(남길 몫 <see cref="ArmyFoodReserve"/> 포함) → 나무 → 돌 → 건물 몫(나무·돌은 있는데 못 지은 건물 몫을 남기면 모자람). 측정에만 쓴다.
+        /// </summary>
+        public static TurnMiss? MissOf(UnitType type, float food, float wood, float stone, float woodKept, float stoneKept)
+        {
+            var c = EconomyRules.BatchPrice(type);
+            if (food < c.Food + ArmyFoodReserve) return TurnMiss.Food;
+            if (wood < c.Wood) return TurnMiss.Wood;
+            if (stone < c.Stone) return TurnMiss.Stone;
+            if ((c.Wood > 0f && wood - c.Wood < woodKept) || (c.Stone > 0f && stone - c.Stone < stoneKept)) return TurnMiss.Kept;
+            return null;
+        }
+
+        // 측정 칸 (저장 안 함, 배열이라 저장 시험은 길이만 비교): 병종 번호 × 4 + 까닭. 판단·건물마다 차례 병종을 못 살 때 한 번씩 센다
+        readonly int[] _turnMisses = new int[UnitCatalog.All.Count * 4];
+
+        /// <summary>차례 병종 type 을 까닭 why 로 못 산 횟수 (판단·건물마다 센 수, 측정 칸용).</summary>
+        public int TurnMissesOf(UnitType type, TurnMiss why) => type.Id >= 0 && type.Id < UnitCatalog.All.Count ? _turnMisses[type.Id * 4 + (int)why] : 0;
+
+        /// <summary>까닭 why 로 차례 병종을 못 산 횟수 (모든 병종).</summary>
+        public int TurnMisses(TurnMiss why) { int n = 0; for (int i = (int)why; i < _turnMisses.Length; i += 4) n += _turnMisses[i]; return n; }
+
+        // 병종별 훈련 수 (측정 칸용, 저장 안 함, 번호 = UnitType.Id). 정찰병 포함, 묶음 하나를 1 로 센다
+        readonly int[] _trainedByType = new int[UnitCatalog.All.Count];
+
+        /// <summary>이 병종을 훈련 맡긴 수 (묶음 단위, 측정 칸용).</summary>
+        public int TrainedOf(UnitType type) => type.Id >= 0 && type.Id < _trainedByType.Length ? _trainedByType[type.Id] : 0;
+
+        void CountTrained(UnitType type) { if (type.Id >= 0 && type.Id < _trainedByType.Length) _trainedByType[type.Id]++; }
 
         /// <summary>벌목장이 이보다 적으면(부서져서) 초반이 끝난 뒤에도 밭·숙소보다 먼저 다시 짓는다.</summary>
         public const int MinLumberCamps = 3;
@@ -241,7 +278,7 @@ namespace PJ1.Simulation
         {
             var stable = buildings.Where(b => b.Info.Kind == BuildingKind.Stable && b.Info.Complete && _world.QueueLength(b.Entity) == 0).Select(b => b.Entity).FirstOrDefault();
             if (stable == Entity.Null || _world.UnitsOf(Team).Count(_world.IsScoutUnit) >= MinScouts) return;
-            if (_world.Train(stable, UnitCatalog.Scout) == TrainResult.Ok) UnitsTrained++;
+            if (_world.Train(stable, UnitCatalog.Scout) == TrainResult.Ok) { UnitsTrained++; CountTrained(UnitCatalog.Scout); }
         }
 
         /// <summary>한 종류 건물마다 대기열이 비면 병종을 차례대로 하나씩 훈련한다. 식량이 모자라 기다려야 하면 false (다른 건물도 쓰지 않고 모은다).</summary>
@@ -252,6 +289,9 @@ namespace PJ1.Simulation
                 if (b.Info.Kind != kind || !b.Info.Complete || _world.QueueLength(b.Entity) >= QueueDepth) continue;
                 // 어려움 이상: 짝수 칸 = 상성, 홀수 칸 = 차례. 차례는 index / 2 로 세어 상성이 늘 차례의 같은 자리(창병·궁병)를 덮지 않게 (세션 6 검토, 기획 2026-12-28)
                 var type = HardLike ? order[index / 2 % order.Length] : order[index % order.Length];
+                // 지금 차례 병종을 못 사는 까닭을 센다 (측정만, 동작은 그대로)
+                if (MissOf(type, economy.Food, economy.Wood, economy.Stone, woodKept, stoneKept) is TurnMiss why && type.Id >= 0 && type.Id < UnitCatalog.All.Count)
+                    _turnMisses[type.Id * 4 + (int)why]++;
                 bool counterSlot = HardLike && index % 2 == 0;
                 var counter = counterSlot ? CounterPick(order) : null;   // 어려움: 두 번에 한 번은 아는 적에 맞춘 병종 (TeamAiCounter.cs)
                 if (counter != null) type = counter;
@@ -268,6 +308,7 @@ namespace PJ1.Simulation
                 {
                     index++;
                     UnitsTrained++;
+                    CountTrained(type);
                     if (counterSlot) CounterSlots++;
                     if (type == counter) CounterTrains++;
                 }
@@ -337,7 +378,7 @@ namespace PJ1.Simulation
             if (economy.Food >= economy.Capacity * 0.9f && stores < MaxStorehouses && Site(BuildingKind.Storehouse)) return BuildingKind.Storehouse;
             if (barracks >= BarracksBeforeStable && Count(BuildingKind.Stable) < MaxStables && Site(BuildingKind.Stable)) return BuildingKind.Stable;
             if (farms < 2 + 3 * barracks && farms < MaxFarms && Site(BuildingKind.Farm)) return BuildingKind.Farm;
-            if (lumber < math.min(1 + barracks, MaxLumberCamps) && Site(BuildingKind.LumberCamp)) return BuildingKind.LumberCamp;
+            if (lumber < LumberCampTarget(barracks) && Site(BuildingKind.LumberCamp)) return BuildingKind.LumberCamp;
             if (barracks < BarracksLimit && Site(BuildingKind.Barracks)) return BuildingKind.Barracks;
             if (quarries < MaxQuarries && Site(BuildingKind.Quarry)) return BuildingKind.Quarry;
             if (lodges < EconomyRules.MaxLodges && Site(BuildingKind.Lodge)) return BuildingKind.Lodge;

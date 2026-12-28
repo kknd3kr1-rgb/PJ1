@@ -858,7 +858,7 @@ namespace PJ1.Simulation
             ["성은 투석기로 깬다"] = "Break fortifications with Catapults",
             ["투석기 앞에는 병사를 둔다"] = "Keep soldiers in front of your Catapults",
             ["지키는 적이 없으면 성을 빼앗을 수 있다"] = "With no defenders left, you can capture it",
-            ["평지의 성채에는 충차도 좋습니다."] = "Rams also work well against a Citadel on flat ground.",
+            ["평지의 성채는 충차로도 깬다"] = "Rams can also break a Citadel on flat ground",
             ["다음 미션"] = "Next Mission",
             ["다시 하기"] = "Retry",
             ["배운 것"] = "What You Learned",

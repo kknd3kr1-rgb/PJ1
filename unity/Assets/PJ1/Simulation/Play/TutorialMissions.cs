@@ -65,7 +65,7 @@ namespace PJ1.Simulation
         public static string Minutes(int mission) => mission switch { 1 => "5", 2 => "6~7", 3 => "7~8", _ => "6~8" };
 
         /// <summary>이겼을 때 덧붙일 도움말 (없으면 null).</summary>
-        public static string Tip(int mission) => mission == 4 ? Lang.T("평지의 성채에는 충차도 좋습니다.") : null;
+        public static string Tip(int mission) => mission == 4 ? Lang.T("평지의 성채는 충차로도 깬다") : null;
 
         /// <summary>단계 수.</summary>
         public static int StepCount(int mission) => mission switch { 1 => 8, 2 => 7, 3 => 5, _ => 5 };

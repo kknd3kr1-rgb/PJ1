@@ -14,7 +14,7 @@ namespace PJ1.Tests
     /// <summary>
     /// 4팀 판 AI 측정 (2026-12-28 기획 TODO "4팀 판 AI 측정 도구", 평소에는 건너뜀). 2팀 측정 <see cref="BalanceMeasureAi"/> 는 건드리지 않는다.
     /// 실제 게임 모드 AI 4팀이 한 판을 끝까지(최대 <see cref="Minutes"/> 분) 싸우고, 팀마다 탈락한 차례·시각과 병력·보급 밖·주둔을 적는다.
-    /// 켜기: PJ1_SIMAI4=1. 시드 수 PJ1_SIMAI4_SEEDS (기본 3, 시드 4000 부터), 최대 분 PJ1_SIMAI4_MINUTES (기본 60),
+    /// 켜기: PJ1_SIMAI4=1. 시드 수 PJ1_SIMAI4_SEEDS (기본 3, 시드 4000 부터), 고른 시드만 돌리려면 PJ1_SIMAI4_SEED_LIST (예 "4003,4005,4006", 있으면 시드 수는 보지 않음), 최대 분 PJ1_SIMAI4_MINUTES (기본 60),
     /// 팀별 난이도 PJ1_SIMAI4_LEVELS (쉼표로 넷, 예 "보통,보통,어려움,쉬움" 또는 "Normal,Normal,Hard,Easy", 기본 모두 보통).
     /// 난이도가 섞이면 판마다 자리를 한 칸씩 돌린다 (시드 g 는 g 칸 돌림). 결과: unity/Logs/balance-ai4.md (한 판 끝날 때마다 다시 씀)
     /// </summary>
@@ -38,6 +38,16 @@ namespace PJ1.Tests
                     if (p == Name(d) || string.Equals(p, d.ToString(), StringComparison.OrdinalIgnoreCase)) return d;
                 throw new ArgumentException($"모르는 난이도: {p}");
             }).ToArray();
+        }
+
+        /// <summary>돌릴 시드들: 목록 글이 있으면 그 시드만 적은 차례로, 없으면 4000 부터 count 개. 숫자가 아니거나 겹치면 예외 (엉뚱한 판을 오래 돌리지 않게).</summary>
+        public static int[] ParseSeeds(string list, int count)
+        {
+            if (string.IsNullOrWhiteSpace(list)) return Enumerable.Range(4000, count).ToArray();
+            var seeds = list.Split(',').Select(s => int.TryParse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v)
+                ? v : throw new ArgumentException($"시드는 숫자를 쉼표로: {list}")).ToArray();
+            if (seeds.Distinct().Count() != seeds.Length) throw new ArgumentException($"같은 시드가 두 번: {list}");
+            return seeds;
         }
 
         /// <summary>자리를 shift 칸 돌린 난이도 (팀 t 는 levels[(t + shift) % 4]).</summary>
@@ -147,7 +157,9 @@ namespace PJ1.Tests
         public IEnumerator 네_팀_판()
         {
             if (Environment.GetEnvironmentVariable("PJ1_SIMAI4") != "1") yield break;
-            int seeds = int.TryParse(Environment.GetEnvironmentVariable("PJ1_SIMAI4_SEEDS"), out int v) && v > 0 ? v : 3;
+            int count = int.TryParse(Environment.GetEnvironmentVariable("PJ1_SIMAI4_SEEDS"), out int v) && v > 0 ? v : 3;
+            var seedList = ParseSeeds(Environment.GetEnvironmentVariable("PJ1_SIMAI4_SEED_LIST"), count);
+            int seeds = seedList.Length;
             var levels = ParseLevels(Environment.GetEnvironmentVariable("PJ1_SIMAI4_LEVELS"));
             bool mixed = levels.Distinct().Count() > 1;
             int ticksPerMinute = (int)Math.Round(60f / SimTime.TickSeconds);
@@ -155,7 +167,7 @@ namespace PJ1.Tests
             var teams = new StringBuilder(Game.Header);
             for (int g = 0; g < seeds; g++)
             {
-                int seed = 4000 + g, shift = mixed ? g % Teams : 0;
+                int seed = seedList[g], shift = mixed ? g % Teams : 0;
                 using var game = new Game(seed, Seats(levels, shift));
                 while (game.Tick < Minutes * ticksPerMinute && !game.Field.GameOver)
                 {
@@ -192,6 +204,15 @@ namespace PJ1.Tests
             Assert.Throws<ArgumentException>(() => ParseLevels("보통,보통,보통,아주 쉬움"));
             var l = new[] { AiDifficulty.Easy, AiDifficulty.Normal, AiDifficulty.Hard, AiDifficulty.VeryHard };
             Assert.That(Seats(l, 1), Is.EqualTo(new[] { AiDifficulty.Normal, AiDifficulty.Hard, AiDifficulty.VeryHard, AiDifficulty.Easy }));
+        }
+
+        [Test]
+        public void 시드_목록이_있으면_그_시드만_적은_차례로_돌린다()
+        {
+            Assert.That(ParseSeeds(null, 3), Is.EqualTo(new[] { 4000, 4001, 4002 }));
+            Assert.That(ParseSeeds("4003, 4005,4036", 3), Is.EqualTo(new[] { 4003, 4005, 4036 }));
+            Assert.Throws<ArgumentException>(() => ParseSeeds("4003,,4005", 3));
+            Assert.Throws<ArgumentException>(() => ParseSeeds("4003,4003", 3));
         }
 
         [Test]
