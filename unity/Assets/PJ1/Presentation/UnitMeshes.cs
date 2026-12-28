@@ -396,16 +396,18 @@ namespace PJ1.Presentation
                 }
             }
 
-            /// <summary>정찰병 등에 진 작은 깃발: 장대 + 팀 색 제비꼬리 깃. 깃이 앞뒤로 놓여 옆에서 넓게 보이고, 가로 천 하나를 더해 앞뒤에서도 보인다.</summary>
+            /// <summary>정찰병 등에 진 작은 깃발: 장대 + 팀 색 제비꼬리 깃. 깃이 앞뒤로 놓여 옆에서 넓게 보이고, 가로 천 하나를 더해 앞뒤에서도 보인다.
+            /// 깃 길이는 사용자 결정(2026-12-28 "더 작게")으로 처음의 약 2/3 (넓이는 절반 아래).</summary>
             private void Pennant()
             {
                 _local = Matrix4x4.identity;
                 _localBone = HumanBone(_d.Bone("chest"));
-                float t = _lod == 0 ? 0.035f : _lod == 1 ? 0.05f : 0.08f;
-                Vector3 foot = new(0.1f, 0.75f, -0.3f), top = new(0.1f, 2.28f, -0.4f);
+                float t = _lod == 0 ? 0.03f : _lod == 1 ? 0.04f : 0.06f;
+                Vector3 foot = new(0.1f, 0.75f, -0.3f), top = new(0.1f, 2.16f, -0.39f);
                 Bar(foot, top, t, Wood);
-                Vector3 P(float down, float back) => new(0.1f, 2.26f - down, -0.4f - back);
-                Vector3 S(float down, float side) => new(0.1f + side, 2.26f - down, -0.4f);
+                const float Size = 0.66f;
+                Vector3 P(float down, float back) => new(0.1f, 2.14f - down * Size, -0.39f - back * Size);
+                Vector3 S(float down, float side) => new(0.1f + side * Size, 2.14f - down * Size, -0.39f);
                 Quad(P(0, 0), P(0.5f, 0), P(0.4f, 0.4f), P(0.1f, 0.4f), Color.white, true);
                 Tri(P(0.1f, 0.4f), P(0.25f, 0.4f), P(0.04f, 0.72f), Color.white, true);
                 Tri(P(0.25f, 0.4f), P(0.4f, 0.4f), P(0.46f, 0.72f), Color.white, true);

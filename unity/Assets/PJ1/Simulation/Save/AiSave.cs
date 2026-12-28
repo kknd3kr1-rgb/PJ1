@@ -92,6 +92,14 @@ namespace PJ1.Simulation
             w.Bool(AllowSentries);
             w.Map(_sentries, w.Ref, w.Int);
             w.Int(SentriesSent);
+
+            // 상성 생산이 기억하는 본 적 병종 (TeamAiCounter.cs, 저장 형식 14)
+            w.Map(_enemyMemory, w.Ref, m =>
+            {
+                w.Int(m.TypeId);
+                w.Float(m.SeenAt);
+                w.Float2(m.At);
+            });
         }
 
         internal static TeamAi LoadFrom(Battlefield world, SaveReader r)
@@ -171,6 +179,8 @@ namespace PJ1.Simulation
             AllowSentries = r.Bool();
             r.Map(_sentries, r.Ref, r.Int);
             SentriesSent = r.Int();
+
+            r.Map(_enemyMemory, r.Ref, () => (r.Int(), r.Float(), r.Float2()));
         }
     }
 

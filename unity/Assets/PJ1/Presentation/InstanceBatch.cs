@@ -61,6 +61,7 @@ namespace PJ1.Presentation
                 layer = layer,
             };
             Graphics.RenderMeshPrimitives(rp, _mesh, 0, _count);
+            DrawTally.Add(_mesh, _count);
         }
 
         public void Dispose()
@@ -116,6 +117,7 @@ namespace PJ1.Presentation
                     receiveShadows = false,
                 };
                 Graphics.RenderMeshPrimitives(rp, _meshes[m], 0, n);
+                DrawTally.Add(_meshes[m], n);
             }
         }
 

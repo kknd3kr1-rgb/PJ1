@@ -146,6 +146,13 @@ namespace PJ1.EditorTools
             var tsv = new StringBuilder($"zoom\t{(fxToggle ? "softfx" : silToggle ? "silhouettes" : "props")}\tunits_drawn\tavg_ms\tmedian_ms\tmax_ms\tmin_ms\tdraw_calls\tbatches\ttris_M{(fxToggle ? "\tfx_update_ms\tfx_draw_ms\tfx_alive" : "")}\n");
             var summary = new StringBuilder();
             terrain.CheckChangesNow();
+            // -quality 0|1|2: 저장하지 않고 이 품질 단계로 잰다 (docs/graphics-quality.md)
+            if (int.TryParse(Arg("-quality", ""), out int quality))
+            {
+                camObject.tag = "MainCamera";   // GraphicsOptions.Apply 는 Camera.main 에 넣는다
+                GraphicsOptions.UseForNow(quality);
+                Debug.Log($"[ScenePerf] 품질 {GraphicsOptions.QualityNames[GraphicsOptions.Quality]} (유니티 단계 {QualitySettings.names[QualitySettings.GetQualityLevel()]})");
+            }
 
             // batchmode 에디터는 프레임이 넘어가지 않으면 Graphics.RenderMeshPrimitives 대기열이 비워지지 않고 쌓인다
             // → 한 장을 에디터 업데이트 한 번(EditorApplication.update)마다 그려 프레임을 넘긴다.
@@ -181,6 +188,7 @@ namespace PJ1.EditorTools
                         double sm = sw.Elapsed.TotalMilliseconds;
                         if (frame >= Warmup) { simMs += sm; simMax = System.Math.Max(simMax, sm); simTicks += n; dropped += game.Session.DroppedTime; }
                     }
+                    DrawTally.Reset();
                     Late(forest);
                     if (on || silToggle || fxToggle) Late(props);
                     Late(units);
@@ -207,7 +215,7 @@ namespace PJ1.EditorTools
                     samples.Sort();
                     double med = samples[samples.Count / 2];
                     tsv.Append($"{zoom}\t{(on ? 1 : 0)}\t{units.DrawnCount}\t{avg:F2}\t{med:F2}\t{max:F2}\t{min:F2}\t{dc}\t{bc}\t{tc / 1e6:F2}{(fxToggle ? $"\t{fxUpdate / Frames:F3}\t{fxDraw / Frames:F3}\t{fxAlive / Frames}" : "")}\n");
-                    string line = $"[ScenePerf] 줌 {zoom} {what} {(on ? "켬" : "끔")}: 평균 {avg:F2}ms · 중앙 {med:F2}ms · 최대 {max:F2}ms · 최소 {min:F2}ms, 그린 유닛 {units.DrawnCount} (LOD{units.Lod}), 그리기 호출 {dc} · 배치 {bc} · 삼각형 {tc / 1e6:F2}M (기록기 값은 직접 cam.Render 를 못 세어 참고만)";
+                    string line = $"[ScenePerf] 줌 {zoom} {what} {(on ? "켬" : "끔")}: 평균 {avg:F2}ms · 중앙 {med:F2}ms · 최대 {max:F2}ms · 최소 {min:F2}ms, 그린 유닛 {units.DrawnCount} (LOD{units.Lod}), 그리기 호출 {dc} · 배치 {bc} · 삼각형 {tc / 1e6:F2}M (기록기 값은 직접 cam.Render 를 못 세어 참고만) / 인스턴싱 그리기 {DrawTally.Calls}번 · 삼각형 {DrawTally.Triangles / 1e6:F2}M (땅 빼고)";
                     if (speed > 0f) line += $" / 속도 ×{speed}: 시뮬레이션 평균 {simMs / Frames:F2}ms · 최대 {simMax:F2}ms, 프레임당 {(double)simTicks / Frames:F2}틱, 버린 게임 시간 {dropped:F2}초, 게임 시간 {game.Session.GameTime:F1}초, 살아 있는 유닛 {field.Units().Count}";
                     if (fxToggle) line += $" / 효과만: 갱신 {fxUpdate / Frames:F3}ms · 그리기 준비 {fxDraw / Frames:F3}ms · 떠 있는 {(on ? "알" : "그림")} {fxAlive / Frames}개";
                     Debug.Log(line);

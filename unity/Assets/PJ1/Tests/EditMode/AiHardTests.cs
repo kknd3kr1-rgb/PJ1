@@ -53,6 +53,62 @@ namespace PJ1.Tests
             Assert.That(ai.CounterTrains, Is.EqualTo(hard ? 1 : 0), "두 번에 한 번만 상성 (망치병에는 궁병)");
         }
 
+        /// <summary>
+        /// 2026-12-28: 보이는 적만 세면 본대가 싸우지 않는 동안 상성이 꺼졌다 (테스트2 10판에서 훈련의 15%). 3분 안에 본 적은 기억으로 센다.
+        /// 잊는 것은 목격 기록과 같다: 마지막 자리를 다시 봤는데 없을 때 (안 보이는 곳에서 죽은 것은 모른다, 기획 "AI 는 시야를 속이지 않는다").
+        /// 시야는 RevealAll 로 켜고 끈다 (유닛·건물로 비추면 AI 명령·싸움이 끼어든다).
+        /// </summary>
+        [Test]
+        public void 시야에서_사라진_적도_기억하고_죽은_적은_그_자리를_다시_봐야_잊는다()
+        {
+            var field = new Battlefield(new TerrainMap(200, 100, 2f));
+            using var _ = field;
+            field.StartEconomy(0, food: 6000f, wood: 4000f, stone: 500f);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-120, 0));
+            field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(-100, 20));
+            var foes = Enumerable.Range(0, 6).Select(i => field.Spawn(UnitCatalog.Hammerman, 1, new float2(-80, i * 1.5f))).ToList();
+            var ai = new TeamAi(field, 0) { Difficulty = AiDifficulty.Hard, UseFog = true };
+            var vision = field.VisionOf(0);
+            void See(bool all) { vision.RevealAll = all; for (int i = 0; i < 30; i++) field.Tick(); }
+
+            See(false);
+            ai.Think();
+            Assert.That(ai.KnownEnemyCount, Is.EqualTo(6), "사령부 시야 안의 망치병 6기");
+            Assert.That((ai.CounterTrains, ai.CounterSlots), Is.EqualTo((1, 1)), "보이는 적으로 상성 한 번 (두 칸 중 한 칸)");
+
+            foreach (var f in foes)   // 살아서 시야 밖으로 떠난다: 마지막 자리는 여전히 보인다
+                field.EntityManager.SetComponentData(f, new Position { Value = field.PositionOf(f) + new float2(140f, 0f) });
+            See(false);
+            Assert.That(foes.All(f => !vision.IsVisible(field.PositionOf(f))), "떠난 적은 안 보임");
+            Assert.That(vision.IsVisible(new float2(-80, 0)), "마지막 자리는 보임");
+            ai.Think();
+            Assert.That(ai.KnownEnemyCount, Is.EqualTo(6), "살아서 떠난 적은 그 자리가 보여도 기억한다");
+
+            See(true);
+            ai.Think();
+            Assert.That(ai.KnownEnemyCount, Is.EqualTo(6), "새 자리에서 다시 봄");
+
+            See(false);
+            Assert.That(foes.All(f => !vision.IsVisible(field.PositionOf(f))), "이제 아무도 안 보임");
+            ai.Think();
+            Assert.That(ai.KnownEnemyCount, Is.EqualTo(6), "안 보여도 기억한 6기를 상성에 센다");
+
+            foreach (var f in foes)   // 안 보이는 곳에서 죽는다
+            {
+                var hp = field.EntityManager.GetComponentData<Health>(f);
+                hp.Value = 0f;
+                field.EntityManager.SetComponentData(f, hp);
+            }
+            for (int i = 0; i < 30; i++) field.Tick();
+            Assert.That(foes.All(f => !field.IsAlive(f)), "모두 죽음");
+            ai.Think();
+            Assert.That(ai.KnownEnemyCount, Is.EqualTo(6), "죽은 것을 못 봤으니 아직 기억한다");
+
+            See(true);
+            ai.Think();
+            Assert.That(ai.KnownEnemyCount, Is.EqualTo(0), "그 자리를 다시 보니 없어 잊는다");
+        }
+
         [Test]
         public void 아는_적이_없으면_차례대로_뽑는다()
         {

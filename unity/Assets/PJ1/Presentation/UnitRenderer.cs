@@ -147,6 +147,15 @@ namespace PJ1.Presentation
         /// <summary>이번 프레임에 쓴 LOD (0 가까이 ~ 2 멀리).</summary>
         public int Lod { get; private set; }
         private int _fogVersion = -1;
+        private const int FogCleared = -2;
+
+        /// <summary>그릴 때 쓸 칸 상태. 관전(-1)이거나 안개를 걷은 팀이면 none(길이 0 = 안개 없음)을 돌려준다.</summary>
+        public static NativeArray<byte>.ReadOnly SightCells(Battlefield field, int viewer, NativeArray<byte> none)
+        {
+            if (viewer < 0) return none.AsReadOnly();
+            var sight = field.VisionOf((byte)viewer);
+            return sight.RevealAll ? none.AsReadOnly() : sight.States;
+        }
 
         private TerrainRenderer _terrain;
         private RtsCameraController _camera;
@@ -329,7 +338,11 @@ namespace PJ1.Presentation
             if (ViewerTeam >= 0)
             {
                 var sight = field.VisionOf((byte)ViewerTeam);
-                if (sight.Version != _fogVersion) { _terrain.UpdateFog(sight.States); _fogVersion = sight.Version; }
+                if (sight.RevealAll)   // 안개를 걷은 판(연습 미션): 한 번만 걷는다. 다시 끄면 아래에서 새로 칠한다
+                {
+                    if (_fogVersion != FogCleared) { _terrain.ClearFog(); _fogVersion = FogCleared; }
+                }
+                else if (sight.Version != _fogVersion) { _terrain.UpdateFog(sight.States); _fogVersion = sight.Version; }
             }
 
             int total = _units.CalculateEntityCount();
@@ -399,7 +412,7 @@ namespace PJ1.Presentation
             float3 look = _camera.Camera.transform.forward;
             float flat = math.max(math.length(look.xz), 1e-3f);
             {
-                var vision = ViewerTeam >= 0 ? field.VisionOf((byte)ViewerTeam).States : _noVision.AsReadOnly();
+                var vision = SightCells(field, ViewerTeam, _noVision);
                 var positions = _units.ToComponentDataArray<Position>(Allocator.TempJob);
                 var starts = _units.ToComponentDataArray<TickStart>(Allocator.TempJob);
                 var teams = _units.ToComponentDataArray<Team>(Allocator.TempJob);
@@ -440,7 +453,7 @@ namespace PJ1.Presentation
             SilhouetteCount = count[1];
             count.Dispose();
             if (DrawnCount == 0) return;
-            Lod = ChooseLod(PixelsPerMeter(_camera.Camera), DrawnCount, Lod);
+            Lod = ChooseLod(PixelsPerMeter(_camera.Camera), DrawnCount, Lod, GraphicsOptions.Level);
             var center = new Vector3(view.center.x, 0, view.center.y);
             _batches[Lod].Draw(_sorted, DrawnCount, _starts, new Bounds(center, new Vector3(view.width, 40f, view.height)));
             _silhouettes[math.max(Lod, 1)].Draw(_silSorted, SilhouetteCount, _silStarts, new Bounds(center, new Vector3(view.width, 40f, view.height)));   // 가려진 유닛 (ESC 옵션창에서 끔)
@@ -536,11 +549,15 @@ namespace PJ1.Presentation
             cam != null && cam.orthographic ? cam.pixelHeight / (2f * cam.orthographicSize) : 10f;
 
         /// <summary>유닛 1m 의 픽셀 수와 그릴 유닛 수로 LOD 를 고른다. 앞 프레임 LOD(previous)가 더 간단했으면 유닛 수 상한을 <see cref="LodReturnRatio"/> 배로 낮춰 본다.</summary>
-        public static int ChooseLod(float pixelsPerMeter, int count, int previous)
+        public static int ChooseLod(float pixelsPerMeter, int count, int previous) => ChooseLod(pixelsPerMeter, count, previous, GraphicsLevel.High);
+
+        /// <summary>품질 단계의 상한으로 고른다 (<see cref="GraphicsLevel"/>).</summary>
+        public static int ChooseLod(float pixelsPerMeter, int count, int previous, GraphicsLevel level)
         {
+            pixelsPerMeter /= level.UnitPixelsScale;
             int lod = pixelsPerMeter >= Lod0Pixels ? 0 : pixelsPerMeter >= Lod1Pixels ? 1 : 2;
-            if (lod == 0 && count > Limit(Lod0MaxUnits, previous > 0)) lod = 1;
-            if (lod == 1 && count > Limit(Lod1MaxUnits, previous > 1)) lod = 2;
+            if (lod == 0 && count > Limit(level.Lod0MaxUnits, previous > 0)) lod = 1;
+            if (lod == 1 && count > Limit(level.Lod1MaxUnits, previous > 1)) lod = 2;
             return lod;
 
             static float Limit(int max, bool simpler) => simpler ? max * LodReturnRatio : max;

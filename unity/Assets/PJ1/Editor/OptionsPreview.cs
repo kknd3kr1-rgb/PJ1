@@ -38,7 +38,7 @@ namespace PJ1.EditorTools
             var open = typeof(OptionsMenu).GetField("_open", I);
             var tab = typeof(OptionsMenu).GetField("_tab", I);
             var onGui = typeof(OptionsMenu).GetMethod("OnGUI", I);
-            var sizes = new[] { new Vector2Int(1920, 1080), new Vector2Int(1280, 720), new Vector2Int(640, 480) };
+            var sizes = PreviewSizes.Of(new Vector2Int(1920, 1080), new Vector2Int(1280, 720), new Vector2Int(640, 480));
             try
             {
                 // 첫 화면 (게임 없음): 탭 3개

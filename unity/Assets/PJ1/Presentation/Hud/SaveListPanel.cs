@@ -35,7 +35,7 @@ namespace PJ1.Presentation
         {
             Cancel();
             _saving = saving;
-            _items = saving ? items.Where(e => !e.Auto).ToList() : items;   // 자동 저장 칸은 덮어쓸 수 없으니 저장할 때는 뺀다
+            _items = saving ? SaveList.ForSaving(items) : items;   // 자동·비상 저장 칸은 덮어쓸 수 없으니 저장할 때는 뺀다
             _message = message;
             _saved = false;
             _picked = (saving ? null : _items.FirstOrDefault(e => e.Problem == null)?.Path);
@@ -66,8 +66,10 @@ namespace PJ1.Presentation
             GUI.enabled = enabled && _ask == Ask.None;   // 확인 창 뒤의 단추가 눌리지 않게
             float line = 26f * scale;
             List(new Rect(area.x, area.y, area.width, area.height - line - 6f * scale), scale);
-            string say = _message ?? (_saved ? SaveFiles.LastResult : null)
-                ?? (_saving ? Lang.T("새 칸에 저장하거나, 칸을 골라 덮어씁니다. 5분마다 자동 저장도 됩니다.") : "");
+            bool full = _saving && SaveList.Full(_items);
+            string say = _message ?? (_saved ? SaveFiles.LastResult : null);
+            if (full && !writing) say = (say == null ? "" : say + " · ") + Lang.T("저장 칸이 가득 찼습니다. 지우거나 덮어써 주세요");
+            say ??= (_saving ? Lang.T("새 칸에 저장하거나, 칸을 골라 덮어씁니다. 5분마다 자동 저장도 됩니다.") : "");
             GUI.Label(new Rect(area.x, area.yMax - line, area.width, line), say, HudArt.Fit(_info, say, area.width));
 
             var picked = Picked;
@@ -75,7 +77,7 @@ namespace PJ1.Presentation
             if (_saving)
             {
                 bool canSave = idle && !writing && session != null && !session.Battlefield.GameOver;
-                GUI.enabled = canSave;
+                GUI.enabled = canSave && !full;
                 if (GUI.Button(foot(2), Lang.T("새 칸에 저장"), _button)) { _field.Begin(SaveList.NewName(_items)); Begin(Ask.NewSlot); }
                 GUI.enabled = canSave && picked != null;
                 if (GUI.Button(foot(1), Lang.T("덮어쓰기"), _button)) Begin(Ask.Overwrite);
@@ -84,11 +86,11 @@ namespace PJ1.Presentation
             {
                 GUI.enabled = idle && picked != null && picked.Problem == null;
                 if (GUI.Button(foot(1), Lang.T("열기"), _button)) open = picked;
-                GUI.enabled = idle && picked != null && !picked.Auto;
+                GUI.enabled = idle && picked != null && !picked.Auto && !picked.Emergency;
                 if (GUI.Button(foot(2), Lang.T("이름 바꾸기"), _button)) { _field.Begin(picked.Title); Begin(Ask.Rename); }
-                GUI.enabled = idle && picked != null;
-                if (GUI.Button(foot(3), Lang.T("지우기"), _button)) Begin(Ask.Delete);
             }
+            GUI.enabled = idle && picked != null && !(_saving && writing);   // 저장하는 쪽에서도 지워서 칸을 비울 수 있게
+            if (GUI.Button(foot(3), Lang.T("지우기"), _button)) Begin(Ask.Delete);
             GUI.enabled = enabled;
             if (_ask != Ask.None) Dialog(area, scale, picked, session);
             return open;
@@ -99,7 +101,7 @@ namespace PJ1.Presentation
         private void Reload()
         {
             var items = SaveFiles.List();
-            _items = _saving ? items.Where(e => !e.Auto).ToList() : items;
+            _items = _saving ? SaveList.ForSaving(items) : items;
         }
 
         private void List(Rect r, float scale)

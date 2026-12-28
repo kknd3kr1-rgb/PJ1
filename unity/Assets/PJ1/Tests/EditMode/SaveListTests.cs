@@ -108,6 +108,44 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 직접_저장은_100칸까지이고_자동과_비상_저장은_세지_않는다()
+        {
+            var items = Enumerable.Range(0, 99).Select(i => Entry("칸" + i)).ToList();
+            items.Add(Entry("", 0, auto: true));
+            items.Add(new SaveEntry { Path = "emergency.pj1", Info = Info("비상 저장"), Emergency = true });
+            Assert.IsFalse(SaveList.Full(items), "직접 저장 99칸");
+            items.Add(Entry("마지막 칸"));
+            Assert.IsTrue(SaveList.Full(items), "직접 저장 100칸");
+            items.RemoveAt(0);
+            Assert.IsFalse(SaveList.Full(items), "하나 지우면 다시 됨");
+        }
+
+        [Test]
+        public void 자동과_비상_저장_칸에는_덮어쓸_수_없다()
+        {
+            var mine = Entry("내 저장");
+            var items = new List<SaveEntry> { Entry("", 0, auto: true), new SaveEntry { Path = "emergency.pj1", Info = Info("비상 저장"), Emergency = true }, mine };
+            Assert.AreEqual(new[] { mine }, SaveList.ForSaving(items), "저장하는 화면에는 손으로 한 저장만");
+        }
+
+        [Test]
+        public void 파일_이름으로_자동과_비상_저장을_가린다()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "pj1-list-test-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                foreach (string name in new[] { "auto", "emergency", "save_1" }) SaveFiles.WriteSafely(Path.Combine(dir, name + ".pj1"), Info(name).Wrap(Body));
+                var list = SaveFiles.List(dir);
+                Assert.AreEqual(new[] { "auto.pj1" }, list.Where(e => e.Auto).Select(e => Path.GetFileName(e.Path)));
+                Assert.AreEqual(new[] { "emergency.pj1" }, list.Where(e => e.Emergency).Select(e => Path.GetFileName(e.Path)));
+            }
+            finally
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            }
+        }
+
+        [Test]
         public void 폴더_목록_이름_바꾸기_지우기()
         {
             string dir = Path.Combine(Path.GetTempPath(), "pj1-list-test-" + Guid.NewGuid().ToString("N"));

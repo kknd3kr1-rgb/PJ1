@@ -30,8 +30,18 @@ namespace PJ1.Tests
         {
             var names = All(new KeyMap()).Select(r => r.Text).ToArray();
             foreach (GameKey k in System.Enum.GetValues(typeof(GameKey)))
-                if (KeyMap.WhenOf(k) != KeyMap.When.Scout && (k < GameKey.Squad1 || k > GameKey.Squad9) && k != GameKey.Faster && k != GameKey.Slower)
+                if (KeyMap.WhenOf(k) != KeyMap.When.Scout && (k < GameKey.Squad1 || k > GameKey.Squad9) && k != GameKey.Faster && k != GameKey.Slower
+                    && (k < GameKey.Skill1 || k > GameKey.Skill4))   // 스킬은 있는 것만 이름으로 보인다
                     Assert.That(names, Does.Contain(KeyMap.NameOf(k)), k.ToString());
+        }
+
+        [Test]
+        public void 있는_스킬만_보이고_상성표에_일꾼이_없다()
+        {
+            Assert.That(All(new KeyMap()), Does.Contain(("Q", "순찰 (정찰대)")));
+            Assert.That(All(new KeyMap()).Select(r => r.Text), Has.None.StartsWith("스킬"));
+            Assert.That(HelpOverlay.Matchups(), Has.Length.EqualTo(UnitCatalog.All.Count - 1));
+            Assert.That(HelpOverlay.Matchups(), Has.None.SameAs(UnitCatalog.Worker));
         }
 
         [Test]

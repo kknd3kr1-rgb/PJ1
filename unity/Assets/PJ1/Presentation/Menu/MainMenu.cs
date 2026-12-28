@@ -18,9 +18,10 @@ namespace PJ1.Presentation
         /// <summary>게임 이름 (정해지면 바꾼다).</summary>
         public const string GameTitle = "PJ1";
         public static string Subtitle => Lang.T("대규모 전투 실시간 전략");
-        public static string Version => Lang.T("개발판 0.1");
+        /// <summary>첫 화면 오른쪽 아래의 버전. 출시 빌드 도구(tools/build)가 적는 게임 버전을 그대로 보인다 (버그 신고에 적는 값).</summary>
+        public static string Version => Lang.F($"버전 {Application.version}");
 
-        private enum Page { Boot, Title, Setup, Skins, Presets, Credits, Load, Achievements, Loading }
+        private enum Page { Boot, Title, Setup, Skins, Presets, Credits, Load, Achievements, Missions, Loading }
 
         private Page _page = Page.Boot;
         private Camera _cam;
@@ -35,7 +36,9 @@ namespace PJ1.Presentation
 
         private static bool HasTitle(Page p) => p is Page.Title or Page.Setup;
         private static float DimOf(Page p) => HasTitle(p) ? 0f : p == Page.Boot ? 0.75f : 0.45f;
-        private float Dim => Mathf.Lerp(_dimFrom, DimOf(_page), _show);
+        private float Dim => Mathf.Lerp(_dimFrom, DimOf(_page) + (_page == Page.Setup ? 0.3f * Live : 0f), _show);   // 게임 설정은 글이 많아 장면을 조금 더 어둡게
+        private MenuScene _scene;   // 뒤에 보이는 살아 있는 장면 (준비되기 전과 판을 차릴 때는 정지 그림)
+        private float Live => _scene != null ? _scene.Weight : 0f;
 
         private Texture2D _backdrop, _white;
         private UnitPortrait _lineup, _portrait;
@@ -45,7 +48,7 @@ namespace PJ1.Presentation
         // 게임 설정
         private static readonly int[] UnitChoices = { 200, 500, 1000, 2000 };   // 전투 연습만 (본 게임은 사령부·일꾼 숙소·정찰대로 시작)
         private static readonly StartResources[] ResourceOrder = { StartResources.Low, StartResources.Normal, StartResources.High };
-        private static readonly AiDifficulty[] DifficultyOrder = { AiDifficulty.Easy, AiDifficulty.Normal, AiDifficulty.Hard };
+        private static readonly AiDifficulty[] DifficultyOrder = { AiDifficulty.Easy, AiDifficulty.Normal, AiDifficulty.Hard, AiDifficulty.VeryHard };   // 매우 어려움: 식량 보너스 (2026-12-27)
         private int _teams = 2, _unitChoice = 0, _seed = 12345, _mapSize = GameSetup.MapSizes.Length - 1;
         private bool _practice, _pointVictory;
         private TerrainStyle _terrain;
@@ -117,7 +120,16 @@ namespace PJ1.Presentation
             Step(1f, Lang.T("완료"));
             while (Time.realtimeSinceStartup - t0 < 0.9f) yield return null;   // 로딩 화면이 깜빡이고 사라지지 않게 잠깐 둔다
             if (_openFirst != null) { StartCoroutine(ContinueRoutine(_openFirst)); yield break; }
+            if (Pending != PendingStart.None)   // 미션 끝 화면의 "다음 미션"·"다시 하기"·"처음 하기": 첫 화면을 거쳐 바로 시작
+            {
+                var (what, number) = (Pending, PendingMission);
+                Pending = PendingStart.None;
+                if (what == PendingStart.Mission) StartMission(number);
+                else StartCoroutine(StartGameRoutine(guided: true));
+                yield break;
+            }
             Go(Page.Title);
+            _scene = MenuScene.Begin(_cam);
             if (CaptureMode.MenuRequested) StartCoroutine(CaptureTour());
         }
 
@@ -173,8 +185,10 @@ namespace PJ1.Presentation
             {
                 var saves = SaveFiles.List();
                 _hasSaves = saves.Count > 0;
-                _saveInfo = SaveFiles.Describe(saves);
+                _slots = saves;
+                DescribeSaves();
             }
+            if (page == Page.Missions) { _missions = MissionInfo.All(); _missionsDone = MissionProgress.Load(); }
             if (page == Page.Achievements) _achievementRows = AchievementRow.All(AchievementStore.Record);
             if (page == Page.Load) { _saves.Open(saving: false, _loadError); _loadError = null; }
             if (CaptureMode.MenuRequested) Debug.Log($"[메뉴] 화면 {page} ({Time.realtimeSinceStartup:F1}초)");
@@ -184,7 +198,7 @@ namespace PJ1.Presentation
         private void Back()
         {
             if (_page == Page.Presets) Go(Page.Setup);
-            else if (_page is Page.Setup or Page.Skins or Page.Credits or Page.Achievements) Go(Page.Title);
+            else if (_page is Page.Setup or Page.Skins or Page.Credits or Page.Achievements or Page.Missions) Go(Page.Title);
             else if (_page == Page.Load && !_saves.Cancel()) Go(Page.Title);
         }
 
@@ -209,7 +223,7 @@ namespace PJ1.Presentation
         /// <summary>첫 화면 아래쪽: 내 스킨을 입은 14병종이 오른쪽으로 행군한다 (화면 끝에서 다시 왼쪽으로).</summary>
         private void RenderLineup()
         {
-            if (_lineup == null) return;
+            if (_lineup == null || Live >= 1f) return;
             _batches.Clear();
             var skins = SkinSettings.Player;
             int n = UnitCatalog.All.Count;
@@ -242,6 +256,21 @@ namespace PJ1.Presentation
 
         private string _saveInfo, _loadError;   // 이어할 저장 설명, 열지 못한 이유
         private bool _hasSaves;
+        private List<SaveEntry> _slots;
+        private Language _saveInfoLanguage;
+
+        /// <summary>이어할 저장의 설명을 지금 언어로 만든다.</summary>
+        private void DescribeSaves()
+        {
+            _saveInfo = SaveFiles.Describe(_slots);
+            _saveInfoLanguage = Lang.Current;
+        }
+
+        /// <summary>설정 창에서 언어를 바꾸면 저장 설명도 바로 따라간다 (설정 창은 첫 화면 위에 떠서 닫혀도 화면에 새로 들어오지 않는다).</summary>
+        private void FollowLanguage()
+        {
+            if (_slots != null && _saveInfoLanguage != Lang.Current) DescribeSaves();
+        }
         private readonly SaveListPanel _saves = new();
         private readonly AchievementPanel _achievements = new();
         private List<AchievementRow> _achievementRows = new();
@@ -286,6 +315,7 @@ namespace PJ1.Presentation
         /// <summary>판을 나누어 차리며 진행을 보이고, 어두워졌다가 전장이 밝아지게 잇는다.</summary>
         private IEnumerator Prepare(PlaySession.Options options, PlaySession loaded, bool guided)
         {
+            if (_scene != null) yield return _scene.End();   // 배경 장면을 치운 뒤에 진짜 판을 차린다
             var steps = PresentationBootstrap.StartSteps(_cam, options, loaded, spread: true);
             while (steps.MoveNext())
             {
@@ -298,6 +328,7 @@ namespace PJ1.Presentation
             while (!black) yield return null;
             PresentationBootstrap.Begin(PlayGame.Current);
             if (guided) GuideOverlay.Attach(PlayGame.Current);
+            if (PlayGame.Current.Session.Mission > 0) MissionOverlay.Attach(PlayGame.Current);   // 연습 미션 안내·표시한 곳·끝 화면
             ScreenFade.In(holdFrames: 3);   // 처음 몇 프레임은 HUD·그림자 준비로 느리다
             Destroy(gameObject);
         }
@@ -305,6 +336,7 @@ namespace PJ1.Presentation
         private void OnDestroy()
         {
             if (_dirty) SkinSettings.Save();
+            if (_scene != null) Destroy(_scene.gameObject);
             _saves.Cancel();
             _lineup?.Dispose();
             _portrait?.Dispose();
@@ -363,6 +395,7 @@ namespace PJ1.Presentation
                 case Page.Credits: DrawCredits(w, h); break;
                 case Page.Load: DrawLoad(w, h); break;
                 case Page.Achievements: DrawAchievements(w, h); break;
+                case Page.Missions: DrawMissions(w, h); break;
                 case Page.Loading: DrawLoading(w, h); break;
             }
             GUI.color = Color.white;
@@ -379,8 +412,15 @@ namespace PJ1.Presentation
 
         private void DrawBackdrop(float w, float h, float dim)
         {
-            Fill(new Rect(0, 0, w, h), Color.black);
-            if (_backdrop != null) GUI.DrawTexture(new Rect(0, 0, w, h), _backdrop, ScaleMode.ScaleAndCrop);
+            float live = Live;
+            if (live <= 0f) Fill(new Rect(0, 0, w, h), Color.black);
+            if (live < 1f)
+            {
+                GUI.color = new Color(1f, 1f, 1f, 1f - live);
+                if (_backdrop != null) GUI.DrawTexture(new Rect(0, 0, w, h), _backdrop, ScaleMode.ScaleAndCrop);
+                GUI.color = Color.white;
+            }
+            if (_scene != null) _scene.DrawShade(w, h);   // 메뉴 글자가 읽히게 왼쪽을 어둡게
             if (dim > 0f) Fill(new Rect(0, 0, w, h), new Color(0, 0, 0, dim));
         }
 
@@ -400,11 +440,14 @@ namespace PJ1.Presentation
         private void DrawTitle(float w, float h, bool menu)
         {
             if (_titleStays) GUI.color = Color.white;
-            // 아래쪽 행군 행렬 (투명 바탕 렌더 텍스처를 겹친다)
-            if (_lineup != null)
+            // 아래쪽 행군 행렬 (투명 바탕 렌더 텍스처를 겹친다). 뒤 장면이 보이면 그쪽 병사가 행군하므로 옅어진다
+            if (_lineup != null && Live < 1f)
             {
+                var shown = GUI.color;
+                GUI.color = new Color(1f, 1f, 1f, shown.a * (1f - Live));
                 float lh = w * _lineup.Texture.height / _lineup.Texture.width;
                 GUI.DrawTexture(new Rect(0, h - lh * 0.98f, w, lh), _lineup.Texture, ScaleMode.StretchToFill, true);
+                GUI.color = shown;
             }
             float x = 90 * S, y = 90 * S;
             Shadowed(new Rect(x, y, w, 140 * S), GameTitle, _title);
@@ -413,6 +456,7 @@ namespace PJ1.Presentation
             if (!menu) return;
             GUI.color = new Color(1f, 1f, 1f, _show);
 
+            FollowLanguage();
             float bw = 330 * S, bh = 58 * S, by = y + 230 * S, gap = 14 * S;
             if (CrashLog.PreviousRunCrashed)   // 지난 실행이 비정상 종료됨 (오류 기록은 저장 폴더의 Logs)
                 Note(new Rect(x, by - 52 * S, 900 * S, 40 * S), _saveInfo != null ? Lang.T("지난번에 게임이 비정상 종료되었습니다. 이어하기로 마지막 저장을 열 수 있습니다.") : Lang.T("지난번에 게임이 비정상 종료되었습니다."));
@@ -427,11 +471,12 @@ namespace PJ1.Presentation
                 if (GUI.Button(new Rect(x, by, bw, bh), Lang.T("불러오기"), _button)) Go(Page.Load);
                 by += bh + gap;
             }
-            if (GUI.Button(new Rect(x, by, bw, bh), Lang.T("처음 하기"), _button)) StartCoroutine(StartGameRoutine(guided: true));   // 쉬움 AI 1팀 + 할 일 안내 (13-9)
-            by += bh + gap;
-            if (GUI.Button(new Rect(x, by, bw, bh), Lang.T("게임 시작"), _button)) Go(Page.Setup);
             float half = (bw - gap) / 2f;
             GUIStyle Narrow(string text) => HudArt.Fit(_button, text, half - 20 * S);   // 영어는 길어 반 너비 단추에서 글자를 줄인다
+            if (GUI.Button(new Rect(x, by, half, bh), Lang.T("연습 미션"), Narrow(Lang.T("연습 미션")))) Go(Page.Missions);   // 짧은 미션 4개 (docs/tutorial-missions.md)
+            if (GUI.Button(new Rect(x + half + gap, by, half, bh), Lang.T("처음 하기"), Narrow(Lang.T("처음 하기")))) StartCoroutine(StartGameRoutine(guided: true));   // 쉬움 AI 1팀 + 할 일 안내 (13-9)
+            by += bh + gap;
+            if (GUI.Button(new Rect(x, by, bw, bh), Lang.T("게임 시작"), _button)) Go(Page.Setup);
             if (GUI.Button(new Rect(x, by + (bh + gap), half, bh), Lang.T("병종 스킨"), Narrow(Lang.T("병종 스킨")))) Go(Page.Skins);
             if (GUI.Button(new Rect(x + half + gap, by + (bh + gap), half, bh), Lang.T("도전과제"), Narrow(Lang.T("도전과제")))) Go(Page.Achievements);
             if (GUI.Button(new Rect(x, by + 2 * (bh + gap), half, bh), Lang.T("설정"), Narrow(Lang.T("설정")))) OptionsMenu.Toggle();
@@ -475,6 +520,36 @@ namespace PJ1.Presentation
             var open = _saves.Draw(area, slot => Foot(r, slot), S, null);
             if (open != null) StartCoroutine(ContinueRoutine(open));
         }
+
+        /// <summary>연습 미션 고르기 (docs/tutorial-missions.md).</summary>
+        private void DrawMissions(float w, float h)
+        {
+            var r = new Rect(90 * S, 60 * S, Mathf.Min(1100 * S, w - 180 * S), h - 120 * S);
+            Window(r, Lang.T("연습 미션"));
+            int pressed = _missionPanel.Draw(new Rect(r.x + 30 * S, r.y + 76 * S, r.width - 60 * S, r.height - 76 * S - 100 * S), _missions, _missionsDone, S);
+            if (pressed > 0) StartMission(pressed);
+        }
+
+        private readonly MissionPanel _missionPanel = new();
+        private MissionInfo[] _missions = MissionInfo.All();
+        private int _missionsDone;
+
+        /// <summary>미션 시작.</summary>
+        private void StartMission(int number) => StartCoroutine(StartMissionRoutine(number));
+
+        /// <summary>미션 판을 차린다 (<see cref="PlaySession.Options.Mission"/>, 고정 시드 지도). 안내 창은 <see cref="MissionOverlay"/>.</summary>
+        private IEnumerator StartMissionRoutine(int number)
+        {
+            _tip = Tips[UnityEngine.Random.Range(0, Tips.Length)];
+            yield return ShowLoading(Lang.T("전장 만들기"));
+            Debug.Log($"[메뉴] 연습 미션 {number} 시작");
+            yield return Prepare(new PlaySession.Options { Mission = number }, null, guided: false);
+        }
+
+        /// <summary>첫 화면을 다시 띄운 뒤 바로 시작할 판 (<see cref="MissionOverlay"/> 의 끝 화면 단추).</summary>
+        public enum PendingStart : byte { None, Mission, FirstGame }
+        public static PendingStart Pending;
+        public static int PendingMission;
 
         /// <summary>도전과제 목록 (사용자 결정 2026-12-26, docs/achievements-plan.md).</summary>
         private void DrawAchievements(float w, float h)
@@ -590,7 +665,7 @@ namespace PJ1.Presentation
                 GUI.enabled = at > 0;
                 if (GUI.Button(new Rect(ax, y + 6 * S, aw, rowH - 12 * S), "◀", _arrow)) at--;
                 GUI.enabled = true;
-                GUI.Label(new Rect(ax + aw, y, vw, rowH), new[] { Lang.T("쉬움"), Lang.T("보통"), Lang.T("어려움") }[at], new GUIStyle(_label) { alignment = TextAnchor.MiddleCenter });
+                GUI.Label(new Rect(ax + aw, y, vw, rowH), new[] { Lang.T("쉬움"), Lang.T("보통"), Lang.T("어려움"), Lang.T("매우 어려움") }[at], new GUIStyle(_label) { alignment = TextAnchor.MiddleCenter });
                 GUI.enabled = at < DifficultyOrder.Length - 1;
                 if (GUI.Button(new Rect(ax + aw + vw, y + 6 * S, aw, rowH - 12 * S), "▶", _arrow)) at++;
                 GUI.enabled = true;

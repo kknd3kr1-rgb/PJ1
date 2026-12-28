@@ -38,7 +38,7 @@ namespace PJ1.Presentation
         /// <summary>지금 살아 있는 알 수.</summary>
         public int Active => _count;
 
-        /// <summary>새로 뿌릴 수 있는 알 수 상한 (MaxParticles 이하, 기본 가득). 지금은 아무도 줄이지 않는다:
+        /// <summary>새로 뿌릴 수 있는 알 수 상한 (MaxParticles 이하, 기본 가득). 그래픽 품질 단계만 줄인다 (GraphicsLevel.Particles):
         /// 줌별로 낮추는 안은 새 칼자국·핏방울이 덜 떠 모습이 바뀌어 빼 두었다 (세션 5·그래픽 합의 2026-12-24, Burst 만으로 재 보고 모자라면 다시).</summary>
         public int Budget { get => _budget; set => _budget = math.clamp(value, 0, MaxParticles); }
 

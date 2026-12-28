@@ -113,7 +113,7 @@ namespace PJ1.EditorTools
             var hp = field.EntityManager.GetComponentData<Health>(barracks);
             hp.Value = math.min(hp.Value, 60f);   // 돌 몇 발에 부서지게
             field.EntityManager.SetComponentData(barracks, hp);
-            float stoneAt = -1f;
+            float barracksDownAt = -1f;
 
             foreach (float at in new[] { 2.5f, 4.5f, 7f, 10f, 14f })
             {
@@ -125,7 +125,7 @@ namespace PJ1.EditorTools
                     fx.Advance(SimTime.TickSeconds);
                     rubble.Advance(SimTime.TickSeconds);
                     peak = math.max(peak, fx.Active);
-                    if (stoneAt < 0f && !field.EntityManager.Exists(barracks)) stoneAt = ticks * SimTime.TickSeconds;
+                    if (barracksDownAt < 0f && !field.EntityManager.Exists(barracks)) barracksDownAt = ticks * SimTime.TickSeconds;
                 }
                 foreach (var (name, zoom, look) in new[] { ("far", 40f, c), ("near", 16f, c + new float2(-14f, 4f)) })
                 {
@@ -153,7 +153,7 @@ namespace PJ1.EditorTools
                     RenderTexture.active = prev;
                     File.WriteAllBytes(Path.Combine(dir, $"t{at:00.0}_{name}.png"), tex.EncodeToPNG());
                     Object.DestroyImmediate(tex);
-                    Debug.Log($"[FxBattleShot] {at:0.0}초 {name}: 유닛 {units.DrawnCount}, 투사체 {shots.DrawnCount}, 입자 {fx.Active} (구간 최대 {peak}), 효과 그리기 준비 {ms:0.000}ms, 병영 부서짐 {stoneAt:0.0}초");
+                    Debug.Log($"[FxBattleShot] {at:0.0}초 {name}: 유닛 {units.DrawnCount}, 투사체 {shots.DrawnCount}, 입자 {fx.Active} (구간 최대 {peak}), 효과 그리기 준비 {ms:0.000}ms, 병영 부서짐 {barracksDownAt:0.0}초");
                     yield return null;
                 }
             }

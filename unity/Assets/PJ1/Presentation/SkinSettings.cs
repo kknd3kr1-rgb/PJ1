@@ -1,19 +1,20 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using PJ1.Simulation;
 using UnityEngine;
 
 namespace PJ1.Presentation
 {
     /// <summary>
-    /// 플레이어가 고른 병종 스킨 저장·불러오기 (persistentDataPath/unit_skins.json).
+    /// 플레이어가 고른 병종 스킨 저장·불러오기 (<see cref="SaveFolder.Player"/>/unit_skins.json).
     /// 값은 이름(문자열)으로 저장해 enum 순서가 바뀌어도 깨지지 않고, 없어진 값은 그 부위의 기본값이 된다.
     /// 게임에서는 내 팀이 고른 스킨을, AI 팀은 고를 수 있는 범위 안에서 시드로 정한 무작위 조합을 쓴다.
     /// </summary>
     public static class SkinSettings
     {
-        public static string FilePath => Path.Combine(SaveFolder.Root, "unit_skins.json");
+        public static string FilePath => Path.Combine(SaveFolder.Player, "unit_skins.json");
 
         private static UnitSkin[] _player;
 
@@ -39,7 +40,7 @@ namespace PJ1.Presentation
 
         public static void Save()
         {
-            try { File.WriteAllText(FilePath, ToJson(Player)); }
+            try { SaveFiles.WriteSafely(FilePath, Encoding.UTF8.GetBytes(ToJson(Player))); }
             catch (Exception e) { Debug.LogWarning($"[스킨] 저장 실패: {e.Message}"); }
         }
 

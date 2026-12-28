@@ -136,7 +136,7 @@ namespace PJ1.Presentation
                 Width = WidthScale(FxRules.PixelsPerMeter(_camera.Camera)),
                 Alpha = Units != null ? math.saturate(Units.TickAlpha) : 1f,
                 Dt = SimTime.TickSeconds,
-                Vision = viewer >= 0 ? field.VisionOf((byte)viewer).States : _noVision.AsReadOnly(),
+                Vision = UnitRenderer.SightCells(field, viewer, _noVision),
                 Corner = _terrain.CornerHeights,
                 MapW = _terrain.Map.Width, MapH = _terrain.Map.Height, CellSize = _terrain.Map.CellSize,
                 ViewMin = new float2(view.xMin, view.yMin), ViewMax = new float2(view.xMax, view.yMax),

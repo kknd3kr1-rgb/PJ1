@@ -43,13 +43,13 @@ namespace PJ1.Presentation
         /// </summary>
         public void Column(float3 at, int stage, int quality, float offset, float time)
         {
-            int PerColumn = BuildingLook.SmokePuffs(stage, quality), sparks = BuildingLook.Sparks(stage, quality);
-            if (_count + PerColumn + sparks > MaxPuffs) return;
+            int perColumn = BuildingLook.SmokePuffs(stage, quality), sparks = BuildingLook.Sparks(stage, quality);
+            if (_count + perColumn + sparks > MaxPuffs) return;
             if (stage == 1)
             {
-                for (int i = 0; i < PerColumn; i++)
+                for (int i = 0; i < perColumn; i++)
                 {
-                    float u = math.frac(time / 2.4f + offset + (i + 0.5f * Hash(i, 1)) / PerColumn), g = 0.28f + 0.12f * Hash(i, 3);
+                    float u = math.frac(time / 2.4f + offset + (i + 0.5f * Hash(i, 1)) / perColumn), g = 0.28f + 0.12f * Hash(i, 3);
                     Put(at + new float3(0.25f * math.sin(i * 2.4f + u * 3f) + 0.9f * u * u, 2.6f * u, 0.45f * u * u), math.lerp(0.5f, 1.9f, u), g * new float3(1f, 0.98f, 0.95f), 0.34f * math.smoothstep(0f, 0.12f, u) * (1f - u));
                 }
                 return;
@@ -60,11 +60,11 @@ namespace PJ1.Presentation
                 Put(at + new float3(math.sin(turn + u * 5f) * (0.5f + 0.5f * u) + 1.4f * u, 0.2f + 4.2f * u, math.cos(turn * 1.3f + u * 4f) * (0.5f + 0.5f * u) + 0.7f * u), math.lerp(0.42f, 0.2f, u), new float3(1f, math.lerp(0.72f, 0.4f, u), 0.16f), 1f - u * u);
             }
             float t = time / Seconds + offset;
-            for (int i = 0; i < PerColumn; i++)
+            for (int i = 0; i < perColumn; i++)
             {
                 // 덩이마다 간격·크기·진하기를 다르게: 고르면 덩이가 올라가도 기둥이 멈춘 것처럼 보인다 (2026-12-26 띠 그림으로 확인)
                 float strong = Hash(i, 2);
-                float u = math.frac(t + (i + 0.6f * (Hash(i, 1) - 0.5f)) / PerColumn), turn = i * 2.4f;   // 0 = 지붕, 1 = 흩어짐
+                float u = math.frac(t + (i + 0.6f * (Hash(i, 1) - 0.5f)) / perColumn), turn = i * 2.4f;   // 0 = 지붕, 1 = 흩어짐
                 float2 swirl = new float2(math.sin(turn + u * 3f), math.cos(turn * 1.7f + u * 2f)) * (0.15f + 0.8f * u);
                 float2 wind = new float2(1.6f, 0.8f) * u * u * 2f;
                 float3 pos = at + new float3(swirl.x + wind.x, u * Rise, swirl.y + wind.y);

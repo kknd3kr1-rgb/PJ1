@@ -112,7 +112,7 @@ namespace PJ1.Presentation
             GUI.color = DragFill;
             GUI.DrawTexture(g, _white);
             GUI.color = edge;
-            const float t = 1.5f;
+            float t = Mathf.Max(1.5f, 1.5f * Screen.height / 1080f);   // 4K 에서도 보이게
             GUI.DrawTexture(new Rect(g.xMin, g.yMin, g.width, t), _white);
             GUI.DrawTexture(new Rect(g.xMin, g.yMax - t, g.width, t), _white);
             GUI.DrawTexture(new Rect(g.xMin, g.yMin, t, g.height), _white);

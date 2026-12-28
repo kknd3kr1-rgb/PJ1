@@ -22,8 +22,6 @@ namespace PJ1.Presentation
         private const float MaxPropHeight = 4.5f;  // 조각 경계 상자 여유 (절벽 발치 큰 바위 ~4m, R7)
         private const float Margin = 4f;           // 조각 경계 상자 가로 여유 (무리 퍼짐)
         private const float AoMean = 0.85f;
-        private const float Lod0Below = 22f;       // ForestRenderer 와 같은 문턱
-        private const float Lod1Above = 26f;
         public const float BuildingCheckInterval = 1f;
 
         private enum Mode { Rock, Plant, AllGreen }
@@ -417,18 +415,15 @@ namespace PJ1.Presentation
                 _buildingTimer = 0f;
                 CheckBuildings();
             }
-            if (_camera.orthographic)
-            {
-                float size = _camera.orthographicSize;
-                if (_lod == 1 && size < Lod0Below) _lod = 0;
-                else if (_lod == 0 && size > Lod1Above) _lod = 1;
-            }
-            else _lod = 1;
+            var level = GraphicsOptions.Level;
+            _lod = _camera.orthographic ? level.NatureLod(_lod, _camera.orthographicSize) : 1;
             GeometryUtility.CalculateFrustumPlanes(_camera, _planes);
             foreach (var c in _chunks.Values)
             {
                 if (!GeometryUtility.TestPlanesAABB(_planes, c.Bounds)) continue;
-                foreach (var b in c.Batches[_lod]) b?.Draw(c.Bounds);
+                var batches = c.Batches[_lod];
+                for (int k = 0; k < batches.Length; k++)
+                    if (k < KWispy || level.SmallProps) batches[k]?.Draw(c.Bounds);   // KWispy 앞 = 바위·덤불
             }
         }
 

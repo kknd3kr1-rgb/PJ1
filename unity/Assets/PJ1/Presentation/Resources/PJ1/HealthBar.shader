@@ -1,5 +1,5 @@
 // 고른 유닛 머리 위 체력 막대 (인스턴싱 한 번, 개체 형식은 PJ1/Instanced 와 같다).
-// 줌과 상관없이 화면에서 같은 픽셀 크기로 그린다. 메시는 uv (0~1) 네모 하나.
+// 줌과 상관없이 화면에서 같은 크기로 그린다: 1080p 이하는 _Size 픽셀, 더 큰 화면은 높이만큼 크게 (4K 에서 두 배). 메시는 uv (0~1) 네모 하나.
 // 개체: posYaw.xyz = 막대 가운데 월드 위치, color.rgb = 채운 부분 색(선형), anim.x = 남은 체력 비율 0~1.
 Shader "PJ1/HealthBar"
 {
@@ -23,6 +23,8 @@ Shader "PJ1/HealthBar"
             int _InstanceOffset;
             float4 _Size;
 
+            float ScreenUnit() { return max(1.0, _ScreenParams.y / 1080.0); }   // 막대 1칸 = 몇 픽셀
+
             struct Attributes { float2 uv : TEXCOORD0; uint id : SV_InstanceID; };
             struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation float3 fill : TEXCOORD1; nointerpolation float hp : TEXCOORD2; };
 
@@ -31,7 +33,7 @@ Shader "PJ1/HealthBar"
                 Inst inst = _Instances[v.id + _InstanceOffset];
                 float4 c = TransformWorldToHClip(inst.posYaw.xyz);
                 // 테두리 1픽셀씩 더한 크기, 화면 픽셀 → 클립 공간
-                float2 px = (v.uv - 0.5) * (_Size.xy + 2.0);
+                float2 px = (v.uv - 0.5) * (_Size.xy + 2.0) * ScreenUnit();
                 c.xy += px * 2.0 / _ScreenParams.xy * c.w;
                 Varyings o;
                 o.positionCS = c;

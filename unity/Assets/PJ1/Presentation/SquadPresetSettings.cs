@@ -1,14 +1,15 @@
 using System;
 using System.IO;
+using System.Text;
 using PJ1.Simulation;
 using UnityEngine;
 
 namespace PJ1.Presentation
 {
-    /// <summary>플레이어가 정한 부대별 프리셋 저장·불러오기 (persistentDataPath/squad_presets.json).</summary>
+    /// <summary>플레이어가 정한 부대별 프리셋 저장·불러오기 (<see cref="SaveFolder.Player"/>/squad_presets.json).</summary>
     public static class SquadPresetSettings
     {
-        public static string FilePath => Path.Combine(SaveFolder.Root, "squad_presets.json");
+        public static string FilePath => Path.Combine(SaveFolder.Player, "squad_presets.json");
 
         private static SquadPreset[] _player;
 
@@ -27,7 +28,7 @@ namespace PJ1.Presentation
 
         public static void Save()
         {
-            try { File.WriteAllText(FilePath, SquadPresetPlan.ToJson(Player)); }
+            try { SaveFiles.WriteSafely(FilePath, Encoding.UTF8.GetBytes(SquadPresetPlan.ToJson(Player))); }
             catch (Exception e) { Debug.LogWarning($"[프리셋] 저장 실패: {e.Message}"); }
         }
     }

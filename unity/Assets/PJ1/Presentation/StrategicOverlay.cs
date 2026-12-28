@@ -270,7 +270,7 @@ namespace PJ1.Presentation
             foreach (var p in strategic.Points)
             {
                 if (p.Index >= _discovered.Length || !_discovered[p.Index]) continue;
-                if (!ToGui(cam, p.Position, 4.5f, out var at) || Vector2.Distance(at, mouse) > HoverPixels) continue;
+                if (!ToGui(cam, p.Position, 4.5f, out var at) || Vector2.Distance(at, mouse) > HoverPixels * Mathf.Max(1f, s1)) continue;
                 int holder = _lastHolders[p.Index];
                 string who = holder < 0 ? Lang.T("주둔 없음") : holder == _game.PlayerTeam ? Lang.T("우리 주둔") : Lang.F($"적 {holder + 1}팀 주둔");
                 Floating(new Rect(at.x - 150f * s1, at.y - 58f * s1, 300f * s1, 50f * s1), $"{p.Label} · {who}\n{p.BonusLabel}");
@@ -351,8 +351,9 @@ namespace PJ1.Presentation
         private static void MinimapMark(Color32[] pixels, int size, int2 p, bool triangle, Color32 c)
         {
             var edge = new Color32(0, 0, 0, 255);
-            Shape(4, edge);   // 검은 테두리 (한 픽셀 큰 모양)를 먼저
-            Shape(3, c);
+            int u = MinimapImage.Unit(size);
+            Shape(3 * u + 1, edge);   // 검은 테두리 (한 픽셀 큰 모양)를 먼저
+            Shape(3 * u, c);
 
             void Shape(int r, Color32 color)
             {

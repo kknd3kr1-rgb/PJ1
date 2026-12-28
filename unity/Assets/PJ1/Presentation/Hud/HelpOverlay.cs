@@ -53,14 +53,14 @@ namespace PJ1.Presentation
             yield return (Lang.T("고르기"), new[]
             {
                 (Lang.T("왼쪽 클릭·끌기"), Lang.T("병력 고르기 (부대원이면 부대째)")),
-                (Lang.T("Shift + 고르기"), Lang.T("고른 것에 더하기·빼기")),
+                (Lang.T("Shift + 고르기"), Lang.T("고른 것에 더하기")),
                 (Lang.T("부대 깃발·카드 클릭"), Lang.T("그 부대 고르기")),
             });
             yield return (Lang.T("명령"), new[]
             {
-                (Lang.T("오른쪽 클릭"), Lang.T("이동, 적 위에서는 공격")),
+                (Lang.T("오른쪽 클릭"), Lang.T("이동, 적 병사 위에서는 공격")),
                 (Lang.T("오른쪽 두 번 클릭"), Lang.T("뛰기 (저마다 가장 빠르게)")),
-                (Lang.T("A 다음 왼쪽 클릭"), Lang.T("공격 이동: 만난 적과 싸우며 감")),
+                (Lang.T("A 다음 왼쪽 클릭"), Lang.T("공격 이동: 만난 적과 적 건물을 치며 감")),
                 (Lang.T("Shift + 오른쪽 클릭"), Lang.F($"명령 예약: 차례대로 함 ({Battlefield.MaxQueuedOrders}개까지)")),
                 (Lang.T("Shift 없이 명령"), Lang.T("예약을 지우고 바로 함")),
                 (Lang.T("병영을 고르고 오른쪽 클릭"), Lang.T("집결 지점: 새 병력이 거쳐 감 (기마병영도)")),
@@ -81,11 +81,11 @@ namespace PJ1.Presentation
             {
                 Lang.T("사령부에서 저장소·성으로 이어진 보급 범위 안에서는 식량 걱정이 없습니다. 저장소를 앞쪽에 지으면 범위가 넓어집니다."),
                 Lang.T("범위 밖의 부대는 지닌 식량을 먹습니다. 수레가 저절로 식량을 나르지만, 적이 수레를 노릴 수 있습니다."),
-                Lang.F($"식량이 떨어지면 공격이 느려집니다. 보급 범위 안에서 {EconomyRules.RecoveryRestSeconds:0}초 쉬면 다친 병력이 회복합니다."),
+                Lang.F($"식량이 떨어지면 공격이 느려집니다. 보급 범위 안에서 {EconomyRules.RecoveryRestSeconds:0}초 쉬면 식량을 조금 쓰며 다친 병력이 회복합니다."),
             });
             yield return (Lang.T("요충지"), new[]
             {
-                Lang.F($"고지와 좁은 길목입니다. 둘레 {StrategicPoints.HoldRadius:0}m 안에 {StrategicPoints.HoldMinUnits}기 이상 두면 차지하고, 그 병력은 보급도 받습니다."),
+                Lang.F($"고지와 좁은 길목입니다. 둘레 {StrategicPoints.HoldRadius:0}m 안에 {StrategicPoints.HoldMinUnits}기 이상, 적보다 많이 두면 차지하고, 그 병력은 보급도 받습니다."),
                 Lang.F($"고지를 지키면 시야 +{StrategicPoints.HighGroundSightBonus * 100f:0}%, 길목을 지키면 받는 피해 -{StrategicPoints.PassDamageReduction * 100f:0}%."),
             });
         }
@@ -96,7 +96,7 @@ namespace PJ1.Presentation
             (string, string) Of(GameKey k) => (KeyMap.Label(map[k]), KeyMap.NameOf(k));
             yield return (Lang.T("부대를 골랐을 때"), new[]
             {
-                Of(GameKey.Skill1), Of(GameKey.Skill2), Of(GameKey.Skill3), Of(GameKey.Skill4), Of(GameKey.Retreat),
+                (KeyMap.Label(map[GameKey.Skill1]), Lang.T("순찰 (정찰대)")), Of(GameKey.Retreat),   // 지금 있는 스킬은 순찰 하나 (UnitSkills)
                 ("A", Lang.T("공격 이동")), ("S", Lang.T("정지")), ("O", Lang.T("보급 경로")),
             });
             yield return (Lang.T("고르기·게임"), new[]
@@ -110,6 +110,9 @@ namespace PJ1.Presentation
             });
             yield return (Lang.T("짓기 (아무것도 안 골랐을 때)"), Enumerable.Range((int)GameKey.Farm, KeyMap.Count - (int)GameKey.Farm).Select(i => Of((GameKey)i)).ToArray());
         }
+
+        /// <summary>병종 상성표에 보이는 병종: 없앤 일꾼(13-18)은 뺀다.</summary>
+        public static UnitType[] Matchups() => UnitCatalog.All.Where(u => u.Id != UnitCatalog.Worker.Id).ToArray();
 
         /// <summary>아홉 칸의 키: 기본값 그대로면 "F1–F9", 바꿨으면 모두 늘어놓는다 (비운 칸은 "·").</summary>
         private static string Row(KeyMap map, GameKey first)
@@ -177,9 +180,10 @@ namespace PJ1.Presentation
             Cell(new Rect(r.x + nameW, y, goodW, 26f * k), Lang.T("강점"), _good);
             Cell(new Rect(r.x + nameW + goodW, y, badW, 26f * k), Lang.T("약점"), _bad);
             y += 33f * k;
-            for (int i = 0; i < UnitCatalog.All.Count; i++)
+            var types = Matchups();
+            for (int i = 0; i < types.Length; i++)
             {
-                var u = UnitCatalog.All[i];
+                var u = types[i];
                 if (i % 2 == 0) Fill(new Rect(r.x, y, r.width, row), new Color(1f, 0.9f, 0.7f, 0.05f));
                 Cell(new Rect(r.x + 6f * k, y, nameW - 14f * k, row), u.Name, _key);
                 Cell(new Rect(r.x + nameW, y, goodW - 10f * k, row), u.Strength, _text);

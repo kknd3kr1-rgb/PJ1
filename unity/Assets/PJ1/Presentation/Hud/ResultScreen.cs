@@ -97,7 +97,7 @@ namespace PJ1.Presentation
             return rows;
         }
 
-        public static string DifficultyName(AiDifficulty d) => d switch { AiDifficulty.Easy => Lang.T("쉬움"), AiDifficulty.Hard => Lang.T("어려움"), _ => Lang.T("보통") };
+        public static string DifficultyName(AiDifficulty d) => d switch { AiDifficulty.Easy => Lang.T("쉬움"), AiDifficulty.Hard => Lang.T("어려움"), AiDifficulty.VeryHard => Lang.T("매우 어려움"), _ => Lang.T("보통") };
 
         /// <summary>팀 색에 가장 가까운 팔레트 이름.</summary>
         public static string ColorName(Color c)

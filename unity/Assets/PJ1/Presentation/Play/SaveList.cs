@@ -15,6 +15,9 @@ namespace PJ1.Presentation
         /// <summary>자동 저장 칸 (이름 바꾸기·덮어쓰기를 할 수 없다).</summary>
         public bool Auto;
 
+        /// <summary>비상 저장 칸. 다음 비상 저장이 말없이 덮으므로 자동 저장처럼 이름 바꾸기·덮어쓰기를 막는다 (지우기는 된다).</summary>
+        public bool Emergency;
+
         /// <summary>목록에 보일 이름.</summary>
         public string Title => Auto ? SaveList.AutoTitle : string.IsNullOrEmpty(Info.Name) ? Lang.T("이름 없는 저장") : Info.Name;
 
@@ -26,6 +29,16 @@ namespace PJ1.Presentation
     public static class SaveList
     {
         public const int MaxName = 20;
+
+        /// <summary>직접 저장하는 칸의 최대 수 (기획 결정 2026-12-27, 스팀 클라우드 용량). 자동·비상 저장은 세지 않는다.</summary>
+        public const int MaxSlots = 100;
+
+        /// <summary>새 칸에 저장할 수 없는지. 클라우드에서 받아 이미 넘었어도 있는 저장은 그대로 두고 새 칸만 막는다.</summary>
+        public static bool Full(IEnumerable<SaveEntry> items) => ForSaving(items).Count >= MaxSlots;
+
+        /// <summary>저장하는 화면에 보일 칸: 게임이 스스로 쓰는 자동·비상 저장은 뺀다 (덮어쓰면 다음 자동·비상 저장이 지워 버린다).</summary>
+        public static List<SaveEntry> ForSaving(IEnumerable<SaveEntry> items) => items.Where(e => !e.Auto && !e.Emergency).ToList();
+
         public static string AutoTitle => Lang.T("자동 저장");
 
         /// <summary>최근 저장이 위로. 같은 때면 파일 이름 순.</summary>
@@ -39,7 +52,7 @@ namespace PJ1.Presentation
                 : format < gameFormat ? Lang.T("예전 버전의 게임에서 저장해서 열 수 없습니다")
                 : Lang.T("더 새로운 버전의 게임에서 저장해서 열 수 없습니다");
 
-        public static string DifficultyName(AiDifficulty d) => d switch { AiDifficulty.Easy => Lang.T("쉬움"), AiDifficulty.Hard => Lang.T("어려움"), _ => Lang.T("보통") };
+        public static string DifficultyName(AiDifficulty d) => d switch { AiDifficulty.Easy => Lang.T("쉬움"), AiDifficulty.Hard => Lang.T("어려움"), AiDifficulty.VeryHard => Lang.T("매우 어려움"), _ => Lang.T("보통") };
 
         /// <summary>"맵 512칸 산악 (지도 12345) · AI 2팀: 보통, 어려움 · 12분 30초". 모르는 예전 파일은 빈 글.</summary>
         public static string Details(SaveInfo i)

@@ -40,7 +40,9 @@ namespace PJ1.Presentation
                 go.AddComponent<SteamLink>();
                 if (SteamRules.SendsAchievements(SteamRules.AppId))
                 {
-                    AchievementStore.UseAccount(SteamUser.GetSteamID().m_SteamID);   // 기록 파일은 계정마다 따로
+                    ulong account = SteamUser.GetSteamID().m_SteamID;
+                    SaveFolder.UseAccount(account);         // 저장 폴더도 기록 파일도 계정마다 따로
+                    AchievementStore.UseAccount(account);
                     go.AddComponent<SteamAchievements>();
                 }
                 Debug.Log($"[스팀] 연결됨: 앱 {SteamUtils.GetAppID()}, 오버레이 {(SteamUtils.IsOverlayEnabled() ? "켜짐" : "아직 꺼짐")}");

@@ -67,6 +67,12 @@ namespace PJ1.Simulation
 
             /// <summary>실제 지형 파일의 칸 간격 (m). SRTM 1초 ≈ 30, 3초 ≈ 90.</summary>
             public float RealTerrainCellMeters = 30f;
+
+            /// <summary>
+            /// 연습 미션 번호 (1~4, 0 = 아님, docs/tutorial-missions.md). 켜면 미션의 고정 시드 지도(<see cref="TutorialMaps"/>)에 두 팀,
+            /// AI·시작 정찰대·자동 탐색·기본 경제·승패 판정을 끄고 미션의 병력·건물을 놓는다 (<see cref="TutorialMissions.Setup"/>).
+            /// </summary>
+            public int Mission;
         }
 
         public TerrainMap Map { get; }
@@ -83,6 +89,12 @@ namespace PJ1.Simulation
 
         /// <summary>맵을 만든 지형 성격 (저장 목록에 보이는 용도, 모르면 null). 저장 내용이 아니라 저장 파일의 머리글에 남는다.</summary>
         public TerrainStyle? Terrain { get; set; }
+
+        /// <summary>연습 미션 번호 (0 = 아님). 미션에서는 자동·비상 저장, 저장 단추, 도전과제를 끈다 (화면 쪽).</summary>
+        public int Mission { get; }
+
+        /// <summary>연습 미션 진행 (미션이 아니면 null).</summary>
+        public MissionRunner MissionRunner { get; }
 
         public IReadOnlyList<TeamAi> Ais => _ais;
         public IReadOnlyList<ScoutExplorer> Explorers => _explorers;
@@ -105,6 +117,12 @@ namespace PJ1.Simulation
 
         public PlaySession(Options o)
         {
+            Mission = o.Mission;
+            if (Mission > 0)   // 연습 미션: 384칸 고정 시드, 두 팀, 시작 군대·경제 없음 (미션이 따로 놓는다)
+            {
+                if (Mission > TutorialMissions.Count) throw new ArgumentOutOfRangeException(nameof(o.Mission));
+                o = new Options { Mission = Mission, Seed = TutorialMaps.Seeds[Mission - 1], Teams = 2, UnitsPerTeam = 0, MapCells = TutorialMaps.Cells, PlayerTeam = 0, Economy = false, RealGame = false };
+            }
             Teams = math.clamp(o.Teams, 2, 4);
             UnitsPerTeam = math.max(0, o.UnitsPerTeam);
             PlayerTeam = o.PlayerTeam;
@@ -119,7 +137,8 @@ namespace PJ1.Simulation
             _startOffset = math.min(half - flatRadius - 8f, math.max(flatRadius + 30f, half * 0.3f));
 
             var flatZones = Enumerable.Range(0, Teams).Select(t => (StartOf(t), flatRadius)).ToArray();
-            Map = !string.IsNullOrEmpty(o.RealTerrainPath)
+            Map = Mission > 0 ? TutorialMaps.Create(Mission, o.Seed)
+                : !string.IsNullOrEmpty(o.RealTerrainPath)
                 ? RealTerrainImport.FromHgtFile(o.RealTerrainPath, new RealTerrainOptions
                 {
                     Width = o.MapCells,
@@ -157,6 +176,12 @@ namespace PJ1.Simulation
                 for (int t = 0; t < Teams; t++)
                     EconomySetup.StartTeam(Battlefield, (byte)t, EconomySetup.HomeBehind(Map, StartOf(t), -StartOf(t), side / 2f + 8f), -StartOf(t),
                         EconomyRules.StartFood * rich, wood: EconomyRules.StartWood * rich, stone: EconomyRules.StartStone * rich);
+            if (Mission > 0)   // AI·정찰대·자동 탐색 없이 미션이 놓은 그대로
+            {
+                Battlefield.VisionOf(PlayerTeam).RevealAll = true;   // 안개는 걷어 둔다 (산성이 처음부터 보이게)
+                MissionRunner = new MissionRunner(Battlefield, Mission, TutorialMissions.Setup(Battlefield, Mission));
+                return;
+            }
             for (int t = 0; t < Teams; t++) SpawnStartScouts((byte)t);
             for (int t = 0; t < Teams; t++)
                 if (t != PlayerTeam || o.PlayerAi)
@@ -290,6 +315,10 @@ namespace PJ1.Simulation
         /// <summary>살아 있는 팀 수.</summary>
         public int TeamsAlive => Enumerable.Range(0, Teams).Count(t => Battlefield.CountAlive((byte)t) > 0);
 
-        public void Dispose() => Battlefield.Dispose();
+        public void Dispose()
+        {
+            MissionRunner?.Dispose();
+            Battlefield.Dispose();
+        }
     }
 }

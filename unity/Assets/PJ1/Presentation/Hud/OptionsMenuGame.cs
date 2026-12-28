@@ -38,7 +38,7 @@ namespace PJ1.Presentation
             if (Item(Lang.T("이어하기"))) _open = false;
             if (GUI.Button(new Rect(x, y, cw, rowH), Paused ? Lang.T("일시정지 풀기") : Lang.T("일시정지"), Paused ? _on : _button)) SetPaused(!Paused);
             y += step;
-            GUI.enabled = !over;
+            GUI.enabled = !over && game.Session.Mission == 0;   // 연습 미션은 짧은 판이라 저장하지 않는다
             if (Item(Lang.T("저장"))) OpenSaves(saving: true);
             GUI.enabled = true;
             if (Item(Lang.T("불러오기"))) OpenSaves(saving: false);

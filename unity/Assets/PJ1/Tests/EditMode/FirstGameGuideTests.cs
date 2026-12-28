@@ -22,7 +22,7 @@ namespace PJ1.Tests
         static void SkipTo(FirstGameGuide guide, GuideTask task) { while (guide.Step != task) guide.Skip(); }
 
         [Test]
-        public void 밭_병영_훈련을_차례로_감지한다()
+        public void 밭_벌목장_병영_훈련을_차례로_감지한다()
         {
             using var field = Setup();
             using var guide = new FirstGameGuide(field, 0);
@@ -33,6 +33,9 @@ namespace PJ1.Tests
             Run(field, 1f);
             Assert.That(guide.Step, Is.EqualTo(GuideTask.Farm), "짓는 중은 아직");
             field.SpawnBuilding(BuildingKind.Farm, 0, new float2(-30, 30));
+            Run(field, 1f);
+            Assert.That(guide.Step, Is.EqualTo(GuideTask.LumberCamp));
+            field.SpawnBuilding(BuildingKind.LumberCamp, 0, new float2(-60, -30));
             Run(field, 1f);
             Assert.That(guide.Step, Is.EqualTo(GuideTask.Barracks));
 
@@ -79,7 +82,7 @@ namespace PJ1.Tests
             Assert.That(guide.Step, Is.EqualTo(GuideTask.Sprint), "행군만으로는 아직");
             field.Sprint(units);
             Run(field, 0.2f);
-            Assert.That(guide.Step, Is.EqualTo(GuideTask.Fortress));
+            Assert.That(guide.Step, Is.EqualTo(GuideTask.Supply));
         }
 
         [Test]
@@ -97,17 +100,27 @@ namespace PJ1.Tests
         }
 
         [Test]
-        public void 산성은_짓기_시작하면_저장소는_완성되면_넘어간다()
+        public void 저장소는_완성되면_넘어간다()
         {
             using var field = Setup();
             using var guide = new FirstGameGuide(field, 0);
-            SkipTo(guide, GuideTask.Fortress);
-            field.SpawnBuilding(BuildingKind.Fortress, 0, new float2(0, 40), complete: false);
+            SkipTo(guide, GuideTask.Supply);
+            field.SpawnBuilding(BuildingKind.Storehouse, 0, new float2(-30, 40), complete: false);
             Run(field, 1f);
-            Assert.That(guide.Step, Is.EqualTo(GuideTask.Supply));
+            Assert.That(guide.Step, Is.EqualTo(GuideTask.Supply), "짓는 중은 아직");
             field.SpawnBuilding(BuildingKind.Storehouse, 0, new float2(-30, 0));
             Run(field, 1f);
             Assert.That(guide.Step, Is.EqualTo(GuideTask.DestroyCommand));
+        }
+
+        [Test]
+        public void 시작_자원과_벌목장만으로_병영까지_지을_수_있다()
+        {
+            Cost farm = BuildingCatalog.Farm.Cost, camp = BuildingCatalog.LumberCamp.Cost;
+            Assert.That(farm.Food + camp.Food, Is.LessThanOrEqualTo(EconomyRules.StartFood));
+            Assert.That(farm.Wood + camp.Wood, Is.LessThanOrEqualTo(EconomyRules.StartWood));
+            foreach (var kind in new[] { BuildingKind.Farm, BuildingKind.LumberCamp, BuildingKind.Barracks, BuildingKind.Storehouse })
+                Assert.That(BuildingCatalog.Of(kind).Cost.Food, Is.LessThanOrEqualTo(BuildingCatalog.CommandCenter.Capacity), $"{kind}: 사령부 식량 한도 안");
         }
 
         [Test]

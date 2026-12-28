@@ -65,9 +65,13 @@ namespace PJ1.Presentation
             {
                 if (now - a.Time > BlinkSeconds) continue;
                 float2 uv = math.saturate((a.Position + new float2(_game.Map.HalfWidth, _game.Map.HalfHeight)) / new float2(2f * _game.Map.HalfWidth, 2f * _game.Map.HalfHeight));
-                float s = 9f * Scale;
+                float s = 15f * Scale, t = 2.5f * Scale;   // 속이 빈 네모: 그 자리의 유닛·건물을 가리지 않게
+                float x = minimap.xMin + uv.x * minimap.width - s / 2f, y = minimap.yMax - uv.y * minimap.height - s / 2f;
                 GUI.color = a.IsDanger ? new Color(1f, 0.25f, 0.15f) : new Color(0.5f, 1f, 0.5f);
-                GUI.DrawTexture(new Rect(minimap.xMin + uv.x * minimap.width - s / 2f, minimap.yMax - uv.y * minimap.height - s / 2f, s, s), _white);
+                GUI.DrawTexture(new Rect(x, y, s, t), _white);
+                GUI.DrawTexture(new Rect(x, y + s - t, s, t), _white);
+                GUI.DrawTexture(new Rect(x, y, t, s), _white);
+                GUI.DrawTexture(new Rect(x + s - t, y, t, s), _white);
             }
             GUI.color = old;
         }

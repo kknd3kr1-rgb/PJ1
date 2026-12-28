@@ -155,6 +155,7 @@ namespace PJ1.Simulation
                     _siteThreats.Add(u.Position);
                     NoteKnownEnemy(u);   // 상성 생산 (TeamAiCounter.cs)
                 }
+            CountKnownEnemies();
 
             // ② 건물: 짓는 중인 것(증설 중인 산성 포함)이 동시 건설 수보다 적을 때만 하나 더. 산성은 병영이 있고 식량이 넉넉할 때 먼저
             var unfinished = buildings.Where(b => !b.Info.Complete || b.Info.Upgrading).Select(b => b.Entity).ToList();
@@ -249,14 +250,17 @@ namespace PJ1.Simulation
             foreach (var b in buildings)
             {
                 if (b.Info.Kind != kind || !b.Info.Complete || _world.QueueLength(b.Entity) >= QueueDepth) continue;
-                var type = order[index % order.Length];
-                var counter = HardLike && index % 2 == 0 ? CounterPick(order) : null;   // 어려움: 두 번에 한 번은 아는 적에 맞춘 병종 (TeamAiCounter.cs)
+                // 어려움 이상: 짝수 칸 = 상성, 홀수 칸 = 차례. 차례는 index / 2 로 세어 상성이 늘 차례의 같은 자리(창병·궁병)를 덮지 않게 (세션 6 검토, 기획 2026-12-28)
+                var type = HardLike ? order[index / 2 % order.Length] : order[index % order.Length];
+                bool counterSlot = HardLike && index % 2 == 0;
+                var counter = counterSlot ? CounterPick(order) : null;   // 어려움: 두 번에 한 번은 아는 적에 맞춘 병종 (TeamAiCounter.cs)
                 if (counter != null) type = counter;
                 if (economy.Food < EconomyRules.BatchPrice(type).Food + ArmyFoodReserve) return false;
                 var batch = EconomyRules.BatchPrice(type);
                 if (!economy.CanAfford(batch)   // 나무가 모자라면(건물 몫은 빼고) 이번엔 건너뛰고 다음 병종
                     || (batch.Wood > 0f && economy.Wood - batch.Wood < woodKept) || (batch.Stone > 0f && economy.Stone - batch.Stone < stoneKept))
                 {
+                    if (counterSlot && type == counter) { CounterSlots++; CounterSkips++; }   // 돌·나무가 모자라 상성 칸을 잃음: 분모에도 센다 (기획 2026-12-28)
                     index++;
                     continue;
                 }
@@ -264,6 +268,7 @@ namespace PJ1.Simulation
                 {
                     index++;
                     UnitsTrained++;
+                    if (counterSlot) CounterSlots++;
                     if (type == counter) CounterTrains++;
                 }
             }

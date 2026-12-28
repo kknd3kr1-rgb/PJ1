@@ -23,7 +23,8 @@ namespace PJ1.Presentation
     /// </summary>
     public sealed partial class GameHud : MonoBehaviour
     {
-        public const int MinimapPixels = 256;
+        /// <summary>미니맵 그림 한 변의 픽셀 수: 화면에 보이는 크기와 같게 (줄여 그리면 유닛 점이 통째로 빠진다).</summary>
+        private int MinimapPixels => math.max(64, (int)math.round(MinimapRect.width));
 
         /// <summary>지금 화면에 떠 있는 HUD (없으면 null).</summary>
         public static GameHud Instance { get; private set; }
@@ -52,6 +53,11 @@ namespace PJ1.Presentation
         private RtsCameraController _rts;
         private Texture2D _minimap;
         private Color32[] _base, _pixels;
+        private ushort[] _minimapWork;
+        private byte[] _baseCells;
+        private readonly List<(float2, byte)> _minimapUnits = new();
+        private readonly List<int> _supplyLine = new(), _minimapTouched = new();
+        private int _supplyKey;
         private int _baseVersion = -1;
         private float _minimapTimer;
         private Texture2D _white;
@@ -114,7 +120,7 @@ namespace PJ1.Presentation
         public const float BandHeight = 220f;
         private const float InfoHeight = 84f, CardAspect = 0.68f;   // 부대 카드는 세로 초상 카드 (너비 = 높이 × 0.68)
 
-        private Rect MinimapRect { get { float s = BandHeight * Scale, m = 10f * Scale; return new Rect(m, ScreenHeight - m - s, s, s); } }
+        private Rect MinimapRect { get { float s = Mathf.Round(BandHeight * Scale), m = Mathf.Round(10f * Scale); return new Rect(m, ScreenHeight - m - s, s, s); } }
         /// <summary>명령판. 단추가 네 줄을 넘으면(병영) 칸 크기는 그대로 두고 위로 늘어난다 (건물을 고르면 그 위 스킬·진형 줄이 없다).</summary>
         public Rect PanelRect { get { float w = 3 * 72f * Scale + 16f * Scale, h = (16f + (BandHeight - 16f) / 4f * PanelRows) * Scale, m = 10f * Scale; return new Rect(ScreenWidth - m - w, ScreenHeight - m - h, w, h); } }
         private Rect InfoRect { get { var mm = MinimapRect; var p = PanelRect; float h = InfoHeight * Scale; return new Rect(mm.xMax + 10f * Scale, ScreenHeight - 10f * Scale - h, p.xMin - mm.xMax - 20f * Scale, h); } }
@@ -164,7 +170,7 @@ namespace PJ1.Presentation
         private bool OverHud(Vector2 screen)
         {
             var g = new Vector2(screen.x, ScreenHeight - screen.y);
-            return GuideOverlay.Contains(g) || OverPresets(g) || MinimapRect.Contains(g) || PanelRect.Contains(g) || InfoRect.Contains(g) || TopRect.Contains(g) || SquadBarRect.Contains(g)
+            return GuideOverlay.Contains(g) || MissionOverlay.Contains(g) || OverPresets(g) || MinimapRect.Contains(g) || PanelRect.Contains(g) || InfoRect.Contains(g) || TopRect.Contains(g) || SquadBarRect.Contains(g)
                 || (ShowsOrderBars && (SkillBarRect.Contains(g) || FormationBarRect.Contains(g))) || (ShowsIdle && IdleRect.Contains(g));
         }
 
@@ -324,13 +330,17 @@ namespace PJ1.Presentation
             }
             else if (Field.EconomyOf(_game.PlayerTeam) != null)   // 건설 판
             {
-                foreach (var kind in BuildKinds)
+                foreach (var kind in PanelBuildKinds)
                     if (KeyBindings.BuildKey(kind) is { } key && KeyBindings.Pressed(key)) BeginBuild(kind);
+                if (_game.Session.Mission > 0) return;   // 연습 미션: 길·다리는 없다
                 if (KeyBindings.Pressed(GameKey.DirtRoad)) BeginRoad(TerrainType.DirtRoad);
                 if (KeyBindings.Pressed(GameKey.PavedRoad)) BeginRoad(TerrainType.PavedRoad);
                 if (KeyBindings.Pressed(GameKey.Bridge)) Begin(Pending.Bridge);
             }
         }
+
+        /// <summary>지금 건설 판에 보일 건물: 연습 미션은 미션이 켠 것만 (<see cref="TutorialMissions.Buildable"/>, 없으면 빈 판).</summary>
+        private BuildingKind[] PanelBuildKinds => _game.Session.Mission > 0 ? TutorialMissions.Buildable(_game.Session.Mission) ?? System.Array.Empty<BuildingKind>() : BuildKinds;
 
         /// <summary>건설 판의 건물 (놓인 차례대로, 단축키는 <see cref="KeyBindings.BuildKey"/>).</summary>
         private static readonly BuildingKind[] BuildKinds =
@@ -727,47 +737,57 @@ namespace PJ1.Presentation
         private void RedrawMinimap()
         {
             var map = _game.Map;
-            const int size = MinimapPixels;
-            if (_minimap == null)
+            int size = MinimapPixels;
+            if (_minimap == null || _minimap.width != size)   // 해상도·글자 크기를 바꾸면 다시 만든다
             {
+                if (_minimap != null) { if (Application.isPlaying) Destroy(_minimap); else DestroyImmediate(_minimap); }
+                _baseVersion = -1;
+                _baseCells = null;
+                _supplyKey = 0;
                 _minimap = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
                 _base = new Color32[size * size];
                 _pixels = new Color32[size * size];
             }
             if (_baseVersion != map.Version)
             {
-                MinimapImage.BuildBase(map, size, _base);
+                MinimapImage.UpdateBase(map, size, _base, ref _baseCells);
                 _baseVersion = map.Version;
             }
             byte me = _game.PlayerTeam;
             var vision = Field.VisionOf(me);
             MinimapImage.ApplyFog(map, size, _base, vision, _pixels);
 
+            var supply = Field.SupplySourcesOf(me);
+            int key = supply.Count + 1;
+            foreach (var (at, radius) in supply) key = key * 31 + (int)math.hash(new float3(at, radius));
+            if (key != _supplyKey) { MinimapImage.SupplyOutline(map, size, supply, _supplyLine); _supplyKey = key; }
+            MinimapImage.Supply(_pixels, _supplyLine);
+
+            var colors = new Color32[UnitRenderer.TeamColors.Length];
+            for (int t = 0; t < colors.Length; t++) colors[t] = MinimapImage.DotColor(UnitRenderer.TeamColors[t]);
+            _minimapUnits.Clear();
+            foreach (var u in Field.Units())
+            {
+                if (u.Team != me && (!vision.IsVisible(u.Position) || u.IsHiddenFrom(me))) continue;
+                _minimapUnits.Add((u.Position, u.Team));
+            }
+            MinimapImage.Units(_pixels, size, map, _minimapUnits, colors, ref _minimapWork, _minimapTouched);
+
+            // 건물은 유닛 점 위에 (본진에 병력이 몰려도 사령부가 보이게)
+            var shown = new List<(Building Building, float2 At, byte Team)>();
             foreach (var e in Field.AllBuildingEntities())
             {
                 byte team = Field.TeamOf(e);
                 var p = Field.PositionOf(e);
-                if (team != me && !vision.IsVisible(p)) continue;
-                int r = math.max(1, (int)math.round(Field.BuildingOf(e).Radius / (2f * map.HalfWidth) * size));
-                MinimapImage.Square(_pixels, size, MinimapImage.PixelOf(map, size, p), r, TeamColor(team, 0.75f));
+                if (team == me || vision.IsVisible(p)) shown.Add((Field.BuildingOf(e), p, team));
             }
-            var dots = new List<(float2, Color32)>();
-            foreach (var u in Field.Units())
-            {
-                if (u.Team != me && (!vision.IsVisible(u.Position) || u.IsHiddenFrom(me))) continue;
-                dots.Add((u.Position, TeamColor(u.Team, 1f)));
-            }
-            MinimapImage.Dots(_pixels, size, map, dots);
+            shown.Sort((a, b) => MinimapImage.BuildingOrder(a.Building.Kind).CompareTo(MinimapImage.BuildingOrder(b.Building.Kind)));
+            foreach (var (b, at, team) in shown)
+                MinimapImage.Building(_pixels, size, map, b.Kind, b.Radius, b.Complete, at, colors[math.min(team, colors.Length - 1)]);
             StrategicOverlay.Current?.DrawMinimap(_pixels, size, map);   // 요충지 ▲◆·적 목격 고리 (graphics-plan 2단계)
+            MissionMarkers.Current?.DrawMinimap(_pixels, size, map);   // 연습 미션의 표시한 곳
             _minimap.SetPixels32(_pixels);
             _minimap.Apply(false);
-        }
-
-        private static Color32 TeamColor(byte team, float brightness)
-        {
-            var c = UnitRenderer.TeamColors[math.min(team, UnitRenderer.TeamColors.Length - 1)] * brightness;
-            c.a = 1f;
-            return c;
         }
 
         // ── 그리기 ───────────────────────────────────────────
@@ -872,7 +892,8 @@ namespace PJ1.Presentation
             if (_cursorHint != null && Mouse.current != null)
             {
                 var g = Gui(Mouse.current.position.ReadValue());
-                HudArt.FloatingLabel(new Rect(g.x + 18f, g.y + 8f, 420f * Scale, 26f * Scale), _cursorHint, _label);
+                var size = new Vector2(_label.CalcSize(new GUIContent(_cursorHint)).x + 4f, 26f * Scale);
+                HudArt.FloatingLabel(AccessibilityOptions.BesideMouse(new Vector2(g.x, g.y), size, Scale, ScreenWidth, ScreenHeight), _cursorHint, _label);
             }
         }
 
@@ -891,6 +912,7 @@ namespace PJ1.Presentation
             if (!f.GameOver && f.DefeatCountdown(me) is float left)
                 HudArt.FloatingLabel(new Rect(r.width * 0.5f - 260f * Scale, r.height + 6f * Scale, 520f * Scale, 26f * Scale),
                     Lang.F($"<color=#ff7060>사령부가 없습니다: {Mathf.CeilToInt(Mathf.Max(0f, left))}초 안에 새 사령부를 짓기 시작하지 않으면 패배</color>"), _lineCenter);
+            if (_game.Session.Mission > 0) return;   // 연습 미션은 결과 화면 대신 미션 끝 화면 (MissionOverlay)
             switch (Result.ViewFor(f.GameOver))
             {
                 case ResultScreen.View.Open:
@@ -955,20 +977,36 @@ namespace PJ1.Presentation
             DrawAlertBlink(r);
             if (_rts == null) return;
 
-            // 카메라가 보는 지면 사각형
-            var v = _rts.VisibleGround(0f);
+            // 카메라가 보는 지면: 화면 네 귀퉁이가 닿는 땅을 이은 네모 (화면을 돌리면 함께 돈다)
             var map = _game.Map;
-            float2 a = MinimapImage.PixelOf(map, MinimapPixels, new float2(v.xMin, v.yMin));
-            float2 b = MinimapImage.PixelOf(map, MinimapPixels, new float2(v.xMax, v.yMax));
-            float sx = r.width / MinimapPixels, sy = r.height / MinimapPixels;
-            var box = Rect.MinMaxRect(r.xMin + a.x * sx, r.yMax - b.y * sy, r.xMin + b.x * sx, r.yMax - a.y * sy);
-            var old = GUI.color;
-            GUI.color = new Color(1f, 1f, 1f, 0.85f);
-            GUI.DrawTexture(new Rect(box.xMin, box.yMin, box.width, 1f), _white);
-            GUI.DrawTexture(new Rect(box.xMin, box.yMax - 1f, box.width, 1f), _white);
-            GUI.DrawTexture(new Rect(box.xMin, box.yMin, 1f, box.height), _white);
-            GUI.DrawTexture(new Rect(box.xMax - 1f, box.yMin, 1f, box.height), _white);
-            GUI.color = old;
+            var plane = new Plane(Vector3.up, new Vector3(0f, _rts.Focus.y, 0f));
+            var corners = new float2[4];
+            for (int i = 0; i < 4; i++)
+            {
+                var ray = _rts.Camera.ViewportPointToRay(new Vector3(i == 1 || i == 2 ? 1f : 0f, i >= 2 ? 1f : 0f, 0f));
+                if (!plane.Raycast(ray, out float t)) return;
+                var hit = ray.GetPoint(t);
+                corners[i] = (new float2(hit.x, hit.z) + new float2(map.HalfWidth, map.HalfHeight)) / new float2(2f * map.HalfWidth, 2f * map.HalfHeight);
+            }
+            float thick = Mathf.Max(1f, Mathf.Round(Scale));
+            foreach (var (color, width) in new[] { (new Color(0f, 0f, 0f, 0.55f), thick + 2f), (Color.white, thick) })   // 밝은 땅에서도 보이게 어두운 선 위에
+                for (int i = 0; i < 4; i++)
+                {
+                    float2 a = corners[i], b = corners[(i + 1) % 4];
+                    if (MinimapImage.Clip(ref a, ref b))
+                        Line(new Vector2(r.xMin + a.x * r.width, r.yMax - a.y * r.height), new Vector2(r.xMin + b.x * r.width, r.yMax - b.y * r.height), width, color);
+                }
+        }
+
+        /// <summary>두 점을 잇는 비스듬한 선.</summary>
+        private void Line(Vector2 a, Vector2 b, float width, Color color)
+        {
+            var (matrix, old, mouse) = (GUI.matrix, GUI.color, Event.current.mousePosition);
+            GUI.color = color;
+            GUIUtility.RotateAroundPivot(Mathf.Atan2(b.y - a.y, b.x - a.x) * Mathf.Rad2Deg, a);
+            GUI.DrawTexture(new Rect(a.x, a.y - width / 2f, (b - a).magnitude, width), _white);
+            (GUI.matrix, GUI.color) = (matrix, old);
+            Event.current.mousePosition = mouse;   // matrix 를 바꾸면 마우스 자리가 다시 계산된다: 뒤에 그리는 단추의 설명 상자가 같은 자리를 보게
         }
 
         private void DrawInfo()
@@ -1531,12 +1569,13 @@ namespace PJ1.Presentation
             else if (Field.EconomyOf(_game.PlayerTeam) != null)
             {
                 // 건설 판: 아무것도 고르지 않았을 때 (일꾼 없이 바로 짓는다, 13-18)
-                foreach (var k in BuildKinds)
+                foreach (var k in PanelBuildKinds)
                 {
                     string key = KeyBindings.BuildKey(k) is { } bound ? KeyBindings.Label(bound) : null;
                     var type = BuildingCatalog.Of(k);
                     list.Add(($"{type.ButtonName}\n({key})", _pending == Pending.Build && _buildKind == k, () => BeginBuild(k), HudTip.ForBuilding(type, key)));
                 }
+                if (_game.Session.Mission > 0) return list;   // 연습 미션: 길·다리는 없다
                 string dirt = KeyBindings.Label(GameKey.DirtRoad), paved = KeyBindings.Label(GameKey.PavedRoad), bridge = KeyBindings.Label(GameKey.Bridge);
                 list.Add((Lang.F($"흙길\n({dirt})"), _pending == Pending.Road && _roadKind == TerrainType.DirtRoad, () => BeginRoad(TerrainType.DirtRoad),
                     new HudTip(Lang.T("흙길"), dirt).WithCost(EconomyRules.RoadCellPrice(TerrainType.DirtRoad), Lang.T("칸당")).Line(Lang.T("두 점을 찍어 길을 깖. 보급 수레도 길로 다님"))));

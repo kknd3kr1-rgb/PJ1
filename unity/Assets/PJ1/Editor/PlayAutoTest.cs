@@ -433,7 +433,7 @@ namespace PJ1.EditorTools
                 bool sil0 = GraphicsOptions.Silhouettes;
                 var silMat = UnitRenderer.CreateSilhouetteMaterial();
                 Check(silMat.shader != null && silMat.shader.isSupported && silMat.renderQueue == UnitRenderer.SilhouetteQueue, $"가려진 유닛 실루엣 셰이더 (지원 {silMat.shader != null && silMat.shader.isSupported}, 대기열 {silMat.renderQueue})");
-                Object.Destroy(silMat);
+                Object.DestroyImmediate(silMat);   // 에디터 모드라 Destroy 는 경고가 난다
                 GraphicsOptions.SetSilhouettes(false);
                 Check(!GraphicsOptions.Silhouettes, "가려진 유닛 실루엣 끄기");
                 GraphicsOptions.SetSilhouettes(sil0);

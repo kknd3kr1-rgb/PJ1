@@ -16,7 +16,8 @@ namespace PJ1.Presentation
         public static PlayGame Current { get; private set; }
 
         public PlaySession Session { get; private set; }
-        public Battlefield Battlefield => Session?.Battlefield;
+        public Battlefield Battlefield => Session?.Battlefield ?? _scene;
+        private Battlefield _scene;   // 첫 화면 배경 (ForScene)
         public TerrainMap Map => Session?.Map;
         public byte PlayerTeam => Session?.PlayerTeam ?? 0;
         public SelectionController Selection { get; private set; }
@@ -59,6 +60,15 @@ namespace PJ1.Presentation
             return game;
         }
 
+        /// <summary>그리기만 하는 무대 (첫 화면 배경 <see cref="MenuScene"/>). <see cref="Current"/> 가 되지 않고 틱도 돌지 않는다. 지울 때 전장도 함께 지운다.</summary>
+        public static PlayGame ForScene(Battlefield field)
+        {
+            var stage = new GameObject("PJ1 Menu Stage").AddComponent<PlayGame>();
+            stage._scene = field;
+            stage.enabled = false;
+            return stage;
+        }
+
         /// <summary>명령줄 값으로 옵션을 만든다 (없으면 기본값).</summary>
         public static PlaySession.Options OptionsFromCommandLine()
         {
@@ -92,7 +102,7 @@ namespace PJ1.Presentation
             if (ms > 100) Debug.Log($"[PlayGame] 시뮬레이션 {ticks}틱에 {ms:F0}ms (게임 시간 {Session.GameTime:F1}초)");
             if (Time.deltaTime > 0f && Speed.Observe(Time.deltaTime, gameDt, Session.DroppedTime)) SpeedAutoLowered?.Invoke(Speed);
             AutoSave(gameDt);
-            if (CrashLog.TakeEmergencyRequest() && !Battlefield.GameOver) SaveFiles.SaveEmergency(Session);   // 처음 오류가 난 다음 프레임에 한 번
+            if (CrashLog.TakeEmergencyRequest() && !Battlefield.GameOver && Session.Mission == 0) SaveFiles.SaveEmergency(Session);   // 연습 미션은 저장하지 않는다   // 처음 오류가 난 다음 프레임에 한 번
         }
 
         private float _sinceSave;
@@ -103,7 +113,7 @@ namespace PJ1.Presentation
             _sinceSave += gameDt;
             if (_sinceSave < SaveFiles.AutoSaveSeconds) return;
             _sinceSave = 0f;
-            if (SaveFiles.AutoSaveOn && !Battlefield.GameOver) SaveFiles.SaveAuto(Session);
+            if (SaveFiles.AutoSaveOn && !Battlefield.GameOver && Session.Mission == 0) SaveFiles.SaveAuto(Session);   // 연습 미션은 진짜 판의 자동 저장 칸을 덮지 않는다
         }
 
         private void OnDestroy()
@@ -111,6 +121,8 @@ namespace PJ1.Presentation
             if (Current == this) Current = null;
             Session?.Dispose();
             Session = null;
+            _scene?.Dispose();
+            _scene = null;
         }
     }
 }

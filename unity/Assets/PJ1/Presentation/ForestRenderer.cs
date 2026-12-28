@@ -44,10 +44,6 @@ namespace PJ1.Presentation
         private static readonly float2 BushHeightRange = new float2(0.8f, 1.9f);
         private const float AoMean = 0.85f;   // 메시마다 정점 AO 평균을 이 값으로 맞춘다 (셰이더가 0.3+0.7×AO 로 곱함)
 
-        // LOD 전환: 직교 크기가 작으면(줌인) LOD0. 기본 크기 40 에선 LOD1. 깜빡임을 막으려 문턱을 둘로 나눈다.
-        private const float Lod0Below = 22f;
-        private const float Lod1Above = 26f;
-
         private struct Chunk
         {
             public Bounds Bounds;
@@ -322,18 +318,15 @@ namespace PJ1.Presentation
                 CheckCutTrees();
             }
             // 줌인(직교 크기 작음)하면 LOD0, 기본 줌에선 LOD1
-            if (_camera.orthographic)
-            {
-                float size = _camera.orthographicSize;
-                if (_lod == 1 && size < Lod0Below) _lod = 0;
-                else if (_lod == 0 && size > Lod1Above) _lod = 1;
-            }
-            else _lod = 1;
+            var level = GraphicsOptions.Level;
+            _lod = _camera.orthographic ? level.NatureLod(_lod, _camera.orthographicSize) : 1;
             GeometryUtility.CalculateFrustumPlanes(_camera, _planes);
             foreach (var c in _chunks.Values)
             {
                 if (!GeometryUtility.TestPlanesAABB(_planes, c.Bounds)) continue;
-                foreach (var b in c.Batches[_lod]) b.Draw(c.Bounds);
+                var batches = c.Batches[_lod];
+                for (int k = 0; k < batches.Length; k++)
+                    if (k != BushKind || level.ForestBushes) batches[k].Draw(c.Bounds);
             }
         }
 

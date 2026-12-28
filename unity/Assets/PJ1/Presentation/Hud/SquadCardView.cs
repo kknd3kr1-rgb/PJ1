@@ -267,7 +267,7 @@ namespace PJ1.Presentation
             _name.normal.textColor = new Color(0.78f, 0.75f, 0.66f);
             _empty = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(13f * scale), alignment = TextAnchor.MiddleCenter, richText = false, wordWrap = true };
             _empty.normal.textColor = new Color(0.5f, 0.5f, 0.47f);
-            _hunger = new GUIStyle(baseStyle) { fontSize = Mathf.RoundToInt(11f * scale), alignment = TextAnchor.MiddleCenter, richText = false, fontStyle = FontStyle.Bold, clipping = TextClipping.Overflow };
+            _hunger = new GUIStyle(baseStyle) { fontSize = Mathf.Max(9, Mathf.RoundToInt(11f * scale)), alignment = TextAnchor.MiddleCenter, richText = false, fontStyle = FontStyle.Bold, clipping = TextClipping.Overflow };
         }
     }
 

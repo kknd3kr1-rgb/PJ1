@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Unity.Mathematics;
+using Unity.Entities;
 
 namespace PJ1.Simulation
 {
@@ -11,7 +12,8 @@ namespace PJ1.Simulation
     /// 점수는 상성 배율만 본다: 피해 종류×방어구, 병종 보너스(<see cref="UnitStats.ClassBonusAgainst"/>), 방어구 보너스
     /// (<see cref="UnitStats.ArmorBonusAgainst"/>), 원거리 방어. 기본 피해·체력·값은 병종 값 정하기(같은 비용 측정)에서 이미 맞췄으므로 넣지 않는다
     /// (넣으면 사거리를 못 보는 탓에 궁병이 늘 꼴찌가 된다).
-    /// 따로 기억하는 것이 없다 (구성은 판단마다 새로 센다): 저장 형식 그대로.
+    /// 아는 적 = 지금 보이는 적 + <see cref="EnemyMemorySeconds"/> 초 안에 본 적 (2026-12-28 기획 결정: 보이는 적만 세면 본대가 싸우지 않는 동안
+    /// 상성이 꺼져 훈련의 15% 에만 쓰였다, 테스트2 10판). 본 적의 병종 기억(<see cref="_enemyMemory"/>)은 저장한다 (저장 형식 14).
     /// </summary>
     public sealed partial class TeamAi
     {
@@ -21,14 +23,51 @@ namespace PJ1.Simulation
         /// <summary>상성으로 고른 병종을 훈련 맡긴 수 (측정 칸용).</summary>
         public int CounterTrains { get; private set; }
 
+        /// <summary>상성 칸에 놓인 전투 병력 훈련 수 (<see cref="CounterTrains"/> 의 분모, 측정 칸용). 정찰병·차례 칸 훈련은 빼고 센다.</summary>
+        public int CounterSlots { get; private set; }
+
+        /// <summary>그 가운데 돌·나무가 모자라 상성 병종을 못 뽑고 넘어간 칸 수 (측정 칸용, <see cref="CounterSlots"/> 에 들어 있다).</summary>
+        public int CounterSkips { get; private set; }
+
+        /// <summary>본 적을 병종 상성에 넣어 두는 시간 (초). 목격 기록(<see cref="EnemySightings.MaxAge"/>)과 같다.</summary>
+        public const float EnemyMemorySeconds = EnemySightings.MaxAge;
+
         readonly Dictionary<int, (UnitStats Stats, int Count)> _knownEnemyMix = new Dictionary<int, (UnitStats, int)>();
+
+        /// <summary>
+        /// 본 적 전투 유닛 → (병종 번호, 마지막으로 본 때, 그 자리). 어려움 이상만 채운다. 목격 기록과 같은 규칙으로 잊는다:
+        /// 180초 넘게 못 봤거나, 마지막 자리가 지금 보이는데 그 적이 안 보일 때 (죽었는지는 그 자리를 다시 봐야 안다, 기획 2026-12-28 "AI 는 시야를 속이지 않는다").
+        /// </summary>
+        readonly Dictionary<Entity, (int TypeId, float SeenAt, float2 At)> _enemyMemory = new Dictionary<Entity, (int, float, float2)>();
+
+        /// <summary>지난 경제 판단에서 센 아는 적 전투 병력 수 (보이는 적 + 기억, 확인용).</summary>
+        public int KnownEnemyCount { get { int n = 0; foreach (var v in _knownEnemyMix.Values) n += v.Count; return n; } }
 
         int QueueDepth => HardLike ? HardQueueDepth : 1;
 
+        /// <summary>지금 보이는 적 하나를 기억한다 (경제 판단의 적 훑기에서).</summary>
         void NoteKnownEnemy(in UnitView u)
         {
-            _knownEnemyMix.TryGetValue(u.Core.TypeId, out var e);
-            _knownEnemyMix[u.Core.TypeId] = (u.Stats, e.Count + 1);
+            if (!HardLike || u.Core.TypeId < 0 || u.Core.TypeId >= UnitCatalog.All.Count) return;   // 공성 병기는 병종 상성에 없다
+            _enemyMemory[u.Entity] = (u.Core.TypeId, Now, u.Position);
+        }
+
+        /// <summary>기억에서 아는 적 구성을 센다 (경제 판단의 적 훑기 바로 뒤). <see cref="EnemyMemorySeconds"/> 초 넘게 못 봤거나, 마지막 자리가 보이는데 이번에 못 본 적은 지운다.</summary>
+        void CountKnownEnemies()
+        {
+            _knownEnemyMix.Clear();
+            if (_enemyMemory.Count == 0) return;
+            float now = Now;
+            List<Entity> gone = null;
+            foreach (var kv in _enemyMemory)
+            {
+                bool seenNow = kv.Value.SeenAt == now;
+                if (now - kv.Value.SeenAt > EnemyMemorySeconds || (!seenNow && !_world.IsAlive(kv.Key) && (Vision == null || Vision.IsVisible(kv.Value.At)))) { (gone ??= new List<Entity>()).Add(kv.Key); continue; }
+                int id = kv.Value.TypeId;
+                _knownEnemyMix.TryGetValue(id, out var e);
+                _knownEnemyMix[id] = (UnitCatalog.All[id].Stats, e.Count + 1);
+            }
+            if (gone != null) foreach (var key in gone) _enemyMemory.Remove(key);
         }
 
         /// <summary>order 안에서 아는 적 구성에 가장 센 병종. 아는 적이 없으면 null. 같은 점수면 차례 앞쪽.</summary>

@@ -91,7 +91,7 @@ namespace PJ1.Presentation
         {
             var stage = _stages[_stage];
             var before = UniversalRenderPipeline.asset;
-            if (before != null && _msaaOn) before.msaaSampleCount = _plainMsaa;
+            RestoreMsaa(before);
             _msaaOn = stage.Msaa;
             GraphicsOptions.UseForNow(stage.Quality);
             var asset = UniversalRenderPipeline.asset;
@@ -100,6 +100,13 @@ namespace PJ1.Presentation
         }
 
         private bool _msaaOn;
+
+        /// <summary>MSAA 단계가 바꾼 URP 설정을 되돌린다 (에디터에서는 프로젝트 에셋이라 끝낼 때도 꼭 되돌린다).</summary>
+        private void RestoreMsaa(UniversalRenderPipelineAsset asset)
+        {
+            if (asset != null && _msaaOn) asset.msaaSampleCount = _plainMsaa;
+            _msaaOn = false;
+        }
 
         private string StageName => GraphicsOptions.QualityNames[GraphicsOptions.Quality] + (_msaaOn ? "+MSAA 4배" : "");
 
@@ -249,6 +256,7 @@ namespace PJ1.Presentation
                 return;
             }
             _done = true;
+            RestoreMsaa(UniversalRenderPipeline.asset);
             if (_results.Count > 1)
             {
                 var machine = Machine().Where(m => m.Item1 != "품질").ToList();
@@ -260,6 +268,7 @@ namespace PJ1.Presentation
         private void Fail(Exception e)
         {
             _done = true;
+            RestoreMsaa(UniversalRenderPipeline.asset);
             Debug.LogException(e);
             Write("PJ1 성능 측정 실패\r\n\r\n" + e, $"PJ1_bench_{DateTime.Now:yyyyMMdd_HHmmss}_failed.txt");
             Application.Quit(1);

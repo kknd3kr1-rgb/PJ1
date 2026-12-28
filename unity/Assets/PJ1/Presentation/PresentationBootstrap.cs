@@ -125,7 +125,7 @@ namespace PJ1.Presentation
         }
 
         /// <summary><see cref="AttachSteps"/> 가 만든 것.</summary>
-        private sealed class Attached { public GameObject Root; public UnitRenderer Units; }
+        internal sealed class Attached { public GameObject Root; public UnitRenderer Units; }
 
         /// <summary>전장 하나를 그리는 화면 묶음을 만든다 (지형·숲·카메라·유닛).</summary>
         public static GameObject Attach(Camera cam, Battlefield field, int viewerTeam, out UnitRenderer units, UnitSkin[][] skins = null)
@@ -137,7 +137,7 @@ namespace PJ1.Presentation
             return made.Root;
         }
 
-        private static System.Collections.Generic.IEnumerator<(float Progress, string Text)> AttachSteps(Camera cam, Battlefield field, int viewerTeam, Attached made, UnitSkin[][] skins, bool spread)
+        internal static System.Collections.Generic.IEnumerator<(float Progress, string Text)> AttachSteps(Camera cam, Battlefield field, int viewerTeam, Attached made, UnitSkin[][] skins, bool spread)
         {
             var root = made.Root = new GameObject("PJ1 Presentation");
             var terrain = new GameObject("Terrain").AddComponent<TerrainRenderer>();

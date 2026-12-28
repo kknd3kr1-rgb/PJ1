@@ -175,7 +175,9 @@ namespace PJ1.Presentation
         /// dir = 때린 방향·먼지가 날리는 방향 (xz, 부드러운 입자만 씀).</summary>
         public bool Spawn(FxKind kind, float2 at, bool flip = false, float scale = 1f, float2 dir = default)
         {
-            if (_spawnedThisTick >= MaxSpawnPerTick) return false;
+            var level = GraphicsOptions.Level;
+            if (_spawnedThisTick >= level.EffectsPerTick) return false;
+            if (_soft != null) _soft.Budget = level.Particles;
             bool soft = SoftMode && _soft != null && _soft.Ready;
             if (soft && FxRules.Common(kind) && _soft.Active > _soft.Budget - FxRules.ReservedParticles) return false;
             if (!soft && (!Loaded(kind) || _live.Count >= MaxActive)) return false;
@@ -277,7 +279,7 @@ namespace PJ1.Presentation
             }
         }
 
-        /// <summary>무너진 건물에서 피어오르는 옅은 연기 한 모금 (<see cref="BuildingRubble"/>). 부드러운 입자를 못 쓰면 false.</summary>
+        /// <summary>무너진 건물에서 피어오르는 옅은 연기 한 모금 (<see cref="BuildingRubble"/>). 부드러운 입자를 못 쓰면 false (부른 쪽이 옛 덩이로 바꾼다). 입자 자리가 거의 찼을 때는 이번 한 모금만 건너뛰고 true (옛 덩이로 돌아가지 않게).</summary>
         public bool Smoke(float3 at, float scale)
             => SoftMode && _soft != null && _soft.Ready && (_soft.Active > _soft.Budget - 100 || _soft.EmitSmoke(at, scale));
 

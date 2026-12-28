@@ -159,7 +159,7 @@ namespace PJ1.Presentation
             y += step;
             Choice2(cx, y, labelW, rest, rowH, Lang.T("가려진 유닛"), Lang.T("켜기"), Lang.T("끄기"), GraphicsOptions.Silhouettes, () => GraphicsOptions.SetSilhouettes(true), () => GraphicsOptions.SetSilhouettes(false));
             y += step + 4f * K;
-            var help = Lang.T("품질 낮음: 후처리를 끄고 가볍게 그립니다 · 높음: 가장자리를 부드럽게(MSAA)\n그림자 끄기: 유닛 발밑·산·숲 그림자를 모두 끕니다\n가려진 유닛: 나무·건물 뒤에 가린 유닛을 팀 색으로 비춥니다");
+            var help = Lang.T("품질을 낮추면 유닛·숲·소품·전투 효과를 간단히 그려 큰 전투가 부드러워집니다\n그림자 끄기: 유닛 발밑·산·숲 그림자를 모두 끕니다\n가려진 유닛: 나무·건물 뒤에 가린 유닛을 팀 색으로 비춥니다");
             GUI.Label(new Rect(cx, y, colW, 80f * K), help, new GUIStyle(_small) { wordWrap = true, alignment = TextAnchor.UpperLeft });
         }
 

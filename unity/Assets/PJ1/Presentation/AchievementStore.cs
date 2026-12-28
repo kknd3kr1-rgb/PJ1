@@ -26,7 +26,7 @@ namespace PJ1.Presentation
             {
                 if (_record != null) return _record;
                 if (Application.isBatchMode) return _record = new AchievementRecord();
-                return _record = OpenFor(SaveFolder.Root, _account);
+                return _record = OpenFor(SaveFolder.Player, _account);
             }
         }
 
@@ -165,7 +165,7 @@ namespace PJ1.Presentation
             if (session == _session) return;
             _watcher?.Dispose();
             _session = session;
-            _watcher = session != null ? new AchievementWatcher(session, AchievementStore.Record) : null;
+            _watcher = session != null && session.Mission == 0 ? new AchievementWatcher(session, AchievementStore.Record) : null;   // 연습 미션은 도전과제를 세지 않는다
         }
 
         private void OnDestroy() => _watcher?.Dispose();

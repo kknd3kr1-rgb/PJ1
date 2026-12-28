@@ -34,7 +34,7 @@ namespace PJ1.EditorTools
             var help = Object.FindFirstObjectByType<HelpOverlay>();
             var onGui = typeof(HelpOverlay).GetMethod("OnGUI", BindingFlags.NonPublic | BindingFlags.Instance);
             foreach (var language in new[] { Language.Korean, Language.English })
-                foreach (var size in new[] { new Vector2Int(1920, 1080), new Vector2Int(1280, 720) })
+                foreach (var size in PreviewSizes.Of(new Vector2Int(1920, 1080), new Vector2Int(1280, 720)))
                 {
                     Lang.Use(language);
                     OptionsPreview.Shot(dir, size, $"help_{(language == Language.English ? "en" : "ko")}_{size.x}x{size.y}.png", backdrop, () => onGui.Invoke(help, null), help);

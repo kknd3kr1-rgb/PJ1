@@ -65,7 +65,8 @@ namespace PJ1.Presentation
             if (r.Contains(Event.current.mousePosition))   // 설명은 줄 바로 위에
             {
                 string hint = Lang.T("누르면 노는 병영·기마병영을 하나씩 고릅니다 (부대 가득: 편입 부대에 자리가 없어 새 병력이 다른 부대로 감)");
-                HudArt.FloatingLabel(new Rect(r.x, r.y - 30f * Scale, 640f * Scale, 26f * Scale), hint, _label);
+                float hw = Mathf.Min(_label.CalcSize(new GUIContent(hint)).x + 12f * Scale, ScreenWidth - r.x - 8f * Scale);   // 글 길이에 맞게 (영어는 길다), 화면 밖으로는 줄여서
+                HudArt.FloatingLabel(new Rect(r.x, r.y - 30f * Scale, hw, 26f * Scale), hint, HudArt.Fit(_label, hint, hw));
             }
         }
     }

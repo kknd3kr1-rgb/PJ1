@@ -28,7 +28,7 @@ namespace PJ1.EditorTools
                 string dir = at >= 0 && at + 1 < args.Length ? args[at + 1] : "Logs/MenuPreview";
                 Directory.CreateDirectory(dir);
                 AccessibilityArgs.Apply();
-                foreach (var size in new[] { new Vector2Int(1920, 1080), new Vector2Int(1280, 720) }) Shots(dir, size);
+                foreach (var size in PreviewSizes.Of(new Vector2Int(1920, 1080), new Vector2Int(1280, 720))) Shots(dir, size);
             }
             catch (Exception e) { Debug.LogException(e); code = 1; }
             EditorApplication.Exit(code);
@@ -77,7 +77,7 @@ namespace PJ1.EditorTools
                     tex.ReadPixels(new Rect(0, 0, size.x, size.y), 0, 0);
                     tex.Apply();
                     RenderTexture.active = null;
-                    File.WriteAllBytes(Path.Combine(dir, $"{size.y}_{name}.png"), tex.EncodeToPNG());
+                    File.WriteAllBytes(Path.Combine(dir, $"{PreviewSizes.Tag(size)}_{name}.png"), tex.EncodeToPNG());
                     Object.DestroyImmediate(tex);
                 }
 

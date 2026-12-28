@@ -16,7 +16,7 @@ namespace PJ1.Presentation
     {
         public const float AutoSaveSeconds = 300f;
 
-        static string Folder => Path.Combine(SaveFolder.Root, "Saves");
+        static string Folder => Path.Combine(SaveFolder.Player, "Saves");
         const string AutoName = "auto.pj1";
 
         /// <summary>자동 저장을 하는지 (batchmode 테스트·캡처가 사용자의 저장을 덮어쓰지 않게).</summary>
@@ -126,7 +126,7 @@ namespace PJ1.Presentation
                 try
                 {
                     using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    items.Add(new SaveEntry { Path = path, Auto = Path.GetFileName(path) == AutoName, Info = SaveInfo.Read(stream, File.GetLastWriteTimeUtc(path)) });
+                    items.Add(new SaveEntry { Path = path, Auto = Path.GetFileName(path) == AutoName, Emergency = Path.GetFileName(path) == EmergencyName, Info = SaveInfo.Read(stream, File.GetLastWriteTimeUtc(path)) });
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {

@@ -93,7 +93,7 @@ namespace PJ1.Tests
         {
             AccessibilityOptions.UseForNow(false, 0);
             float hud = AccessibilityOptions.HudScale(w, h), menu = AccessibilityOptions.MenuScale(w, h, 860f);
-            Assert.That(hud, Is.EqualTo(Mathf.Clamp(h / 1080f, 0.75f, 1.6f)).Within(1e-5f), "100% 는 예전 크기");
+            Assert.That(hud, Is.EqualTo(Mathf.Clamp(h / 1080f, 0.75f, 2f)).Within(1e-5f), "100% 는 예전 크기");
             float before = hud, menuBefore = menu;
             for (int i = 1; i < AccessibilityOptions.TextSizes.Length; i++)
             {

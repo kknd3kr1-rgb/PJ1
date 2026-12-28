@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
@@ -154,6 +155,36 @@ namespace PJ1.Tests
             Assert.IsNotNull(HudIcons.ForPanelLabel(Lang.F($"흙길\n({"R"})")));
             Assert.IsNotNull(HudIcons.ForPanelLabel(Lang.F($"돌길\n({"T"})")));
             Assert.AreEqual("Swordsman 100+Archer 100", SquadPreset.NameFor(new[] { new SquadSlot("swordsman", 100), new SquadSlot("archer", 100) }));
+        }
+
+        [Test]
+        public void 첫_화면의_버전은_실제_게임_버전이다()
+        {
+            Assert.AreEqual("버전 " + Application.version, MainMenu.Version);
+            Lang.Use(Language.English);
+            Assert.AreEqual("Version " + Application.version, MainMenu.Version);
+        }
+
+        [Test]
+        public void 언어를_바꾸면_첫_화면의_저장_설명도_따라간다()
+        {
+            const BindingFlags I = BindingFlags.Instance | BindingFlags.NonPublic;
+            var go = new GameObject("메뉴");
+            try
+            {
+                var menu = go.AddComponent<MainMenu>();
+                void Call(string name) => typeof(MainMenu).GetMethod(name, I).Invoke(menu, null);
+                string Info() => (string)typeof(MainMenu).GetField("_saveInfo", I).GetValue(menu);
+                var info = new SaveInfo { SavedAtUtc = new DateTime(2026, 12, 26, 12, 0, 0, DateTimeKind.Utc), Format = SaveGame.Version, Difficulties = new AiDifficulty[0] };
+                typeof(MainMenu).GetField("_slots", I).SetValue(menu, new List<SaveEntry> { new SaveEntry { Path = "auto", Info = info, Auto = true } });
+                Call("DescribeSaves");
+                StringAssert.StartsWith("자동 저장", Info());
+                Lang.Use(Language.English);
+                Call("FollowLanguage");
+                StringAssert.StartsWith("Autosave", Info());
+                Assert.IsFalse(Korean.IsMatch(Info()), Info());
+            }
+            finally { UnityEngine.Object.DestroyImmediate(go); }
         }
 
         [Test]

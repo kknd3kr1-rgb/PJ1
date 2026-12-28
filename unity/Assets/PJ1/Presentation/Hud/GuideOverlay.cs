@@ -30,7 +30,7 @@ namespace PJ1.Presentation
         public static bool Contains(Vector2 gui) => _instance != null && _instance.Box.Contains(gui);
 
         private static float S => AccessibilityOptions.HudScale(GameHud.ScreenWidth, GameHud.ScreenHeight);
-        private Rect Box => new Rect(10f * S, 72f * S, 520f * S, 118f * S);
+        private Rect Box => new Rect(10f * S, AccessibilityOptions.GuideTop * S, 520f * S, 118f * S);
 
         private void Update()
         {

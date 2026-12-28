@@ -195,6 +195,14 @@ namespace PJ1.Presentation
             _fogTexture.Apply(false);
         }
 
+        /// <summary>안개를 모두 걷는다 (연습 미션: <see cref="VisionMap.RevealAll"/>).</summary>
+        public void ClearFog()
+        {
+            var data = _fogTexture.GetPixelData<byte>(0);
+            for (int i = 0; i < data.Length; i++) data[i] = 255;
+            _fogTexture.Apply(false);
+        }
+
         /// <summary>지면 (x, z) 의 화면 높이 (모서리 높이 쌍선형 보간). Job 에서도 쓸 수 있게 정적 함수.</summary>
         public static float HeightAt(NativeArray<float> corner, int width, int height, float cellSize, float2 p)
         {

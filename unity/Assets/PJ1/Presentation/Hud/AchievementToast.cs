@@ -34,7 +34,7 @@ namespace PJ1.Presentation
         private static float S => AccessibilityOptions.HudScale(GameHud.ScreenWidth, GameHud.ScreenHeight);
 
         /// <summary>알림 자리: 위 줄(30) 바로 아래 오른쪽 끝.</summary>
-        internal static Rect Box => new Rect(GameHud.ScreenWidth - 390f * S, 40f * S, 380f * S, 78f * S);
+        public static Rect Box => new Rect(GameHud.ScreenWidth - 390f * S, 40f * S, 380f * S, 78f * S);
 
         private void OnGUI()
         {

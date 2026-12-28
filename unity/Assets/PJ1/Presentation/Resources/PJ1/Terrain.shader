@@ -35,6 +35,7 @@ Shader "PJ1/Terrain"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma multi_compile_fragment _ PJ1_TERRAIN_SIMPLE   // 그래픽 품질 낮음 (GraphicsLevel.SimpleTerrain)
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "PJ1Common.hlsl"
 
@@ -124,7 +125,7 @@ Shader "PJ1/Terrain"
                 // 큰 무늬: 마른 풀(높은 곳)·짙은 풀(낮은 곳) 얼룩. 높이 섞기라 가장자리가 풀 덩어리 모양으로 또렷하다
                 // T1: 흙 자국 둘레는 마른 풀이 테를 두른다 (풀 → 마른 풀 → 흙 차례로 이어져 얼룩이 땅에 붙어 보이게)
                 float dry = HBlend(max(smoothstep(0.55, 0.85, big.a), smoothstep(0.56, 0.74, big2.a) * 0.8), gB.a), lush = HBlend(smoothstep(0.5, 0.82, 1.0 - big.a), gA.a);
-                c = lerp(c, _DryCol.rgb, dry * detail * 0.32);   // 0.5→0.22: 짙은 얼룩이 그림자처럼 보임 (사용자 지적 2026-12-21)
+                c = lerp(c, _DryCol.rgb, dry * detail * 0.32);   // T1: 0.22→0.32 (흙 자국 둘레 마른 풀 테가 보이게). 0.5 는 짙은 얼룩이 그림자처럼 보였다 (사용자 지적 2026-12-21)
                 c = lerp(c, _LushCol.rgb, lush * (1.0 - dry) * detail * 0.25);
                 // 풀밭 무늬: 두 풀 층을 높이 섞기로 겹친다 (덩어리 풀이 기본 풀 위로 솟음)
                 float3 grass = lerp(gA.rgb, gB.rgb, HBlend(0.5, gB.a - gA.a + 0.5)) * 2.0;
@@ -140,11 +141,16 @@ Shader "PJ1/Terrain"
                 // R7 트라이플래너: 가파른 면은 바위 층(3·4)을 x·z 두 방향 옆에서 투영해 섞는다.
                 // 위에서 내려 찍은 무늬(rk)는 절벽 면에서 세로로 길게 늘어져 보였다 (⑦). 예전엔 한 방향만 골라 모서리에 이음매가 생겼다
                 float2 tw = pow(abs(ns.xz) + 1e-3, 4.0); tw /= tw.x + tw.y;
+                #if defined(PJ1_TERRAIN_SIMPLE)
+                float2 wall = float2(tw.x > 0.5 ? q.y : q.x, i.worldPos.y);   // 낮음: 더 마주 보는 한 방향만
+                float4 side = SAMPLE_TEXTURE2D_ARRAY(_MatArr, sampler_MatArr, wall / 7.0, 4), sideB = side;
+                #else
                 float4 sX = SAMPLE_TEXTURE2D_ARRAY(_MatArr, sampler_MatArr, float2(q.y, i.worldPos.y) / 7.0, 4);
                 float4 sZ = SAMPLE_TEXTURE2D_ARRAY(_MatArr, sampler_MatArr, float2(q.x, i.worldPos.y) / 7.0, 4);
                 float4 bX = SAMPLE_TEXTURE2D_ARRAY(_MatArr, sampler_MatArr, float2(q.y, i.worldPos.y * 1.6) / 11.0 + 0.3, 3);
                 float4 bZ = SAMPLE_TEXTURE2D_ARRAY(_MatArr, sampler_MatArr, float2(q.x, i.worldPos.y * 1.6) / 11.0 + 0.3, 3);
                 float4 side = sX * tw.x + sZ * tw.y, sideB = bX * tw.x + bZ * tw.y;
+                #endif
                 float3 sideT = lerp(side.rgb, sideB.rgb, 0.4) * 2.0;     // 평균 1
                 float sideH = lerp(side.a, sideB.a, 0.4);                // 바위 덩어리 높이 (낮은 곳 = 틈)
                 float3 rockTex = lerp(rockT, sideT, steep);              // 완만한 비탈은 위에서, 가파른 면은 옆에서
@@ -152,6 +158,7 @@ Shader "PJ1/Terrain"
                 float rock = max(HBlend(smoothstep(0.12, 0.42, slope), rockH), steep);   // R9b 사용자 지적: 산비탈 풀밭에 검붉은 바위 조각이 점점이 → 완만한 비탈(0.05~)은 풀로 두고 더 가파른 곳부터.   // R7a: 가파른 면에서 바위 높이가 낮은 곳이 풀색 구멍으로 보였다 → 가파르면 바위만
                 // T2: 산비탈 바위. T1 은 납작한 검은 띠로 보였다 → 자리를 줄이고, 2~3m 조각으로 갈라 풀이 사이로 들어오고, 둘레는 흙이 받치고, 높이마다 턱을 둔다
                 float crag = 0.0, cragSoil = 0.0;
+                #if !defined(PJ1_TERRAIN_SIMPLE)
                 [branch] if (i.worldPos.y > 1.2)
                 {
                 float spot = smoothstep(0.46, 0.7, vnoise(q / 21.0 + 5.3) * 0.7 + vnoise(q / 8.0 + 2.7) * 0.3) * smoothstep(1.2, 2.8, i.worldPos.y) * smoothstep(0.05, 0.17, slope);
@@ -160,6 +167,7 @@ Shader "PJ1/Terrain"
                 cragSoil = smoothstep(0.12, 0.5, spot) * (1.0 - rock);
                 rock = max(rock, crag);
                 }
+                #endif
                 // R9a ⑦: 절벽 꼭대기(높은 곳)는 둘레 풀 칸 색이 번져 풀빛 구멍으로 보였다 → 절벽 둘레이면서 2m 넘게 솟은 곳은 바위
                 // R10d·R10e 의 풀 구멍은 촬영 도구가 _PJ1MapHalf 를 500 으로 덮어써 uv 가 밀린 탓이었다 (UnitPortrait.ClearFog, 2026-12-24)
                 float cliffAround = SAMPLE_TEXTURE2D(_TypeTex, sampler_TypeTex, uv).b;
@@ -217,6 +225,7 @@ Shader "PJ1/Terrain"
                 float3 sandC = _SandCol.rgb * lerp(float3(1, 1, 1), dirtT, 0.25) * (0.92 + 0.1 * m) * 2.7;   // R9a ⑥: ×1.3 은 흙길(×3.9, 화면 181,148,91)보다 어두운 갈색(146,117,66)으로 남아 모래로 안 읽힘 → ×2.7 (흙길보다 조금 밝고 옅게 목표). R7a: 무늬 덜
                 sandC = lerp(sandC, dot(sandC, float3(0.299, 0.587, 0.114)).xxx, 0.25);   // R9b: 흙길과 색이 비슷해 경계가 흐림 → 모래만 조금 바래게
                 // T1: 물 가까운 모래에 자갈 무리 (약 0.25~0.45m). 기본 줌에서 3~6픽셀이라 점으로 읽힌다
+                #if !defined(PJ1_TERRAIN_SIMPLE)
                 float gravel = smoothstep(0.5, 0.68, vnoise(q * 0.16 + 8.7)) * smoothstep(shore - 4.0, shore - 1.6, d);
                 [branch] if (gravel * sand > 0.01)
                 {
@@ -225,7 +234,8 @@ Shader "PJ1/Terrain"
                     float peb = (1.0 - smoothstep(pr - 0.07, pr, pb.x)) * step(pb.y, gravel * 0.75);
                     sandC = lerp(sandC, sandC * lerp(0.58, 0.86, frac(pb.y * 7.13)) * float3(0.95, 0.99, 1.06), peb);
                 }
-                float3 wetC = sandC * lerp(1.0, 0.74, smoothstep(shore - 1.1, shore - 0.5, d));   // 젖은 띠: 물 바로 앞 0.7m 만 (R7a: 1.2m·×0.72 는 띠 전체가 젖은 흙으로 보였다)
+                #endif
+                float3 wetC = sandC * lerp(1.0, 0.74, smoothstep(shore - 1.1, shore - 0.5, d));   // 젖은 띠: 물 바로 앞 1.1m 안, 0.5m 안은 가장 짙게 (R7a: 1.2m·×0.72 는 띠 전체가 젖은 흙으로 보였다)
                 c = lerp(c, wetC, sand);
                 float water = smoothstep(shore - 0.15, shore + 0.15, d) * notRoad;
                 // 여울 (설계 13-12): 칸 종류 A = 둘레 3×3 여울 비율. 여울 자리는 깊은 색 없이 얕고, 바닥 자갈·돌이 비친다
@@ -235,12 +245,14 @@ Shader "PJ1/Terrain"
                 float3 shallowC = lerp(_WaterShallow.rgb * 1.18, sandC * 0.26, 0.25 * (1.0 - smoothstep(shore, shore + 1.5, d)));   // 물가는 바닥 모래가 비쳐 보임 (R9a: 모래 ×1.3→×2.7 이라 0.55→0.26 으로 예전 밝기 유지)
                 float3 wc = lerp(shallowC, _WaterDeep.rgb * 0.88, depth) * 4.95;   // R7a: 강 0.43 → 목표 0.36~0.42 안으로 (5.2→4.95)   // 4.3→5.2: 8-bright 측정 강 0.30, 목표 0.36~0.42   // 빛·후처리 뒤 남색으로 가라앉지 않게 (색표 명도 0.36~0.42: 후처리 줄인 뒤 ×2.4 는 0.22, ×3.4·노출 0.35 는 0.30)
                 // T1: 넓은 흰 조각으로 보이던 잔물결 → 가로로 길고 가는 붓 자국으로 드문드문
+                #if !defined(PJ1_TERRAIN_SIMPLE)
                 [branch] if (water > 0.0)
                 {
                 float2 rq = float2(q.x - q.y, q.x + q.y) * 0.707;   // 기본 카메라의 화면 가로·세로 방향
                 float stroke = vnoise(float2(rq.x * 0.55, rq.y * 2.6) + _Time.y * float2(0.18, 0.1)) * 0.65 + vnoise(rq * 0.22 + 4.0) * 0.35;
                 wc += smoothstep(0.66, 0.8, stroke) * 0.09 * (0.5 + 0.5 * depth);
                 }   // 반짝이는 잔물결 (깊은 곳일수록)
+                #endif
                 // 거품 선: 물가 선 바로 안쪽 0.3~0.6m 밝은 띠, 천천히 일렁인다
                 float foamW = 0.35 + 0.25 * vnoise(q * 0.8 + _Time.y * 0.15);
                 float foam = (smoothstep(shore, shore + 0.12, d) - smoothstep(shore + foamW * 0.6, shore + foamW, d)) * smoothstep(0.3, 0.6, ripple + 0.2);
@@ -277,7 +289,11 @@ Shader "PJ1/Terrain"
 
                 float2 sh = SAMPLE_TEXTURE2D(_ShadowTex, sampler_ShadowTex, uv).rg;   // R6: R = 구운 햇빛(산·절벽·나무 모양 그림자), G = 지형 AO (TerrainShadows)
                 c *= SunShade(n, sh.r) * sh.g;
+                #if defined(PJ1_TERRAIN_SIMPLE)
+                return half4(ApplyFog(c, SAMPLE_TEXTURE2D(_PJ1FogTex, sampler_PJ1FogTex, uv).r), 1);
+                #else
                 return half4(ApplyFog(c, SoftFog(q)), 1);
+                #endif
             }
             ENDHLSL
         }

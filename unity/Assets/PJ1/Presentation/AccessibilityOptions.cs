@@ -42,8 +42,20 @@ namespace PJ1.Presentation
         /// <summary>HUD 가 겹치지 않는 가장 좁은 화면 (배율 1 기준 px): 미니맵 + 부대 카드 11칸 + 명령판. 높이는 결과 창 기준.</summary>
         public const float HudWidth = 1450f, HudHeight = 660f;
 
-        /// <summary>HUD 배율: 화면 높이 배율(0.75~1.6)에 글자 크기를 곱하되 화면에 들어가는 만큼까지. 100% 는 예전과 같다.</summary>
-        public static float HudScale(float width, float height) => Scale(width, height, 1.6f, HudWidth, HudHeight);
+        /// <summary>HUD 배율: 화면 높이 배율(0.75~2, 4K 도 1080p 와 같은 비율)에 글자 크기를 곱하되 화면에 들어가는 만큼까지. 100% 는 예전과 같다.</summary>
+        public static float HudScale(float width, float height) => Scale(width, height, 2f, HudWidth, HudHeight);
+
+        /// <summary>첫 게임·연습 미션 안내 창의 윗변 (배율 1 기준 px): 위 줄 30 + 요충지·사령부 경고 줄 + 공격 경고 줄 아래. 글자를 키우면 가운데 경고 줄이 왼쪽 안내 창까지 닿는다.</summary>
+        public const float GuideTop = 94f;
+
+        /// <summary>마우스 옆 글자 자리: 오른쪽 아래에 두되 화면을 넘으면 왼쪽·위로 옮긴다 (GUI 좌표).</summary>
+        public static Rect BesideMouse(Vector2 mouse, Vector2 size, float scale, float width, float height)
+        {
+            float x = mouse.x + 18f * scale, y = mouse.y + 8f * scale, edge = 6f * scale;
+            if (x + size.x > width - edge) x = mouse.x - 12f * scale - size.x;
+            if (y + size.y > height - edge) y = mouse.y - 8f * scale - size.y;
+            return new Rect(Mathf.Max(edge, x), Mathf.Max(edge, y), size.x, size.y);
+        }
 
         /// <summary>첫 화면 메뉴 배율. needHeight 는 그 화면의 내용이 들어가는 높이 (배율 1 기준 px).</summary>
         public static float MenuScale(float width, float height, float needHeight) => Scale(width, height, 2f, 1240f, needHeight);
