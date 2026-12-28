@@ -32,12 +32,16 @@ namespace PJ1.Presentation
         internal const int Species = 7;
         internal const int BushKind = 6;
         private const int LodCount = 2;
-        // 나무 종류 비율(누적, 덤불 제외 6종): 안쪽 블록 / 가장자리 블록 (가장자리는 활엽 쪽)
-        private static readonly float[] InnerShare = { 0.17f, 0.34f, 0.5f, 0.67f, 0.84f, 1f };
-        private static readonly float[] EdgeShare = { 0.25f, 0.5f, 0.75f, 0.84f, 0.92f, 1f };
+        // 나무 종류 비율(누적, 덤불 제외 6종): 활엽 자리 / 소나무 무리 자리. 종류를 고루 섞으면 숲이 자잘한 점무늬로 보여 무리로 나눈다 (T1 2026-12-27)
+        private static readonly float[] BroadShare = { 0.34f, 0.66f, 0.94f, 0.96f, 0.98f, 1f };
+        private static readonly float[] PineShare = { 0.06f, 0.1f, 0.14f, 0.42f, 0.7f, 1f };
+        private const float PineGrove = 0.6f;   // 무리 잡음이 이보다 큰 자리는 소나무 무리
+        // 수관 가로 배율: 나무 수를 늘리지 않고 옆 나무와 맞닿게 한다 (원래 활엽 수관 지름은 키의 절반 = 약 2.7m, 나무 간격 4m)
+        private const float BroadWiden = 1.38f, PineWiden = 1.2f;
         // 키 범위 (m): 활엽·소나무 / 덤불
-        private static readonly float2 TreeHeightRange = new float2(4.4f, 6.6f);
-        private static readonly float2 BushHeightRange = new float2(1.0f, 1.5f);
+        private static readonly float2 TreeHeightRange = new float2(4.8f, 6.6f);
+        private static readonly float2 EdgeHeightRange = new float2(3.8f, 5.0f);   // 가장자리는 낮게: 숲이 가운데로 솟은 둥근 덩어리로 보인다
+        private static readonly float2 BushHeightRange = new float2(0.8f, 1.9f);
         private const float AoMean = 0.85f;   // 메시마다 정점 AO 평균을 이 값으로 맞춘다 (셰이더가 0.3+0.7×AO 로 곱함)
 
         // LOD 전환: 직교 크기가 작으면(줌인) LOD0. 기본 크기 40 에선 LOD1. 깜빡임을 막으려 문턱을 둘로 나눈다.
@@ -178,7 +182,7 @@ namespace PJ1.Presentation
                     if (!IsForest(map, x, y - 1)) oy = -1; else if (!IsForest(map, x, y + 1)) oy = 1;
                     if (ox == 0 && oy == 0) continue;
                     uint hb = Hash(x * 31 + 11, y * 17 + 7);
-                    if ((hb & 0xff) / 255f > 0.55f) continue;
+                    if ((hb & 0xff) / 255f > 0.15f + 0.8f * Noise(new float2(x, y) / 5f + 71f)) continue;   // 몰린 곳·빈 곳 (고르게 놓으면 공이 줄지은 듯 보였다)
                     if (LeftFraction(woodLeft, x, y) <= ((hb >> 8) & 0xff) / 255f * 0.5f) continue;   // 벤 만큼 사라짐
                     float2 c = new float2((x + 0.5f) * cs - map.HalfWidth, (y + 0.5f) * cs - map.HalfHeight);
                     float2 jit = new float2(((hb >> 16) & 0xff) / 255f - 0.5f, ((hb >> 24) & 0xff) / 255f - 0.5f) * 0.9f * cs;
@@ -203,10 +207,10 @@ namespace PJ1.Presentation
                     int cx = (int)math.floor((p.x + map.HalfWidth) / cs), cy = (int)math.floor((p.y + map.HalfHeight) / cs);
                     if (!map.InBounds(cx, cy) || map[cx, cy] != TerrainType.Forest) continue;   // 나무 중심 칸이 숲일 때만
                     bool edge = !IsForest(map, cx - 1, cy) || !IsForest(map, cx + 1, cy) || !IsForest(map, cx, cy - 1) || !IsForest(map, cx, cy + 1);
-                    if (edge && ((hash >> 16) & 0xff) / 255f < 0.35f) continue;   // 가장자리는 듬성하게 (덤불이 메운다)
+                    if (edge && ((hash >> 16) & 0xff) / 255f < 0.25f) continue;   // 가장자리는 듬성하게 (덤불이 메운다)
                     float threshold = ((hash >> 24) & 0xff) / 255f * 0.85f;
                     if (BlockLeft(map, bx, by, woodLeft) <= threshold) continue;   // 벤 만큼 사라짐
-                    var share = edge ? EdgeShare : InnerShare;
+                    var share = Noise(new float2(bx, by) / 7f) > PineGrove ? PineShare : BroadShare;   // 7블록 = 28m 무리
                     float pick = ((hash >> 4) & 0xff) / 255f;
                     int kind = 0;
                     while (kind < BushKind - 1 && pick >= share[kind]) kind++;
@@ -214,12 +218,25 @@ namespace PJ1.Presentation
                     output.Add(new TreePlacement
                     {
                         Pos = p,
-                        Size = math.lerp(TreeHeightRange.x, TreeHeightRange.y, (h2 & 0xff) / 255f),
+                        // 키: 가장자리는 낮고, 안쪽은 20m 안팎으로 물결치게 (그루마다 제각각이면 덩어리로 안 보인다)
+                        Size = edge
+                            ? math.lerp(EdgeHeightRange.x, EdgeHeightRange.y, (h2 & 0xff) / 255f)
+                            : math.lerp(TreeHeightRange.x, TreeHeightRange.y, math.saturate(0.6f * Noise(new float2(bx, by) / 5f + 31f) + 0.4f * (h2 & 0xff) / 255f)),
                         Yaw = ((hash >> 8) & 0xff) / 255f * math.PI * 2f,
                         Kind = kind,
                         Tint = h2 >> 8,
                     });
                 }
+        }
+
+        /// <summary>값 잡음 0~1 (격자 1, 부드러운 보간): 나무 무리·잎 색·키의 큰 변화.</summary>
+        private static float Noise(float2 p)
+        {
+            float2 f = math.floor(p);
+            int2 i = (int2)f;
+            float2 t = math.smoothstep(0f, 1f, p - f);
+            float V(int x, int y) => (Hash(x * 3 + 19, y * 5 + 23) & 0xffff) / 65535f;
+            return math.lerp(math.lerp(V(i.x, i.y), V(i.x + 1, i.y), t.x), math.lerp(V(i.x, i.y + 1), V(i.x + 1, i.y + 1), t.x), t.y);
         }
 
         /// <summary>블록(2×2칸)의 숲 칸 남은 비율 평균 (숲 칸이 없으면 0).</summary>
@@ -241,8 +258,9 @@ namespace PJ1.Presentation
             float h = _terrain.HeightAt(p);
             minY = math.min(minY, h); maxY = math.max(maxY, h);
             // 잎 색 흔들기: 밝기 0.85~1.12, 누런 쪽↔푸른 쪽. 잎 면은 TeamTint 라 셰이더가 ×1.3 하므로 미리 나눈다 (Instanced.shader)
-            float bright = 0.85f + (tintHash & 0xff) / 255f * 0.27f;
-            float warm = ((tintHash >> 8) & 0xff) / 255f - 0.5f;
+            // 절반은 그루마다, 절반은 무리마다(약 30m): 같은 초록 한 장으로 보이지 않게 (T1)
+            float bright = 0.8f + (tintHash & 0xff) / 255f * 0.16f + Noise(p / 26f + 47f) * 0.18f;
+            float warm = (((tintHash >> 8) & 0xff) / 255f - 0.5f) * 0.6f + (Noise(p / 34f + 93f) - 0.5f) * 1.5f;
             var tint = new float3(1f + warm * 0.12f, 1f, 1f - warm * 0.16f) * bright / 1.3f;
             lists[kind].Add(new InstanceData
             {
@@ -351,10 +369,74 @@ namespace PJ1.Presentation
                         return false;
                     }
                     bool pine = k >= 3 && k < BushKind;
-                    _meshes[l][k] = BuildTreeMesh(model, k == BushKind ? LeafMid : pine ? PineMid : LeafMid, pine ? PineTrunk : TrunkColor);
+                    _meshes[l][k] = BuildTreeMesh(ShapeOf(model, k), k == BushKind ? LeafMid : pine ? PineMid : LeafMid, pine ? PineTrunk : TrunkColor);
                 }
             }
             return true;
+        }
+
+        /// <summary>
+        /// 그리기·그림자에 함께 쓰는 나무 모양: 키를 1 로 줄이고, 잎 정점을 가로로 넓히고, 활엽은 수관 속에 어두운 잎 덩어리(36 삼각형)를 채운다.
+        /// 잎 조각 사이로 붉은 가지·밝은 풀밭이 비쳐 성겨 보이던 것을 막는다 (T1). 원래 모델은 고치지 않는다.
+        /// </summary>
+        internal static NatureModel ShapeOf(NatureModel m, int kind)
+        {
+            float inv = 1f / m.Height, widen = kind == BushKind ? 1f : kind >= 3 ? PineWiden : BroadWiden;
+            var pos = new List<Vector3>(m.Positions.Length + 20);
+            var col = new List<Color32>(m.Colors);
+            var idx = new List<int>(m.Indices);
+            Vector3 lo = Vector3.positiveInfinity, hi = Vector3.negativeInfinity;
+            long r = 0, g = 0, b = 0; int leaves = 0;
+            for (int i = 0; i < m.Positions.Length; i++)
+            {
+                var p = m.Positions[i] * inv;
+                var c = m.Colors[i];
+                if (c.g > c.r)
+                {
+                    p.x *= widen; p.z *= widen;
+                    lo = Vector3.Min(lo, p); hi = Vector3.Max(hi, p);
+                    r += c.r; g += c.g; b += c.b; leaves++;
+                }
+                pos.Add(p);
+            }
+            if (kind < 3 && leaves > 0)
+            {
+                const int Seg = 6, Rings = 3;
+                Vector3 mid = (lo + hi) * 0.5f, half = Vector3.Scale((hi - lo) * 0.5f, new Vector3(0.7f, 0.55f, 0.7f));   // 잎 덩어리 안쪽 70%, 위는 더 낮게 (T1 에서 꼭대기 면이 잎 위로 납작하게 드러났다)
+                int first = pos.Count;
+                var leaf = new Color32((byte)(r / leaves), (byte)(g / leaves), (byte)(b / leaves), 255);
+                void Put(Vector3 dir)
+                {
+                    pos.Add(mid + Vector3.Scale(half, dir));
+                    leaf.a = (byte)(85 + 45 * (dir.y * 0.5f + 0.5f));   // 속은 어둡게 (AO), 아래로 갈수록 더
+                    col.Add(leaf);
+                }
+                Put(Vector3.down);
+                for (int ring = 1; ring <= Rings; ring++)
+                {
+                    float lat = math.PI * ring / (Rings + 1) - math.PI * 0.5f;
+                    for (int s = 0; s < Seg; s++)
+                    {
+                        float a = math.PI * 2f * (s + 0.5f * (ring & 1)) / Seg;
+                        Put(new Vector3(math.cos(lat) * math.cos(a), math.sin(lat), math.cos(lat) * math.sin(a)));
+                    }
+                }
+                Put(Vector3.up);
+                int top = pos.Count - 1;
+                for (int s = 0; s < Seg; s++)
+                {
+                    int n = (s + 1) % Seg;
+                    idx.AddRange(new[] { first, first + 1 + s, first + 1 + n });
+                    for (int ring = 0; ring < Rings - 1; ring++)
+                    {
+                        int a = first + 1 + ring * Seg;
+                        idx.AddRange(new[] { a + s, a + Seg + s, a + n, a + n, a + Seg + s, a + Seg + n });
+                    }
+                    int last = first + 1 + (Rings - 1) * Seg;
+                    idx.AddRange(new[] { last + s, top, last + n });
+                }
+            }
+            return new NatureModel { Name = m.Name, Min = new Vector3(0f, 0f, 0f), Max = new Vector3(0f, 1f, 0f), Positions = pos.ToArray(), Colors = col.ToArray(), Indices = idx.ToArray() };
         }
 
         private static float Luma(Color32 c) => (0.3f * c.r + 0.59f * c.g + 0.11f * c.b) / 255f;

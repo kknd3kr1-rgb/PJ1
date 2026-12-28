@@ -461,6 +461,7 @@ namespace PJ1.Presentation
                         }
                     continue;
                 }
+                m = ForestRenderer.ShapeOf(m, k);   // 화면에 그리는 모양과 같게 (넓힌 수관, 키 1)
                 float inv = 1f / m.Height, r = 0.05f;
                 foreach (var v in m.Positions) r = math.max(r, math.max(math.abs(v.x), math.abs(v.z)) * inv);
                 r *= 1.02f;
@@ -633,7 +634,7 @@ namespace PJ1.Presentation
                         float2 cr = CrownAt(p + new float2(c, s) * 1.25f);
                         if (cr.x < cr.y) cover += 1f;
                     }
-                    float ao = (1f - 0.4f * conc) * (1f - 0.15f * cover / 10f);
+                    float ao = (1f - 0.4f * conc) * (1f - 0.3f * cover / 10f);
 
                     int o = (row * RawWin.z + col) * 2;
                     Raw[o] = (byte)(math.saturate(sun) * 255f + 0.5f);

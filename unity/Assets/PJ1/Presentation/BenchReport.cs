@@ -74,6 +74,51 @@ namespace PJ1.Presentation
             return all;
         }
 
+        /// <summary>잴 품질 단계 하나. Msaa = 가장자리 부드럽게(MSAA 4배)를 켠 높음 (켤지 정하려고 비용만 잰다).</summary>
+        public readonly struct Stage
+        {
+            public readonly int Quality;
+            public readonly bool Msaa;
+            public Stage(int quality, bool msaa) { Quality = quality; Msaa = msaa; }
+            /// <summary>파일 이름·명령줄에 쓰는 짧은 이름 (0, 1, 2, 2m).</summary>
+            public string Code => Quality + (Msaa ? "m" : "");
+        }
+
+        /// <summary>"-pj1bench-quality=" 뒤의 글 ("0,1,2,2m") 을 잴 차례로 바꾼다. 비어 있으면 지금 품질 하나. 모르는 글이면 예외 (잘못 잰 결과를 남기지 않게).</summary>
+        public static List<Stage> Stages(string text, int current)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return new List<Stage> { new Stage(current, false) };
+            return text.Split(',').Select(t => t.Trim() switch
+            {
+                "0" => new Stage(0, false), "1" => new Stage(1, false), "2" => new Stage(2, false), "2m" => new Stage(2, true),
+                _ => throw new ArgumentException($"품질은 0(낮음)·1(보통)·2(높음)·2m(높음+MSAA)을 쉼표로 이어 적어야 합니다: {text}"),
+            }).ToList();
+        }
+
+        /// <summary>한 구간의 가장 긴 길이 (초): 준비까지 모두 더해 limit 을 넘지 않게 (자동 저장이 측정에 끼지 않게).</summary>
+        public static float MaxSectionSeconds(int stages, int sections, float warmup, float between, float limit)
+            => Math.Min(60f, (limit - warmup - between * (stages - 1)) / (stages * sections));
+
+        /// <summary>여러 단계를 견준 표 (docs/steam-requirements.md 의 기록 양식에 그대로 옮긴다). mainSections = 앞에서부터 기본 줌 구간 수.</summary>
+        public static string Compare(IReadOnlyList<(string Name, string Value)> machine, IReadOnlyList<(string Quality, IReadOnlyList<Section> Sections)> stages, int mainSections, IReadOnlyList<string> notes)
+        {
+            string N(double v, string f = "F1") => v.ToString(f, CultureInfo.InvariantCulture);
+            var b = new StringBuilder("PJ1 성능 측정 결과 (품질 단계 견주기, 잰 차례대로)\r\n\r\n");
+            foreach (var (name, value) in machine) b.Append("- ").Append(name).Append(": ").Append(value).Append("\r\n");
+            b.Append("\r\n| 품질 | 기본 줌 평균 fps | 기본 줌 1% 낮은 fps | 전체 평균 fps | 전체 1% 낮은 fps | 가장 긴 프레임 | 틱 평균 | 버린 시간 | 끝 유닛 |\r\n|---|---|---|---|---|---|---|---|---|\r\n");
+            foreach (var (quality, sections) in stages)
+            {
+                Section main = Total(sections.Take(mainSections)), all = Total(sections);
+                b.Append($"| {quality} | {N(AverageFps(main.FrameMs))} | {N(LowFps(main.FrameMs))} | {N(AverageFps(all.FrameMs))} | {N(LowFps(all.FrameMs))} | {N(MaxMs(all.FrameMs))}ms | {N(AverageTickMs(all), "F2")}ms | {N(all.Dropped, "F2")}초 | {all.Units} |\r\n");
+            }
+            if (notes.Count > 0)
+            {
+                b.Append("\r\n주의: 이 결과는 정확하지 않을 수 있음\r\n");
+                foreach (string n in notes) b.Append("- ").Append(n).Append("\r\n");
+            }
+            return b.ToString();
+        }
+
         /// <summary>결과 파일 글. machine 은 컴퓨터·설정 (이름, 값), notes 는 결과를 믿기 어렵게 하는 일 (일시정지 등).</summary>
         public static string Text(IReadOnlyList<(string Name, string Value)> machine, IReadOnlyList<Section> sections, IReadOnlyList<string> notes)
         {

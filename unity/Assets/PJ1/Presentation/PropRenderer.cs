@@ -342,14 +342,16 @@ namespace PJ1.Presentation
                     var t = map[cx, cy];
                     int level = t == TerrainType.Mountain ? map.MountainLevelAt(cx, cy) : 0;
                     Cluster type; float chance;
-                    if (Near(map, cx, cy, 1, TerrainType.Cliff)) { type = Cluster.CliffFoot; chance = 0.7f; }
+                    if (Near(map, cx, cy, 1, TerrainType.Cliff)) { type = Cluster.CliffFoot; chance = 0.85f; }
                     else if (Near(map, cx, cy, 2, TerrainType.Valley)) { type = Cluster.Shore; chance = 0.5f; }
                     else if (level >= 3) { type = Cluster.HighRock; chance = 0.12f; }
                     else if (level >= 1 || Near(map, cx, cy, 2, TerrainType.Mountain)) { type = Cluster.Foothill; chance = 0.3f; }
                     else
                     {
-                        chance = 0.24f * (0.4f + 1.2f * Patchiness(cx, cy));
-                        float pick = ((h >> 24) & 0xff) / 255f;
+                        // T1: 고르게 흩으면 점무늬로 보인다 → 몰린 곳(최대 0.55)과 빈 풀밭(0.03)을 뚜렷이 나누고, 무리 종류도 자리마다 모은다
+                        chance = 0.03f + 0.52f * math.smoothstep(0.42f, 0.72f, Patchiness(cx, cy));
+                        if (Near(map, cx, cy, 3, TerrainType.Forest)) chance = math.max(chance, 0.3f);   // 숲 둘레는 덤불로 풀밭과 잇는다
+                        float pick = math.saturate(0.5f + (Patchiness(cx + 4000, cy + 1700) - 0.5f) * 1.6f + (((h >> 24) & 0xff) / 255f - 0.5f) * 0.5f);
                         type = pick < 0.45f ? Cluster.Bush : pick < 0.7f ? Cluster.Flower : pick < 0.9f ? Cluster.Outcrop : Cluster.Plant;
                     }
                     if (roll >= chance) continue;

@@ -8,6 +8,7 @@ using PJ1.Simulation;
 using Unity.Entities;
 using Unity.Mathematics;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 
 namespace PJ1.Presentation
 {
@@ -15,14 +16,16 @@ namespace PJ1.Presentation
     /// 성능 측정 모드 (스팀 시스템 요구사항을 정하려고, 2026-12-26). 출시 빌드를 "-pj1bench" 로 실행하면 메뉴 없이
     /// 4팀 × 2,000기가 맵 가운데에서 싸우는 정해진 장면을 돌리고, 결과를 실행 파일 옆 글 파일로 남긴 뒤 스스로 끝난다.
     /// 준비 10초 뒤 네 구간 × 15초: 기본 줌 멈춤·이동, 줌인 멈춤·이동. 쓰러진 만큼 뒤에서 다시 채워 끝까지 약 8,000기를 유지한다.
-    /// 선택: -pj1bench-quality=0|1|2 (낮음·보통·높음, 저장하지 않음), -pj1bench-seconds=구간 길이 (60초까지: 자동 저장 5분에 걸리지 않게).
+    /// 선택: -pj1bench-quality=0,1,2 (낮음·보통·높음, 저장하지 않음). 쉼표로 이으면 한 판 안에서 차례로 재고, 단계마다 결과 파일 하나와
+    /// 견준 표 하나(PJ1_result_…)를 남긴다. 2m = 높음에 MSAA 4배 (비용만 재 보려고, 게임에서는 꺼져 있다).
+    /// -pj1bench-seconds=구간 길이 (다 더해 자동 저장 5분에 걸리지 않는 데까지).
     /// 수직 동기화를 끄고 잰다. 컴퓨터 이름·사용자 이름은 적지 않는다.
     /// </summary>
     [DefaultExecutionOrder(-100)]   // 카메라를 먼저 옮기고 그리기(LateUpdate)가 따라오게
     public sealed class BenchMode : MonoBehaviour
     {
         public const int Teams = 4, PerTeam = 2000, Seed = 12345;
-        private const float WarmupSeconds = 10f, OrderSeconds = 2f, RefillSeconds = 0.25f, Gap = 1.1f;
+        private const float WarmupSeconds = 10f, BetweenSeconds = 5f, TotalLimit = 285f, OrderSeconds = 2f, RefillSeconds = 0.25f, Gap = 1.1f;
         private const int RefillAtOnce = 40, RefillRows = 8;   // 팀당 초당 160기까지: 가장 많이 죽을 때(네 팀 합쳐 초당 약 240기)보다 넉넉하게
 
         private static readonly (string Name, bool Close, bool Moving)[] Plan =
@@ -34,7 +37,11 @@ namespace PJ1.Presentation
         public static bool Requested => Environment.GetCommandLineArgs().Contains("-pj1bench");
 
         private readonly List<BenchReport.Section> _sections = new List<BenchReport.Section>();
-        private readonly List<string> _notes = new List<string>();
+        private readonly List<string> _notes = new List<string>(), _allNotes = new List<string>();
+        private readonly List<(string Quality, IReadOnlyList<BenchReport.Section> Sections)> _results = new List<(string, IReadOnlyList<BenchReport.Section>)>();
+        private List<BenchReport.Stage> _stages = new List<BenchReport.Stage>();
+        private int _stage, _plainMsaa = 1;
+        private float _warmup = WarmupSeconds;
         private float _sectionSeconds = 15f, _time, _sinceOrder, _sinceRefill;
         private int _orderTeam, _spawned, _refills;
         private bool _running, _done;
@@ -56,14 +63,16 @@ namespace PJ1.Presentation
             yield return null;   // 창이 먼저 뜨게 한 프레임 쉰다
             try
             {
-                if (float.TryParse(Arg("-pj1bench-seconds="), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float s)) _sectionSeconds = math.clamp(s, 1f, 60f);
-                if (int.TryParse(Arg("-pj1bench-quality="), out int q)) GraphicsOptions.UseForNow(q);
+                if (float.TryParse(Arg("-pj1bench-seconds="), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float s)) _sectionSeconds = s;
+                _stages = BenchReport.Stages(Arg("-pj1bench-quality="), GraphicsOptions.Quality);
+                _sectionSeconds = math.clamp(_sectionSeconds, 1f, BenchReport.MaxSectionSeconds(_stages.Count, Plan.Length, WarmupSeconds, BetweenSeconds, TotalLimit));
+                GraphicsOptions.UseForNow(_stages[0].Quality);
                 _game = PresentationBootstrap.StartGame(cam, new PlaySession.Options { Seed = Seed, Teams = Teams, UnitsPerTeam = 0 });
                 _camera = cam.GetComponent<RtsCameraController>();
                 _units = FindAnyObjectByType<UnitRenderer>();
                 _units.ViewerTeam = -1;   // 안개 없이 네 팀을 모두 그린다 (가장 무거운 경우)
                 UnitPortrait.ClearFog();
-                QualitySettings.vSyncCount = 0;   // 품질 단계를 바꾸면 되돌아오므로 화면을 차린 뒤에 끈다
+                UseStage();   // 화면을 차린 뒤에
                 Application.targetFrameRate = -1;
                 Application.runInBackground = true;
                 _center = OpenGround(_game.Map);
@@ -72,10 +81,27 @@ namespace PJ1.Presentation
                 _camera.EdgePixels = 0f;   // 마우스가 가장자리에 있어도 움직이지 않게
                 _camera.CenterOn(_center);
                 _running = true;
-                Debug.Log($"[측정] 시작: 자리 {_center}, {Teams}팀 × {PerTeam}기, 구간 {_sectionSeconds}초 × {Plan.Length}");
+                Debug.Log($"[측정] 시작: 자리 {_center}, {Teams}팀 × {PerTeam}기, 구간 {_sectionSeconds}초 × {Plan.Length}, 품질 {string.Join(", ", _stages.Select(x => x.Code))}");
             }
             catch (Exception e) { Fail(e); }
         }
+
+        /// <summary>이번 단계의 품질을 화면에 넣는다. 유니티 품질 단계가 바뀌면 수직 동기화가 되돌아오므로 그때마다 다시 끈다.</summary>
+        private void UseStage()
+        {
+            var stage = _stages[_stage];
+            var before = UniversalRenderPipeline.asset;
+            if (before != null && _msaaOn) before.msaaSampleCount = _plainMsaa;
+            _msaaOn = stage.Msaa;
+            GraphicsOptions.UseForNow(stage.Quality);
+            var asset = UniversalRenderPipeline.asset;
+            if (stage.Msaa && asset != null) { _plainMsaa = asset.msaaSampleCount; asset.msaaSampleCount = 4; }
+            QualitySettings.vSyncCount = 0;
+        }
+
+        private bool _msaaOn;
+
+        private string StageName => GraphicsOptions.QualityNames[GraphicsOptions.Quality] + (_msaaOn ? "+MSAA 4배" : "");
 
         /// <summary>맵 가운데 근처에서 네 덩어리(약 110m 네모)를 세우기 가장 좋은 트인 자리. 시드가 같으면 늘 같은 곳.</summary>
         private static float2 OpenGround(TerrainMap map)
@@ -156,7 +182,7 @@ namespace PJ1.Presentation
             if (_game.Battlefield.GameOver) Note("측정 중에 판이 끝남");
             if (!Application.isBatchMode && !Application.isFocused) Note("측정 중에 다른 창을 봄");
 
-            float measured = _time - WarmupSeconds;
+            float measured = _time - _warmup;
             int index = measured < 0f ? -1 : (int)(measured / _sectionSeconds);
             // 구간이 바뀌거나 끝난 프레임까지는 앞 구간 것이다
             if (_sections.Count > 0)
@@ -168,7 +194,7 @@ namespace PJ1.Presentation
             if (index >= _sections.Count)
             {
                 if (_sections.Count > 0) _sections[_sections.Count - 1].Units = Alive();
-                if (_sections.Count == Plan.Length) { Finish(); return; }
+                if (_sections.Count == Plan.Length) { EndStage(); return; }
                 _sections.Add(new BenchReport.Section { Name = Plan[_sections.Count].Name });
             }
 
@@ -191,7 +217,7 @@ namespace PJ1.Presentation
 
         private void Note(string text) { if (!_notes.Contains(text)) _notes.Add(text); }
 
-        private static List<(string, string)> Machine() => new List<(string, string)>
+        private List<(string, string)> Machine() => new List<(string, string)>
         {
             ("잰 때", DateTime.Now.ToString("yyyy-MM-dd HH:mm")),
             ("게임 판", $"{Application.version} ({(Application.isEditor ? "에디터" : "빌드")})"),
@@ -201,16 +227,33 @@ namespace PJ1.Presentation
             ("그래픽 카드", $"{SystemInfo.graphicsDeviceName}, 그래픽 메모리 {SystemInfo.graphicsMemorySize}MB"),
             ("그래픽 방식", SystemInfo.graphicsDeviceVersion),
             ("해상도", $"{Screen.width}x{Screen.height}, {(Screen.fullScreen ? "전체 화면" : "창")}"),
-            ("품질", $"{GraphicsOptions.QualityNames[GraphicsOptions.Quality]}, 그림자 {(GraphicsOptions.Shadows ? "켬" : "끔")}, 가려진 유닛 {(GraphicsOptions.Silhouettes ? "켬" : "끔")}"),
+            ("품질", $"{StageName}, 그림자 {(GraphicsOptions.Shadows ? "켬" : "끔")}, 가려진 유닛 {(GraphicsOptions.Silhouettes ? "켬" : "끔")}"),
             ("수직 동기화", QualitySettings.vSyncCount == 0 ? "끔" : "켬"),
             ("장면", $"{Teams}팀 × {PerTeam}기, 시드 {Seed}"),
         };
 
-        private void Finish()
+        /// <summary>한 단계가 끝나면 바로 파일로 남기고 (뒤에서 멈춰도 앞의 결과는 남게) 다음 단계로 넘어간다.</summary>
+        private void EndStage()
         {
+            foreach (var s in _sections) Debug.Log($"[측정] {StageName} / {BenchReport.Line(s)}");
+            Write(BenchReport.Text(Machine(), _sections, _notes), $"PJ1_bench_{DateTime.Now:yyyyMMdd_HHmmss}_q{_stages[_stage].Code}.txt");
+            _results.Add((StageName, _sections.ToList()));
+            foreach (string n in _notes) _allNotes.Add($"{StageName}: {n}");
+            if (++_stage < _stages.Count)
+            {
+                _sections.Clear();
+                _notes.Clear();
+                _time = 0f;
+                _warmup = BetweenSeconds;
+                UseStage();
+                return;
+            }
             _done = true;
-            foreach (var s in _sections) Debug.Log("[측정] " + BenchReport.Line(s));
-            Write(BenchReport.Text(Machine(), _sections, _notes));
+            if (_results.Count > 1)
+            {
+                var machine = Machine().Where(m => m.Item1 != "품질").ToList();
+                Write(BenchReport.Compare(machine, _results, Plan.Count(p => !p.Close), _allNotes), $"PJ1_result_{DateTime.Now:yyyyMMdd_HHmmss}.txt");
+            }
             Application.Quit(0);
         }
 
@@ -218,14 +261,13 @@ namespace PJ1.Presentation
         {
             _done = true;
             Debug.LogException(e);
-            Write("PJ1 성능 측정 실패\r\n\r\n" + e);
+            Write("PJ1 성능 측정 실패\r\n\r\n" + e, $"PJ1_bench_{DateTime.Now:yyyyMMdd_HHmmss}_failed.txt");
             Application.Quit(1);
         }
 
         /// <summary>실행 파일 옆에 쓴다. 쓸 수 없는 폴더면 저장 폴더에.</summary>
-        private static void Write(string text)
+        private static void Write(string text, string name)
         {
-            string name = $"PJ1_bench_{DateTime.Now:yyyyMMdd_HHmmss}_q{GraphicsOptions.Quality}.txt";
             foreach (string folder in new[] { Path.GetDirectoryName(Application.dataPath), Application.persistentDataPath })
                 try
                 {

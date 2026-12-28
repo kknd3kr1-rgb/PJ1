@@ -52,6 +52,37 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 품질_단계를_쉼표로_이어_적은_차례대로_잰다()
+        {
+            Assert.AreEqual("0 1 2 2m", string.Join(" ", BenchReport.Stages("0, 1,2,2m", 2).Select(x => x.Code)));
+            Assert.AreEqual("1", string.Join(" ", BenchReport.Stages(null, 1).Select(x => x.Code)), "적지 않으면 지금 품질 하나");
+            Assert.Throws<System.ArgumentException>(() => BenchReport.Stages("0,3", 2));
+        }
+
+        [Test]
+        public void 여러_단계를_재도_자동_저장_전에_끝난다()
+        {
+            for (int stages = 1; stages <= 6; stages++)
+            {
+                float s = BenchReport.MaxSectionSeconds(stages, 4, 10f, 5f, 285f);
+                Assert.LessOrEqual(s, 60f);
+                Assert.LessOrEqual(10f + 5f * (stages - 1) + s * 4 * stages, 285.01f, $"{stages}단계");
+                if (stages <= 4) Assert.GreaterOrEqual(s, 15f, $"{stages}단계도 기본 길이 15초를 쓸 수 있다");
+            }
+        }
+
+        [Test]
+        public void 견준_표에_단계마다_한_줄()
+        {
+            var stages = new (string, IReadOnlyList<BenchReport.Section>)[] { ("낮음", Two()), ("높음", Two()) };
+            string text = BenchReport.Compare(new[] { ("CPU", "시험 CPU") }, stages, 1, new[] { "낮음: 일시정지됨" });
+            StringAssert.Contains("- CPU: 시험 CPU", text);
+            StringAssert.Contains("| 낮음 | 50.0 | 50.0 | 30.0 | 16.7 | 60.0ms | 5.00ms | 0.50초 | 7900 |", text);
+            StringAssert.Contains("| 높음 | 50.0", text);
+            StringAssert.Contains("- 낮음: 일시정지됨", text);
+        }
+
+        [Test]
         public void 결과_글에_컴퓨터와_모든_구간이_있다()
         {
             var machine = new[] { ("CPU", "시험 CPU"), ("해상도", "1920x1080") };
