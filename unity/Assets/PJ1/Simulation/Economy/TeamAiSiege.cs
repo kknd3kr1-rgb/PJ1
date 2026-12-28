@@ -19,7 +19,7 @@ namespace PJ1.Simulation
         void TrySiege(List<(Entity Entity, Building Info)> buildings, TeamEconomy economy, float woodKept, float stoneKept)
         {
             if (!UsesSiege || _knownBuildings.Count == 0) return;
-            var units = _world.Units();
+            var units = _world.UnitsThisTick();   // 우리 병력 수만 센다
             if (units.Count(u => u.Team == Team && !u.Stats.IsScout && !IsWorker(u)) < ArmyToAttack || _world.SiegeCount(Team) >= MaxAiSiege) return;
             int rams = _world.SiegeUnitsOf(Team).Count(u => _world.SiegeOf(u) == SiegeKind.Ram);
             var kind = rams * 2 > _world.SiegeCount(Team) ? SiegeKind.Catapult : SiegeKind.Ram;

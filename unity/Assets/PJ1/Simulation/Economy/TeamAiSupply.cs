@@ -125,24 +125,51 @@ namespace PJ1.Simulation
             float own = BuildingCatalog.Storehouse.SupplyRadius;
             float covered = sources.Min(s => math.distance(s.Position, target) - s.Radius);   // 지금 보급망 끝에서 남은 거리
             List<float2> enemies = null;
+            int checks = 0;
             using var search = _world.BeginSiteSearch();
             foreach (var s in sources.OrderBy(s => math.distance(s.Position, target) - s.Radius).ThenBy(s => s.Position.x).ThenBy(s => s.Position.y).Take(maxSources))
             {
-                var dir = math.normalizesafe(target - s.Position);
-                var side = new float2(-dir.y, dir.x);
+                var straight = math.normalizesafe(target - s.Position);
                 float far = reach(s);
-                for (float t = far; t >= math.max(far - 24f, 8f); t -= 6f)
-                    for (int i = 0; i < 9; i++)
-                    {
-                        var p = s.Position + dir * t + side * ((i + 1) / 2 * 6f * (i % 2 == 0 ? 1f : -1f));   // 가운데 → 좌우 번갈아 24m 까지
-                        if (math.distance(p, s.Position) > s.Radius + own - 1f || math.distance(p, target) - own > covered - 1f) continue;
-                        if (!SiteOk(_world.CanPlace(Team, BuildingKind.Storehouse, p))) continue;
-                        enemies ??= KnownEnemyPositions();
-                        if (enemies.Any(e => math.distancesq(e, p) < FrontEnemyDistance * FrontEnemyDistance)) continue;
-                        return p;
-                    }
+                // 곧은 쪽이 산·숲에 막히면 ±15·30·45도로 비켜 같은 찾기를 한다 (2026-12-27 TODO "전선 저장소 자리 찾기 넓히기", 테스트2 지도 1,000개 어림:
+                // 막히는 자리 52~55% → 28~29%). 규칙(보급원 반경 안·목표 쪽으로 넓어질 것·적과 거리)은 그대로다.
+                bool enemyBlocked = false;   // 지을 땅은 있는데 적 때문에 못 지었는지
+                int angles = Thinks % SpotSideEvery == 1 ? SpotAngles.Length : 1;   // 비켜 찾기는 판단 세 번에 한 번 (막힌 자리에서 판단마다 270번씩 재지 않게)
+                for (int a = 0; a < angles; a++)
+                {
+                    float angle = SpotAngles[a];
+                    if (enemyBlocked) break;   // 적이 막은 것이면 비키지 않는다 (적 앞에는 짓지 않는다는 규칙 그대로, 비키기는 땅이 막았을 때만)
+                    var dir = Rotate(straight, math.radians(angle));
+                    var side = new float2(-dir.y, dir.x);
+                    for (float t = far; t >= math.max(far - 24f, 8f); t -= 6f)
+                        for (int i = 0; i < 9; i++)
+                        {
+                            var p = s.Position + dir * t + side * ((i + 1) / 2 * 6f * (i % 2 == 0 ? 1f : -1f));   // 가운데 → 좌우 번갈아 24m 까지
+                            if (math.distance(p, s.Position) > s.Radius + own - 1f || math.distance(p, target) - own > covered - 1f) continue;
+                            if (++checks > MaxSpotChecks) return null;   // 자리 찾기 비용 상한 (순간 멈춤을 늘리지 않게)
+                            if (!SiteOk(_world.CanPlace(Team, BuildingKind.Storehouse, p))) continue;
+                            enemies ??= KnownEnemyPositions();
+                            if (enemies.Any(e => math.distancesq(e, p) < FrontEnemyDistance * FrontEnemyDistance)) { enemyBlocked = true; continue; }
+                            return p;
+                        }
+                }
             }
             return null;
+        }
+
+        /// <summary>전선 저장소 자리를 찾는 방향: 곧은 쪽 먼저, 막히면 좌우 번갈아 15도씩 45도까지.</summary>
+        static readonly float[] SpotAngles = { 0f, 15f, -15f, 30f, -30f, 45f, -45f };
+
+        /// <summary>한 번 찾을 때 자리를 실제로 재 보는(CanPlace) 수의 상한. 곧은 쪽만 볼 때 보급원 셋 × 45 = 135 였다.</summary>
+        public const int MaxSpotChecks = 270;
+
+        /// <summary>비켜 찾기(±15~45도)를 하는 판단 간격 (첫 판단부터 세 번에 한 번). 곧은 쪽은 판단마다 전처럼 본다.</summary>
+        public const int SpotSideEvery = 3;
+
+        static float2 Rotate(float2 v, float radians)
+        {
+            math.sincos(radians, out float sin, out float cos);
+            return new float2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
         }
 
         static bool SiteOk(PlaceResult r)
@@ -152,7 +179,7 @@ namespace PJ1.Simulation
         List<float2> KnownEnemyPositions()
         {
             var list = new List<float2>(_knownBuildings.Values);
-            foreach (var u in _world.Units())
+            foreach (var u in _world.UnitsThisTick())
                 if (u.Team != Team && !u.Stats.IsScout && Knows(u)) list.Add(u.Position);
             return list;
         }

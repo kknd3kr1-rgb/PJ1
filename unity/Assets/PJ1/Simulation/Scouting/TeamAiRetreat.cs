@@ -13,13 +13,21 @@ namespace PJ1.Simulation
 
         void RetreatBrokenSquads()
         {
-            if (!AllowRetreat) return;
+            if (!AllowRetreat) { _regrouping.Clear(); return; }
             foreach (var squad in _world.SquadsOf(Team).Squads)
             {
+                if (RegroupRetreat)   // 물러나 회복하기 (TeamAiRegroup.cs, 기본 끔)
+                {
+                    if (squad.Count <= 0 || IsRegrouping(squad) || !IsFighting(squad)) continue;
+                    if (!(_world.SquadCenter(squad) is float2 c) || InSupply(c) || !RegroupShouldRetreat(squad, c)) continue;
+                    if (_world.Retreat(Team, squad.Index) == RetreatResult.Ok) { RetreatsIssued++; StartRegroup(squad.Index); }
+                    continue;
+                }
                 if (!SquadRules.AiShouldRetreat(squad.Count, squad.PeakCount) || !IsFighting(squad)) continue;
                 if (!(_world.SquadCenter(squad) is float2 center) || InSupply(center)) continue;   // 보급원 앞에서는 끝까지 지킨다
                 if (_world.Retreat(Team, squad.Index) == RetreatResult.Ok) RetreatsIssued++;
             }
+            UpdateRegroup();
         }
 
         bool IsFighting(Squad squad)
@@ -36,8 +44,10 @@ namespace PJ1.Simulation
             return false;
         }
 
-        /// <summary>후퇴한 지 얼마 안 되어 쉬는 부대인지 (공격·주둔 명령에서 뺀다).</summary>
-        bool IsResting(Squad squad)
+        /// <summary>후퇴한 지 얼마 안 되어 쉬는 부대이거나, 물러나 다음 부대를 기다리는 부대인지 (공격·주둔 명령에서 뺀다).</summary>
+        bool IsResting(Squad squad) => IsRestingAfterRetreat(squad) || IsRegrouping(squad);
+
+        bool IsRestingAfterRetreat(Squad squad)
             => AllowRetreat && squad.RetreatReadyTick > 0
                && _world.TickNumber < squad.RetreatReadyTick + SquadRules.Ticks(SquadRules.AiRetreatRestSeconds - SquadRules.RetreatCooldownSeconds);
     }

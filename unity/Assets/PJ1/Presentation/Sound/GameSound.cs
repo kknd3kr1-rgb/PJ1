@@ -10,7 +10,7 @@ namespace PJ1.Presentation
 {
     /// <summary>
     /// 소리 (사용자 결정 2026-12-23, 설계 13-7): 전투 소음 층 4개(화면 안 교전 강도), 개별 효과음 최대 16개, 음악 2곡 섞기.
-    /// AudioSource 22개를 이 오브젝트 하나에 둔다. 시뮬레이션은 읽기만 한다. 소리는 <see cref="SoundSynth"/> 가 다른 스레드에서 만든다.
+    /// AudioSource 22개를 이 오브젝트 하나에 둔다. 시뮬레이션은 읽기만 한다. 소리는 <see cref="SoundSynth"/> 가 다른 스레드에서 만들고, 음악은 <see cref="MusicBank"/> 에서 받는다.
     /// </summary>
     public sealed class GameSound : MonoBehaviour
     {
@@ -20,9 +20,10 @@ namespace PJ1.Presentation
         public static void Play(SoundKind kind, float gain = 1f) { if (Current != null) Current.PlayNow(kind, gain); }
 
         const float WatchEvery = 0.5f;
+        const float MusicInSeconds = 3f;
         const int SquadLostMin = 5;   // 이보다 작던 부대가 사라진 것은 알리지 않는다
 
-        sealed class Bank { public float[][] Effects, Loops, Music; }
+        sealed class Bank { public float[][] Effects, Loops; }
 
         PlayGame _game;
         Battlefield _source;
@@ -38,11 +39,13 @@ namespace PJ1.Presentation
         readonly Dictionary<Entity, bool> _complete = new();
         readonly List<int> _squadCounts = new();
         int _nextVoice, _unitsLost;
-        float _battle, _watchTimer;
+        float _battle, _watchTimer, _musicGain;
         bool _watched, _countdown, _hungry;
 
         /// <summary>소리를 다 만들어 틀기 시작했는지 (시험용).</summary>
         public bool Ready => _effects != null;
+        /// <summary>평시·전투 음악을 틀기 시작했는지 (시험용).</summary>
+        public bool MusicReady => _music[0] != null && _music[0].clip != null;
         public int SourceCount => _voices.Length + _layers.Length + _music.Length;
         public float BattleLevel => _battle;
         public int Played { get; private set; }
@@ -58,6 +61,7 @@ namespace PJ1.Presentation
             for (int i = 0; i < _music.Length; i++) _music[i] = Source(true);
             if (FindAnyObjectByType<AudioListener>() == null) gameObject.AddComponent<AudioListener>();
             _making = Task.Run(Make);
+            MusicBank.Prepare(Tune.Peace, Tune.Battle);
             Current = this;
         }
 
@@ -70,10 +74,9 @@ namespace PJ1.Presentation
 
         static Bank Make()
         {
-            var bank = new Bank { Effects = new float[Enum.GetValues(typeof(SoundKind)).Length][], Loops = new float[SoundRules.LayerCount][], Music = new float[2][] };
+            var bank = new Bank { Effects = new float[Enum.GetValues(typeof(SoundKind)).Length][], Loops = new float[SoundRules.LayerCount][] };
             for (int i = 0; i < bank.Effects.Length; i++) bank.Effects[i] = SoundSynth.Effect((SoundKind)i);
             for (int i = 0; i < bank.Loops.Length; i++) bank.Loops[i] = SoundSynth.Loop((NoiseLayer)i);
-            for (int i = 0; i < 2; i++) bank.Music[i] = SoundSynth.Music(i == 1);
             return bank;
         }
 
@@ -96,9 +99,21 @@ namespace PJ1.Presentation
         /// <summary>소리를 다 만들 때까지 기다렸다가 튼다 (시험용, 게임은 Update 가 기다리지 않고 받는다).</summary>
         public void FinishLoading()
         {
+            StartMusic(wait: true);
             if (_making == null) return;
             try { _making.Wait(); } catch (AggregateException) { }   // 오류는 Load 가 남긴다
             Load();
+        }
+
+        /// <summary>두 곡이 다 되면 함께 튼다 (박이 맞아야 섞을 때 어긋나지 않는다).</summary>
+        void StartMusic(bool wait = false)
+        {
+            if (MusicReady) return;
+            AudioClip peace = MusicBank.Get(Tune.Peace, wait), battle = MusicBank.Get(Tune.Battle, wait);
+            if (peace == null || battle == null) return;
+            _music[0].clip = peace;
+            _music[1].clip = battle;
+            foreach (var m in _music) m.Play();
         }
 
         void Load()
@@ -108,7 +123,6 @@ namespace PJ1.Presentation
             if (making.IsFaulted) { Debug.LogException(making.Exception); return; }
             var bank = making.Result;
             for (int i = 0; i < _layers.Length; i++) { _layers[i].clip = Clip(((NoiseLayer)i).ToString(), bank.Loops[i]); _layers[i].Play(); }
-            for (int i = 0; i < _music.Length; i++) { _music[i].clip = Clip(i == 0 ? "평시 음악" : "전투 음악", bank.Music[i]); _music[i].Play(); }
             var effects = new AudioClip[bank.Effects.Length];
             for (int i = 0; i < effects.Length; i++) effects[i] = Clip(((SoundKind)i).ToString(), bank.Effects[i]);
             _effects = effects;
@@ -158,6 +172,7 @@ namespace PJ1.Presentation
         void Update()
         {
             if (_making != null && _making.IsCompleted) Load();
+            StartMusic();
             AttachAlerts();
             float dt = Time.unscaledDeltaTime;
             if (dt <= 0f || _source == null || _game.Session == null) return;
@@ -175,7 +190,10 @@ namespace PJ1.Presentation
             }
             if (!paused) _battle = SoundRules.Approach(_battle, SoundRules.Intensity(all), dt, 2f, 8f);
             var mix = SoundRules.MusicMix(_battle);
-            float music = SoundOptions.Master * SoundOptions.Music * (paused ? 0.4f : 1f);
+            float step = Mathf.Min(dt, FadeState.MaxStep);
+            if (ScreenFade.Darkening) _musicGain = Mathf.MoveTowards(_musicGain, 0f, step / ScreenFade.OutSeconds);   // 첫 화면으로: 화면과 함께 잦아든다
+            else if (MusicReady) _musicGain = Mathf.MoveTowards(_musicGain, 1f, step / MusicInSeconds);   // 첫 화면 음악이 잦아드는 동안 커진다
+            float music = _musicGain * SoundOptions.Master * SoundOptions.Music * (paused ? 0.4f : 1f);
             _music[0].volume = mix.x * music;
             _music[1].volume = mix.y * music;
 

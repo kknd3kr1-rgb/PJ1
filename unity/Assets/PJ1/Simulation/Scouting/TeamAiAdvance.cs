@@ -224,7 +224,7 @@ namespace PJ1.Simulation
                 var here = units.Where(u => u.Team == Team && !u.Stats.IsScout && !u.Order.Joining && !IsWorker(u) && !garrison.ContainsKey(u.Entity)
                                             && !_forwardScouts.ContainsKey(u.Entity) && !_defending.Contains(u.Entity)
                                             && (math.distancesq(u.Position, s.Position) <= r2 || KeepsGarrison(u.Strategy, u.Order, u.Position, s.Position)))   // 싸우러 나가도 40m 안·돌아오는 중이면 수비대 그대로
-                                .OrderBy(u => math.distancesq(u.Position, s.Position)).ThenBy(u => u.Id).Take(FrontGuardSize).ToList();
+                                .OrderBy(u => math.distancesq(u.Position, s.Position)).ThenBy(u => u.Id).Take(FrontGuardSizeNow).ToList();
                 foreach (var u in here)
                 {
                     garrison[u.Entity] = s.Position;
@@ -239,7 +239,7 @@ namespace PJ1.Simulation
                     idleSet.Remove(id);   // 떼어 보낸 병력은 본대가 대기여도 가던 길을 간다
                 }
 
-                int need = FrontGuardSize - here.Count - sent.Count;
+                int need = FrontGuardSizeNow - here.Count - sent.Count;
                 if (need <= 0) continue;
                 var go = TakeWholeSquads(idle.Where(u => !u.Stats.IsScout && !u.Strategy.HasGarrison).OrderBy(u => math.distancesq(u.Position, s.Position)).ThenBy(u => u.Id),
                     need, idleSet, idle, split: true);   // 큰 부대에서는 필요한 수만

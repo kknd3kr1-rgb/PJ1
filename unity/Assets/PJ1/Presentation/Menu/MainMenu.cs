@@ -75,6 +75,7 @@ namespace PJ1.Presentation
             var m = new GameObject("PJ1 Menu").AddComponent<MainMenu>();
             m._cam = cam;
             m._openFirst = open;
+            MenuMusic.Begin(cam, m);
             return m;
         }
 

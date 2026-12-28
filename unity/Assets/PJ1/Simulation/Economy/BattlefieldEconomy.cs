@@ -707,7 +707,7 @@ namespace PJ1.Simulation
                 {
                     if (type.FoodPerSecond > 0f)
                     {
-                        float rate = type.FoodPerSecond * (InPlainFort(info, plainForts) ? EconomyRules.PlainFortFarmBonus : 1f);
+                        float rate = type.FoodPerSecond * (InPlainFort(info, plainForts) ? EconomyRules.PlainFortFarmBonus : 1f) * FoodBonusOf(info.Team);   // 매우 어려움 AI 만 1 이 아님
                         float add = math.min(rate * elapsed, math.max(0f, economy.Capacity - economy.Food));
                         economy.Food += add;
                         economy.Produced += add;

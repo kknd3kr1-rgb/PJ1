@@ -46,6 +46,7 @@ namespace PJ1.Simulation
             _interval = interval;
             // 팀마다 판단 시점을 조금씩 어긋나게 (여러 팀이 한 틱에 몰리지 않게)
             _timer = 0.5f + team * 0.37f;
+            _huntTimer = SimPhase.HuntOffset(team);   // 정찰 사냥도 팀마다 다른 틱에 (순간 멈춤 줄이기, SimPhase.cs)
         }
 
         public byte Team { get; }
@@ -68,7 +69,7 @@ namespace PJ1.Simulation
 
         UnitView ViewOf(Entity unit)
         {
-            foreach (var u in _world.Units()) if (u.Entity == unit) return u;
+            foreach (var u in _world.UnitsThisTick()) if (u.Entity == unit) return u;   // Knows 에만 쓴다 (위치·은신)
             throw new ArgumentException("살아 있는 유닛이 아님");
         }
 
@@ -106,7 +107,7 @@ namespace PJ1.Simulation
             if (_huntTimer <= 0f)
             {
                 _huntTimer += HuntInterval;
-                if (_homes.Count > 0) WatchHomeSeen(_world.Units());
+                if (_homes.Count > 0) WatchHomeSeen(_world.UnitsThisTick());   // 위치·은신만 본다
                 if (HuntsScouts) HuntScouts();
             }
             _timer -= dt;
@@ -245,7 +246,7 @@ namespace PJ1.Simulation
                     if (!Knows(unit)) continue;   // 안개 모드: 못 본 적은 모른다
                     // 본대는 적 본대를 노린다 (빠른 정찰대 쫓기는 HuntScouts 몫). 적이 정찰대만 남으면 그때 노린다.
                     var cells = unit.Stats.IsScout ? enemyScoutCells : enemyCells;
-                    int cell = CellOf(unit.Position);
+                    int cell = EnemyKey(CellOf(unit.Position), unit.Team);   // 팀마다 따로 (TeamAiFfa.cs)
                     cells.TryGetValue(cell, out var e);
                     cells[cell] = (e.Sum + unit.Position, e.Count + 1);
                 }
@@ -288,10 +289,16 @@ namespace PJ1.Simulation
                 foreach (var s in sightings.All)
                 {
                     if (!sightings.IsStale(s)) continue;
-                    int cell = CellOf(s.Position);
+                    int cell = EnemyKey(CellOf(s.Position), s.Team);
                     enemyCells.TryGetValue(cell, out var e);
                     enemyCells[cell] = (e.Sum + s.Position * s.Count, e.Count + s.Count);
                 }
+            if (Finishing(army, units))   // 마무리 공격: 넉넉히 이기고 있으면 본 적 있는 적 건물로 (TeamAiFinish.cs)
+            {
+                var buildings = new Dictionary<int, (float2 Sum, int Count)>();
+                AddKnownBuildingTargets(buildings, CellOf);
+                if (buildings.Count > 0) { enemyCells = buildings; FinishTargets++; }
+            }
             if (enemyCells.Count == 0)
                 foreach (var kv in enemyScoutCells) enemyCells[kv.Key] = kv.Value;
             if (enemyCells.Count == 0) AddKnownBuildingTargets(enemyCells, CellOf);   // 아는 적 유닛이 없으면 본 적 있는 적 건물
@@ -312,6 +319,7 @@ namespace PJ1.Simulation
             // 실제 게임 모드: 요충지를 먼저 확보하고, 그 자리 병력은 남겨 둔다
             // 단계 전진(13-17): 바깥 전선 저장소에도 수비대를 남긴다 (요충지 주둔과 같은 표시)
             var garrison = new Dictionary<Entity, float2>();
+            UpdateGarrisonRelease(army, units);   // 넉넉히 이기면 수비대 절반 (TeamAiFinish.cs, 기본 끔)
             if (SeizeStrategicPoints && _world.Strategic != null && hasArmy)
                 AssignGarrisons(_world.Strategic, idle, units, garrison, GarrisonPosts(army));
             if (Advances && hasArmy)
@@ -319,7 +327,13 @@ namespace PJ1.Simulation
             foreach (var s in _sentries) garrison[s.Key] = _world.PositionOf(s.Key);   // 주둔 표시: 시야 밖까지 쫓아가지 않는다
             if (SeizeStrategicPoints || Advances || SentriesSent > 0)
                 foreach (var u in units)   // 본대가 줄면 주둔을 풀어 남은 적을 끝까지 찾게 한다
-                    if (u.Team == Team) _world.SetGarrison(u.Entity, garrison.TryGetValue(u.Entity, out var point) ? point : (float2?)null);
+                {
+                    if (u.Team != Team) continue;
+                    float2? want = garrison.TryGetValue(u.Entity, out var point) ? point : (float2?)null;
+                    // 바뀐 유닛만 (순간 멈춤 줄이기): 이 판단에서 주둔을 바꾸는 곳은 여기뿐이라 사본의 값이 지금 값과 같다
+                    if (Battlefield.SimShortcuts && u.Strategy.HasGarrison == want.HasValue && (!want.HasValue || math.all(u.Strategy.GarrisonPoint == want.Value))) continue;
+                    _world.SetGarrison(u.Entity, want);
+                }
 
             var roster = _world.SquadsOf(Team);
             var idleCells = new Dictionary<int, List<UnitView>>();   // 부대 밖 유닛은 칸별, 부대는 부대별 (키 -1 - 부대 번호)
@@ -370,7 +384,7 @@ namespace PJ1.Simulation
                     var enemyAt = enemyCells[bestCell].Sum / enemyCells[bestCell].Count;
                     var supply = defending ? null : SupplyTarget(center, math.sqrt(best));
                     // 나. 첫 공격 비교: 모자라면 단계 전진과 같은 자리(보급망 끝)에서 다음 부대를 기다린다 (TeamAiRally.cs)
-                    if (!defending && supply == null && HoldsFirstAttack(center, enemyAt, idle, enemyCells))
+                    if (!defending && supply == null && HoldsFirstAttack(center, enemyAt, idle, enemyCells, bestCell))
                     {
                         if (FirstAttackHoldSpot(sources, enemyAt) is float2 spot && math.distancesq(center, spot) > FirstAttackGatherRadius * FirstAttackGatherRadius * 0.25f)
                         {
@@ -390,7 +404,7 @@ namespace PJ1.Simulation
                         held |= stepped;
                         goal = step;
                     }
-                    if (_difficulty == AiDifficulty.Hard && !defending && supply == null && !stepped)
+                    if (HardLike && !defending && supply == null && !stepped)
                     {
                         squadsByTarget.TryGetValue(bestCell, out int order);
                         squadsByTarget[bestCell] = order + 1;
@@ -475,7 +489,7 @@ namespace PJ1.Simulation
                 // 자리 반경 안 + 싸우러 나갔어도 40m 안이거나 돌아오는 중인 주둔 병력 (KeepsGarrison)
                 var here = own.Where(u => !u.Stats.IsScout && !u.Order.Joining && !_defending.Contains(u.Entity)
                                           && (math.distancesq(u.Position, p.Position) <= r2 || KeepsGarrison(u.Strategy, u.Order, u.Position, p.Position)))
-                              .OrderBy(u => math.distancesq(u.Position, p.Position)).ThenBy(u => u.Id).Take(GarrisonSize).ToList();
+                              .OrderBy(u => math.distancesq(u.Position, p.Position)).ThenBy(u => u.Id).Take(GarrisonSizeNow).ToList();
                 foreach (var u in here)
                 {
                     garrison[u.Entity] = p.Position;
@@ -496,12 +510,12 @@ namespace PJ1.Simulation
                 int kept = 0;
                 foreach (var u in idle.Where(u => idleSet.Contains(u.Entity) && math.distancesq(u.Position, p.Position) <= r2).ToList())
                 {
-                    if (kept >= GarrisonSize) break;
+                    if (kept >= GarrisonSizeNow) break;
                     idleSet.Remove(u.Entity);
                     kept++;
                 }
 
-                int need = GarrisonSize - present - sent.Count;
+                int need = GarrisonSizeNow - present - sent.Count;
                 if (need <= 0) continue;
                 var go = TakeWholeSquads(idle.Where(u => !u.Stats.IsScout && !u.Strategy.HasGarrison).OrderBy(u => math.distancesq(u.Position, p.Position)).ThenBy(u => u.Id),
                     need, idleSet, idle, split: true);   // 큰 부대에서는 필요한 수만 떼어 보낸다. 다른 자리를 지키는 병력은 빼 오지 않는다

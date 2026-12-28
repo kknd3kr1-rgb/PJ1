@@ -450,7 +450,7 @@ namespace PJ1.EditorTools
                 sound.Init(game);
                 Check(sound.SourceCount == 22, $"소리 자리 {sound.SourceCount}개 (효과음 16·소음 4·음악 2)");
                 sound.FinishLoading();
-                Check(sound.Ready, "효과음·소음·음악 합성");
+                Check(sound.Ready && sound.MusicReady, "효과음·소음·음악 합성");
                 SoundOptions.Set(0.8f, 0.8f, 0.5f);
                 CommandMarkers.Notify(float2.zero, CommandMarkKind.Move, System.Array.Empty<Entity>());
                 Check(sound.Played == 1, $"이동 명령 → 효과음 {sound.Played}번");

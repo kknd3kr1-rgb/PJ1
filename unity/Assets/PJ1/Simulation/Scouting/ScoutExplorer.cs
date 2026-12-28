@@ -54,6 +54,7 @@ namespace PJ1.Simulation
             _rows = Math.Max(1, (int)MathF.Ceiling(2f * world.Terrain.HalfHeight / RegionSize));
             _lastVisit = new float[_cols * _rows];
             Array.Fill(_lastVisit, float.NegativeInfinity);
+            _timer = SimPhase.ExplorerOffset(team);   // 팀마다 다른 틱에 (SimPhase.cs)
         }
 
         public byte Team { get; }

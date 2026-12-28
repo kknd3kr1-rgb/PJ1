@@ -700,6 +700,7 @@ namespace PJ1.Simulation
         {
             long t0 = Profile != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             TickNumber++;
+            _tickViews = null;   // 이번 틱 사본은 규칙 진행 뒤 처음 부를 때 다시 만든다 (UnitsThisTick)
             // 시스템 그룹 없이 시스템을 직접 돌리므로 World 갱신용 할당기를 틱마다 직접 되감는다 (안 하면 틱마다 쌓임)
             World.Unmanaged.ResetUpdateAllocator();
             Changed();

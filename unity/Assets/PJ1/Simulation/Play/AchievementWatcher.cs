@@ -70,7 +70,7 @@ namespace PJ1.Simulation
 
             foreach (var ai in _session.Ais)
                 if (ai.Difficulty == AiDifficulty.Easy) f.EasyAis++;
-                else if (ai.Difficulty == AiDifficulty.Hard) f.HardAis++;
+                else if (ai.Difficulty == AiDifficulty.Hard || ai.Difficulty == AiDifficulty.VeryHard) f.HardAis++;   // 매우 어려움도 어려움 칸
                 else f.NormalAis++;
 
             var roster = field.SquadsOf(me);

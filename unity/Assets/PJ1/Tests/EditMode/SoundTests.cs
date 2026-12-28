@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using PJ1.Presentation;
@@ -9,6 +10,10 @@ namespace PJ1.Tests
     /// <summary>소리 (설계 13-7): 합성 결과가 성한지, 소음 층 고르기, 크기 규칙.</summary>
     public class SoundTests
     {
+        static readonly Dictionary<Tune, float[]> Songs = new();
+        /// <summary>곡은 길어서 만드는 데 몇 초 걸리므로 시험끼리 나눠 쓴다.</summary>
+        static float[] Song(Tune tune) => Songs.TryGetValue(tune, out var b) ? b : Songs[tune] = SoundSynth.Music(tune);
+
         static void Healthy(float[] b, string name)
         {
             Assert.That(b.Length, Is.GreaterThan(0), name);
@@ -32,7 +37,7 @@ namespace PJ1.Tests
         public void 고리_소리와_음악은_길이가_맞고_이음매가_튀지_않는다()
         {
             var loops = Enum.GetValues(typeof(NoiseLayer)).Cast<NoiseLayer>().Select(l => (l.ToString(), SoundSynth.Loop(l), SoundSynth.NoiseSeconds))
-                .Concat(new[] { ("평시", SoundSynth.Music(false), SoundSynth.MusicSeconds), ("전투", SoundSynth.Music(true), SoundSynth.MusicSeconds) });
+                .Concat(Enum.GetValues(typeof(Tune)).Cast<Tune>().Select(t => (t.ToString(), Song(t), SoundSynth.MusicSeconds(t))));
             foreach (var (name, b, seconds) in loops)
             {
                 Healthy(b, name);
@@ -40,6 +45,20 @@ namespace PJ1.Tests
                 float jump = Math.Abs(b[0] - b[b.Length - 1]), biggest = 0f;
                 for (int i = 1; i < b.Length; i++) biggest = Math.Max(biggest, Math.Abs(b[i] - b[i - 1]));
                 Assert.That(jump, Is.LessThanOrEqualTo(biggest), name + ": 이음매가 안쪽 변화보다 크지 않음");
+            }
+        }
+
+        [Test]
+        public void 음악은_몇_분_길이고_도막마다_크기가_고르다()
+        {
+            foreach (Tune tune in Enum.GetValues(typeof(Tune)))
+            {
+                Assert.That(SoundSynth.MusicSeconds(tune), Is.GreaterThanOrEqualTo(120f), tune + ": 2분 넘게");
+                var b = Song(tune);
+                int n = (int)(SoundSynth.PartSeconds * SoundSynth.Rate);
+                Assert.That(b.Length % n, Is.EqualTo(0), tune + ": 도막이 딱 떨어짐");
+                var loud = Enumerable.Range(0, b.Length / n).Select(p => Math.Sqrt(b.Skip(p * n).Take(n).Average(v => (double)v * v))).ToArray();
+                Assert.That(loud.Max(), Is.LessThan(loud.Min() * 2), tune + ": 도막 사이 크기가 두 배 넘게 뛰지 않음");
             }
         }
 

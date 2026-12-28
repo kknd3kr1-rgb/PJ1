@@ -39,6 +39,7 @@ namespace PJ1.Simulation
             _vision = vision;
             _cols = Math.Max(1, (int)MathF.Ceiling(2f * world.Terrain.HalfWidth / CellSize));
             _rows = Math.Max(1, (int)MathF.Ceiling(2f * world.Terrain.HalfHeight / CellSize));
+            _timer = SimPhase.SightingsOffset(vision.Team);   // 팀마다 다른 틱에 (SimPhase.cs)
         }
 
         public byte Team => _vision.Team;
@@ -76,7 +77,7 @@ namespace PJ1.Simulation
         {
             LastRefresh = Time;
             _now.Clear();
-            foreach (var u in _world.Units())
+            foreach (var u in _world.UnitsThisTick())   // 위치·팀·은신만 본다
             {
                 if (u.Team == Team || u.IsHiddenFrom(Team) || !_vision.IsVisible(u.Position)) continue;
                 long key = KeyOf(u.Position, u.Team);

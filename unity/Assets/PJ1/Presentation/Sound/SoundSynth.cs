@@ -12,10 +12,10 @@ namespace PJ1.Presentation
     /// 소리를 식으로 만든다 (설계 13-7). 외부 음원을 쓰지 않으므로 라이선스가 없다. 같은 종류는 늘 같은 소리.
     /// UnityEngine 을 쓰지 않아 다른 스레드에서 돌릴 수 있다. 고리 소리·음악은 끝을 넘친 꼬리를 앞에 더해 이음매가 없다.
     /// </summary>
-    public static class SoundSynth
+    public static partial class SoundSynth
     {
         public const int Rate = 22050;
-        public const float NoiseSeconds = 4f, MusicSeconds = 32f;
+        public const float NoiseSeconds = 4f;
         const double Tau = Math.PI * 2;
 
         /// <summary>5음계 (라 단조 계열: 라·도·레·미·솔), 반음 수.</summary>
@@ -86,43 +86,8 @@ namespace PJ1.Presentation
             return Normalize(b, 0.7f);
         }
 
-        /// <summary>배경 음악 고리: 평시(느린 피리·뜯는 현·드문 북) / 전투(빠른 북·낮은 나팔).</summary>
-        public static float[] Music(bool battle)
-        {
-            var rng = new Random(battle ? 302 : 301);
-            var b = new float[(int)(MusicSeconds * Rate)];
-            float beat = battle ? 0.5f : 1f;
-            int beats = (int)(MusicSeconds / beat);
-            int step = 5;
-            if (battle)
-            {
-                for (int i = 0; i < beats; i++)
-                {
-                    float t = i * beat;
-                    Drum(b, t, i % 4 == 0 ? 62 : 88, 0.35f, i % 4 == 0 ? 1f : 0.55f, rng, true);
-                    if (i % 4 == 3) { Drum(b, t + beat * 0.5f, 120, 0.15f, 0.45f, rng, true); Drum(b, t + beat * 0.75f, 120, 0.15f, 0.5f, rng, true); }
-                    if (i % 8 == 0) Horn(b, t, Note(-12 + (i % 32 == 24 ? 7 : i % 32 == 16 ? 5 : 0)), beat * 7f, 0.3f, true);
-                    if (i % 2 == 0) { step = Walk(step, rng); Pluck(b, t, Note(Degree(step)), 0.5f, 0.35f); }
-                }
-            }
-            else
-            {
-                for (int i = 0; i < beats; i += 2)
-                {
-                    float t = i * beat;
-                    Pluck(b, t, Note(Degree(rng.Next(5)) - 12), 1.8f, 0.35f);
-                    Pluck(b, t + beat, Note(Degree(2 + rng.Next(4)) - 12), 1.4f, 0.22f);
-                    if (i % 8 == 0) Drum(b, t, 60, 0.7f, 0.35f, rng, true);
-                    if (i % 8 == 6) continue;   // 숨 쉬는 자리
-                    step = Walk(step, rng);
-                    Flute(b, t, Note(Degree(step)), beat * (rng.Next(3) == 0 ? 1.1f : 2.1f), 0.4f, rng);
-                }
-            }
-            return Normalize(b, 0.6f);
-        }
-
         static int Walk(int step, Random rng) => Math.Max(2, Math.Min(9, step + rng.Next(5) - 2));
-        static int Degree(int step) => Scale[step % 5] + 12 * (step / 5);
+        static int Degree(int step) { int octave = (int)Math.Floor(step / 5.0); return Scale[step - octave * 5] + 12 * octave; }
         static double Note(int semitones) => 220.0 * Math.Pow(2, semitones / 12.0);
 
         /// <summary>소리 한 알을 더한다. wrap 이면 끝을 넘친 꼬리를 앞으로 돌린다.</summary>
@@ -138,37 +103,77 @@ namespace PJ1.Presentation
             }
         }
 
+        /// <summary>한 표본마다 x 배로 줄어드는 값: exp(-t * speed) 를 곱셈으로 낸다.</summary>
+        static double Fall(double speed) => Math.Exp(-speed / Rate);
+
         static void Drum(float[] b, float at, double hz, float decay, float gain, Random rng, bool wrap)
-            => Add(b, at, decay * 4f, wrap, t => gain * (Math.Sin(Tau * (hz * t + hz * 0.04 * (1 - Math.Exp(-t * 25)))) * Math.Exp(-t / decay)
-                                                         + (rng.NextDouble() * 2 - 1) * 0.35 * Math.Exp(-t * 90)));
+        {
+            double bend = 1, body = 1, skin = 1, bendFall = Fall(25), bodyFall = Fall(1.0 / decay), skinFall = Fall(90);
+            Add(b, at, decay * 4f, wrap, t =>
+            {
+                double v = gain * (Math.Sin(Tau * (hz * t + hz * 0.04 * (1 - bend))) * body + (rng.NextDouble() * 2 - 1) * 0.35 * skin);
+                bend *= bendFall; body *= bodyFall; skin *= skinFall;
+                return v;
+            });
+        }
 
         static void Bell(float[] b, float at, double hz, float decay, float gain, bool wrap)
             => Add(b, at, decay * 2.5f, wrap, t => gain * Math.Exp(-t * 2.2 / decay) * (Math.Sin(Tau * hz * t) + 0.5 * Math.Sin(Tau * hz * 2.41 * t) * Math.Exp(-t * 4)
                                                                                        + 0.3 * Math.Sin(Tau * hz * 1.51 * t)) / 1.8);
 
         static void Horn(float[] b, float at, double hz, float seconds, float gain, bool wrap)
-            => Add(b, at, seconds, wrap, t =>
-            {
-                double env = Math.Min(1, t / 0.08) * Math.Min(1, (seconds - t) / 0.2), s = 0;
-                for (int h = 1; h <= 6; h++) s += Math.Sin(Tau * hz * h * t) / h;
-                return gain * env * s * 0.5;
-            });
+        {
+            var wave = new Partials(hz, 0);
+            Add(b, at, seconds, wrap, t => gain * Math.Min(1, t / 0.08) * Math.Min(1, (seconds - t) / 0.2) * wave.Next(6) * 0.5);
+        }
 
         static void Flute(float[] b, float at, double hz, float seconds, float gain, Random rng)
             => Add(b, at, seconds, true, t =>
             {
                 double env = Math.Min(1, t / 0.12) * Math.Min(1, (seconds - t) / 0.3);
                 double phase = Tau * hz * t + 0.5 * Math.Min(1, t) * Math.Sin(Tau * 5 * t);
-                return gain * env * (Math.Sin(phase) + 0.25 * Math.Sin(2 * phase) + 0.08 * Math.Sin(3 * phase) + (rng.NextDouble() * 2 - 1) * 0.05);
+                double s = Math.Sin(phase), c = Math.Cos(phase);   // 2배·3배 음은 sin 2x = 2sc, sin 3x = 3s - 4s³
+                return gain * env * (s + 0.5 * s * c + 0.08 * s * (3 - 4 * s * s) + (rng.NextDouble() * 2 - 1) * 0.05);
             });
 
         static void Pluck(float[] b, float at, double hz, float decay, float gain)
-            => Add(b, at, decay * 3f, true, t =>
+        {
+            var wave = new Partials(hz, 1.0 / decay);
+            Add(b, at, decay * 3f, true, t => gain * wave.Next(5));
+        }
+
+        /// <summary>
+        /// 배음 묶음 Σ sin(2π·hz·h·t)·exp(-t·h·fall)/h 를 표본마다 차례로 낸다.
+        /// 복소수 z 를 한 표본만큼 돌리고 그 거듭제곱이 배음이므로 sin·exp 를 부르지 않는다 (곡이 몇 분이라 이 계산이 대부분이다).
+        /// </summary>
+        sealed class Partials
+        {
+            readonly double _turnX, _turnY;
+            double _x = 1, _y;
+
+            public Partials(double hz, double fall)
             {
-                double s = 0;
-                for (int h = 1; h <= 5; h++) s += Math.Sin(Tau * hz * h * t) * Math.Exp(-t * h / decay) / h;
-                return gain * s;
-            });
+                double r = Fall(fall), w = Tau * hz / Rate;
+                _turnX = r * Math.Cos(w);
+                _turnY = r * Math.Sin(w);
+            }
+
+            public double Next(int partials)
+            {
+                double x = _x, y = _y, sum = y;
+                for (int h = 2; h <= partials; h++)
+                {
+                    double nx = x * _x - y * _y;
+                    y = x * _y + y * _x;
+                    x = nx;
+                    sum += y / h;
+                }
+                double tx = _x * _turnX - _y * _turnY;
+                _y = _x * _turnY + _y * _turnX;
+                _x = tx;
+                return sum;
+            }
+        }
 
         /// <summary>외침 하나: 배음을 "아" 모음 자리(700·1200Hz)에서 키운다.</summary>
         static void Voice(float[] b, float at, double hz, float seconds, float gain, Random rng)

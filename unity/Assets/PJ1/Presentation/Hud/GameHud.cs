@@ -165,7 +165,7 @@ namespace PJ1.Presentation
         {
             var g = new Vector2(screen.x, ScreenHeight - screen.y);
             return GuideOverlay.Contains(g) || OverPresets(g) || MinimapRect.Contains(g) || PanelRect.Contains(g) || InfoRect.Contains(g) || TopRect.Contains(g) || SquadBarRect.Contains(g)
-                || (ShowsOrderBars && (SkillBarRect.Contains(g) || FormationBarRect.Contains(g)));
+                || (ShowsOrderBars && (SkillBarRect.Contains(g) || FormationBarRect.Contains(g))) || (ShowsIdle && IdleRect.Contains(g));
         }
 
         // ── 클릭 가져가기 ──────────────────────────────────────
@@ -209,6 +209,7 @@ namespace PJ1.Presentation
                 new GameObject("PJ1 Building Rubble").AddComponent<BuildingRubble>().Init(_game);   // 부서진 건물 잔해 30초
             }
             if (Field == null) return;
+            RefreshIdle();   // 노는 생산 건물 (GameHudIdle.cs)
             if (_noticeTimer > 0f) _noticeTimer -= Time.unscaledDeltaTime;
             _alertAge += Time.unscaledDeltaTime;
             _cardGlow.Advance(Time.unscaledDeltaTime);
@@ -292,6 +293,7 @@ namespace PJ1.Presentation
             if (kb == null || KeyBindings.Capturing) return;   // 조작 탭에서 새 키를 기다리는 중
             if (kb.escapeKey.wasPressedThisFrame) Escape();
             if (kb.spaceKey.wasPressedThisFrame) JumpToAlert();
+            if (KeyBindings.Pressed(GameKey.IdleProducer)) JumpToIdleProducer();   // 노는 생산 건물 차례로 (GameHudIdle.cs)
             if (HasUnits)
             {
                 var skills = SkillSlots;
@@ -863,6 +865,7 @@ namespace PJ1.Presentation
             DrawFormationBar();
             DrawVictory();
             DrawAlert();
+            DrawIdleProducers();
             DrawPointVictory();
             DrawPresetWindow();
             if (_tip != null) HudTip.Draw(_tip.Value.Tip, _tip.Value.Anchor, Event.current.mousePosition, Scale, Field.EconomyOf(_game.PlayerTeam));   // 마우스를 올린 버튼의 이름·비용·설명

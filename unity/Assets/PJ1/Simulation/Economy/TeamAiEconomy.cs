@@ -148,8 +148,13 @@ namespace PJ1.Simulation
 
             _siteThreats.Clear();
             _resourceSites.Clear();
-            foreach (var u in _world.Units())
-                if (u.Team != Team && !u.Stats.IsScout && !IsWorker(u) && Knows(u)) _siteThreats.Add(u.Position);
+            _knownEnemyMix.Clear();
+            foreach (var u in _world.UnitsThisTick())   // 위치·병종·은신만 본다
+                if (u.Team != Team && !u.Stats.IsScout && !IsWorker(u) && Knows(u))
+                {
+                    _siteThreats.Add(u.Position);
+                    NoteKnownEnemy(u);   // 상성 생산 (TeamAiCounter.cs)
+                }
 
             // ② 건물: 짓는 중인 것(증설 중인 산성 포함)이 동시 건설 수보다 적을 때만 하나 더. 산성은 병영이 있고 식량이 넉넉할 때 먼저
             var unfinished = buildings.Where(b => !b.Info.Complete || b.Info.Upgrading).Select(b => b.Entity).ToList();
@@ -243,8 +248,10 @@ namespace PJ1.Simulation
         {
             foreach (var b in buildings)
             {
-                if (b.Info.Kind != kind || !b.Info.Complete || _world.QueueLength(b.Entity) > 0) continue;
+                if (b.Info.Kind != kind || !b.Info.Complete || _world.QueueLength(b.Entity) >= QueueDepth) continue;
                 var type = order[index % order.Length];
+                var counter = HardLike && index % 2 == 0 ? CounterPick(order) : null;   // 어려움: 두 번에 한 번은 아는 적에 맞춘 병종 (TeamAiCounter.cs)
+                if (counter != null) type = counter;
                 if (economy.Food < EconomyRules.BatchPrice(type).Food + ArmyFoodReserve) return false;
                 var batch = EconomyRules.BatchPrice(type);
                 if (!economy.CanAfford(batch)   // 나무가 모자라면(건물 몫은 빼고) 이번엔 건너뛰고 다음 병종
@@ -257,6 +264,7 @@ namespace PJ1.Simulation
                 {
                     index++;
                     UnitsTrained++;
+                    if (type == counter) CounterTrains++;
                 }
             }
             return true;
@@ -516,7 +524,7 @@ namespace PJ1.Simulation
         {
             foreach (var p in _knownBuildings.Values.OrderBy(p => p.x).ThenBy(p => p.y))
             {
-                int cell = cellOf(p);
+                int cell = EnemyKey(cellOf(p), MemoryTeam);   // 기억하는 건물은 팀을 묻지 않는다 (부서졌을 수도 있다)
                 enemyCells.TryGetValue(cell, out var e);
                 enemyCells[cell] = (e.Sum + p, e.Count + 1);
             }

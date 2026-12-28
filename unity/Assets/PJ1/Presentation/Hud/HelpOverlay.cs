@@ -104,7 +104,7 @@ namespace PJ1.Presentation
                 (Row(map, GameKey.Squad1), Lang.T("부대 고르기 (두 번: 그곳으로)")),
                 ("` → " + Row(map, GameKey.Scout1), Lang.T("특수 칸")),
                 ("Ctrl + 0–9", Lang.T("무리로 지정")), ("0–9", Lang.T("지정한 무리 고르기")), ("Ctrl + A", Lang.T("전군 고르기")),
-                ("Space", Lang.T("경고 자리로")), ("P", Lang.T("부대 프리셋")), ("Pause", Lang.T("일시정지")),
+                ("Space", Lang.T("경고 자리로")), Of(GameKey.IdleProducer), ("P", Lang.T("부대 프리셋")), ("Pause", Lang.T("일시정지")),
                 (KeyMap.Label(map[GameKey.Faster]) + "  " + KeyMap.Label(map[GameKey.Slower]), Lang.T("게임 빠르게·느리게")),
                 ("ESC", Lang.T("취소·메뉴")),
             });

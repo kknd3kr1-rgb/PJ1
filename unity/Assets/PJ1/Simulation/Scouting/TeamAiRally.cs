@@ -141,13 +141,17 @@ namespace PJ1.Simulation
         /// 나. 첫 공격 전 병력 비교: 이 부대 둘레 대기 아군이 목표 둘레 아는 적의 배수보다 적으면 true (기다린다).
         /// 쉬움·첫 공격 뒤·경제 없는 팀·<see cref="FirstAttackMaxWait"/> 초 넘게 기다린 뒤에는 false.
         /// </summary>
-        bool HoldsFirstAttack(float2 center, float2 target, List<UnitView> idle, Dictionary<int, (float2 Sum, int Count)> enemyCells)
+        bool HoldsFirstAttack(float2 center, float2 target, List<UnitView> idle, Dictionary<int, (float2 Sum, int Count)> enemyCells, int targetKey)
         {
             if (Economy == null || HasAttacked || _difficulty == AiDifficulty.Easy) return false;
             if (_firstAttackWaitStart >= 0f && Now - _firstAttackWaitStart > FirstAttackMaxWait) return false;
             int enemies = 0;
-            foreach (var e in enemyCells.Values)
+            foreach (var kv in enemyCells)
+            {
+                if (!SameEnemyTeam(kv.Key, targetKey)) continue;   // 여러 팀 판: 목표 팀만 센다 (곁에서 싸우는 다른 팀은 빼고, TeamAiFfa.cs)
+                var e = kv.Value;
                 if (math.distancesq(e.Sum / e.Count, target) <= FirstAttackRadius * FirstAttackRadius) enemies += e.Count;
+            }
             int ours = 0;
             foreach (var u in idle)
                 if (math.distancesq(u.Position, center) <= FirstAttackGatherRadius * FirstAttackGatherRadius) ours++;
@@ -161,7 +165,7 @@ namespace PJ1.Simulation
         public static bool FirstAttackStrongEnough(int ours, int enemies, AiDifficulty difficulty) => difficulty switch
         {
             AiDifficulty.Easy => true,
-            AiDifficulty.Hard => ours >= enemies * HardAttackRatio - 1e-3f,
+            AiDifficulty.Hard or AiDifficulty.VeryHard => ours >= enemies * HardAttackRatio - 1e-3f,
             _ => ours >= enemies * NormalFirstAttackRatio - 1e-3f,
         };
 
