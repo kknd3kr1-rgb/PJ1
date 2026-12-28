@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -22,7 +23,7 @@ namespace PJ1.EditorTools
     /// 컴퓨터 상태가 바뀌어도 비교되게 크기를 번갈아(512 → 640 → 640 → 512) 잰다.
     /// 실행: Unity.exe -batchmode -nographics -projectPath unity -executeMethod PJ1.EditorTools.MapSizeBenchmark.Run -logFile 로그 -- [-sizes 512,640] [-units 2000] [-seconds 120] [-fortrule] [-spikes]
     /// -fortrule: 첫 크기만 쓰고 성 공격 규칙(UnitUpdateSystem.FortRuleOff)을 켬 → 끔 → 끔 → 켬으로 두 번 돌며 비교한다.
-    /// -spikes: 크기마다 한 판씩, 느린 틱이 어느 단계에서 오래 걸리는지 적는다 (결과 unity/Logs/tick-spikes.md, 단계마다 잡을 기다려 전체는 조금 느림).
+    /// -spikes: 크기마다 한 판씩, 틱마다 에디터 한 프레임씩 돌리며(-quit 붙이지 않음) 느린 틱이 어느 단계에서 오래 걸리는지 적는다 (결과 unity/Logs/tick-spikes.md, 단계마다 잡을 기다려 전체는 조금 느림).
     /// 결과: unity/Logs/map-size.md, 로그의 "[MapSize]" 줄.
     /// </summary>
     public static class MapSizeBenchmark
@@ -36,8 +37,22 @@ namespace PJ1.EditorTools
 
         public static void Run()
         {
-            try { Measure(); EditorApplication.Exit(0); }
-            catch (Exception e) { Debug.LogException(e); EditorApplication.Exit(1); }
+            IEnumerator steps;
+            try { steps = Measure(); }
+            catch (Exception e) { Debug.LogException(e); EditorApplication.Exit(1); return; }
+            if (steps == null) { EditorApplication.Exit(0); return; }
+            // -spikes: 틱마다 에디터 한 프레임씩 돌린다. 게임처럼 프레임이 끝날 때마다 Allocator.Temp 가 비워져야
+            // 한 프레임 안에 120초를 다 돌릴 때 생기던 Temp 쌓임(네이티브 수 GB)·운영체제 메모리 늘림 멈춤이 재기에 섞이지 않는다
+            // (2026-12-29 확인, unity/Logs/tick-spikes-cause.md). 그래서 이 경우엔 -quit 을 붙이지 않는다 (끝나면 스스로 Exit).
+            EditorApplication.CallbackFunction step = null;
+            step = () =>
+            {
+                bool more;
+                try { more = steps.MoveNext(); }
+                catch (Exception e) { Debug.LogException(e); EditorApplication.update -= step; EditorApplication.Exit(1); return; }
+                if (!more) { EditorApplication.update -= step; EditorApplication.Exit(0); }
+            };
+            EditorApplication.update += step;
         }
 
         static string Arg(string name, string fallback)
@@ -47,7 +62,8 @@ namespace PJ1.EditorTools
             return i >= 0 && i + 1 < args.Length ? args[i + 1] : fallback;
         }
 
-        static void Measure()
+        /// <summary>-spikes 면 틱마다 한 걸음씩 나아가는 단계를 돌려주고, 아니면 다 재고 null.</summary>
+        static IEnumerator Measure()
         {
             BurstCompiler.Options.EnableBurstSafetyChecks = false;
             JobsUtility.JobDebuggerEnabled = false;
@@ -56,7 +72,7 @@ namespace PJ1.EditorTools
             int units = int.Parse(Arg("-units", "2000")), seconds = int.Parse(Arg("-seconds", "120"));
 
             One(sizes[0], 200, 5);   // Burst 컴파일·첫 할당을 미리
-            if (Environment.GetCommandLineArgs().Contains("-spikes")) { Spikes(sizes, units, seconds); return; }
+            if (Environment.GetCommandLineArgs().Contains("-spikes")) return Spikes(sizes, units, seconds);
             var results = new List<Result>();
             bool compareRule = Environment.GetCommandLineArgs().Contains("-fortrule");
             var runs = compareRule
@@ -82,10 +98,11 @@ namespace PJ1.EditorTools
             var path = Path.GetFullPath(Path.Combine(UnityEngine.Application.dataPath, "..", "Logs", "map-size.md"));
             File.WriteAllText(path, md.ToString());
             Debug.Log($"[MapSize] → {path}");
+            return null;
         }
 
         /// <summary>느린 틱을 단계별로 나눠 적는다. "AI·정찰" 은 Battlefield.Tick 밖(팀 AI 판단·자동 탐색)에 든 시간이다.</summary>
-        static void Spikes(List<int> sizes, int units, int seconds)
+        static IEnumerator Spikes(List<int> sizes, int units, int seconds)
         {
             var names = Battlefield.ProfileNames.Append("AI·정찰").ToArray();
             int n = names.Length;
@@ -125,6 +142,7 @@ namespace PJ1.EditorTools
                             $"흐름장 +{aiBuilds}" + (aiSlots != slots ? $", 흐름장 칸 {slots}→{aiSlots}" : "") + string.Concat(session.Ais.SelectMany((a, k) => counters
                                 .Select((c, j) => (c.Name, D: (int)c.GetValue(a) - before[k][j])).Where(x => x.D != 0).Select(x => $", {a.Team}:{x.Name} {x.D:+0;-0}")))));
                     ticks.Add((field.TickNumber, total, GC.CollectionCount(0) - gc, field.Profile.Ms.Append(math.max(0.0, total - field.Profile.Ms.Sum())).ToArray()));
+                    yield return null;   // 다음 틱은 다음 에디터 프레임에서 (Temp 비움)
                 }
                 md.Append($"\n## {cells}칸: 틱 평균 {F(ticks.Average(x => x.Total))}ms, 최대 {F(ticks.Max(x => x.Total))}ms\n\n| 단계 | 틱 평균 ms | 최대 ms | 50ms 넘은 틱에서 가장 큰 단계였던 횟수 |\n|---|---|---|---|\n");
                 int Worst(double[] ms) => Array.IndexOf(ms, ms.Max());

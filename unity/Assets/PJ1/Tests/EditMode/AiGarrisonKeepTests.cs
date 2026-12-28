@@ -17,8 +17,8 @@ namespace PJ1.Tests
         static readonly float2 Point = new float2(10, 20);
 
         // 이 판은 우리 20기 대 적 6기라 주둔 풀기(기본 켬, 2026-12-28)가 수비대를 절반으로 줄인다. 여기서는 온 수비대로 표시 유지만 본다 (주둔 풀기는 AiReleaseTests 몫)
-        [SetUp] public void NoRelease() => TeamAi.ReleaseGarrisonsWhenWinning = false;
-        [TearDown] public void Restore() => TeamAi.ReleaseGarrisonsWhenWinning = true;
+        [SetUp] public void NoRelease() => TeamAi.ReleaseGarrisonsWhenWinning = TeamAi.KeepsHomeGuard = false;   // 본진 몫도 끈다 (AiHomeGuardTests 몫)
+        [TearDown] public void Restore() => TeamAi.ReleaseGarrisonsWhenWinning = TeamAi.KeepsHomeGuard = true;
 
         static UnitStrategy Held(float2 at) => new UnitStrategy { HasGarrison = true, GarrisonPoint = at };
 

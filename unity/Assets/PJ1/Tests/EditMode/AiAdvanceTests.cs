@@ -10,6 +10,10 @@ namespace PJ1.Tests
     /// <summary>AI 단계 전진 (사용자 결정 2026-12-24, docs/game-design.md 13-17, TeamAiAdvance.cs).</summary>
     public class AiAdvanceTests
     {
+        // 본진에 한 부대 남기기는 끈다: 여기서는 본진의 작은 부대가 저장소를 지키러 가는 것을 본다 (AiHomeGuardTests 몫)
+        [SetUp] public void NoHomeGuard() => TeamAi.KeepsHomeGuard = false;
+        [TearDown] public void Restore() => TeamAi.KeepsHomeGuard = true;
+
         static readonly float2 Home = new float2(-120, 0);
 
         /// <summary>사령부 보급 끝 + 대기 거리 (사령부 반경 40, 적은 오른쪽).</summary>

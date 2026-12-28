@@ -316,10 +316,12 @@ namespace PJ1.Simulation
             // 산성: 자기 산성 지키기·성문 열린 적 산성 점령 (요충지보다 먼저, TeamAiEconomy.cs)
             ManageFortresses(idle, units);
 
+            var homeGuard = TakeHomeGuard(idle);   // 본진 몫 한 부대는 주둔에 쓰지 않는다 (TeamAiHomeGuard.cs)
+
             // 실제 게임 모드: 요충지를 먼저 확보하고, 그 자리 병력은 남겨 둔다
             // 단계 전진(13-17): 바깥 전선 저장소에도 수비대를 남긴다 (요충지 주둔과 같은 표시)
             var garrison = new Dictionary<Entity, float2>();
-            UpdateGarrisonRelease(army, units);   // 넉넉히 이기면 수비대 절반 (TeamAiFinish.cs, 기본 끔)
+            UpdateGarrisonRelease(army, units);   // 넉넉히 이기면 수비대 절반 (TeamAiFinish.cs, 기본 켬)
             if (SeizeStrategicPoints && _world.Strategic != null && hasArmy)
                 AssignGarrisons(_world.Strategic, idle, units, garrison, GarrisonPosts(army));
             if (Advances && hasArmy)
@@ -334,6 +336,7 @@ namespace PJ1.Simulation
                     if (Battlefield.SimShortcuts && u.Strategy.HasGarrison == want.HasValue && (!want.HasValue || math.all(u.Strategy.GarrisonPoint == want.Value))) continue;
                     _world.SetGarrison(u.Entity, want);
                 }
+            ReturnHomeGuard(homeGuard, idle, garrison);
 
             var roster = _world.SquadsOf(Team);
             var idleCells = new Dictionary<int, List<UnitView>>();   // 부대 밖 유닛은 칸별, 부대는 부대별 (키 -1 - 부대 번호)

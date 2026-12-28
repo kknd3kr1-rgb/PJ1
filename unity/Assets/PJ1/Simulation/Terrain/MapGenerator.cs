@@ -34,6 +34,9 @@ namespace PJ1.Simulation
         /// <summary>시작 평지 가까이 돌(높이 1 산)을 보장한다 (<see cref="MapGenerator.EnsureStartStones"/>). 끄는 것은 시험용.</summary>
         public bool EnsureStartStone = true;
 
+        /// <summary>시작 자리끼리 저장소로 이을 수 없는 지도면 숲에 빈터를 낸다 (<see cref="StartLinks"/>). 끄는 것은 시험·연습 미션용.</summary>
+        public bool EnsureStartLinks = true;
+
         /// <summary>협곡·강 개수 범위 (맵당 보통 1개, 많아도 3개).</summary>
         public int MinWaterways = 1;
         public int MaxWaterways = 3;
@@ -436,6 +439,8 @@ namespace PJ1.Simulation
             if (o.EnsureStartStone) EnsureStartStones(map, o.FlatZones);     // 시작 자리 돌 보장 (사용자 결정 2026-12-24) — 숲보다 먼저 (숲 보장을 꺼도 돌 자리가 같게)
             if (o.EnsureStartStone) EnsureStartQuarrySites(map, o.FlatZones);   // 돌 곁이 온통 숲이면 채석장 설 자리를 튼다 (사용자 결정 2026-12-26) — 숲 보장이 뒤에서 모자란 숲을 채운다
             if (o.EnsureStartForest) EnsureStartForests(map, o.FlatZones);   // 시작 자리 숲 보장 (사용자 결정 2026-12-24)
+            // 숲에 막혀 저장소를 잇지 못하는 지도에만 빈터 (기획 2026-12-28) — 심은 숲까지 본 뒤에. 빈터가 시작 자리 숲을 깎았으면 다시 채운다
+            if (o.EnsureStartLinks && StartLinks.Ensure(map, o.FlatZones) > 0 && o.EnsureStartForest) EnsureStartForests(map, o.FlatZones);
             return map;
         }
 

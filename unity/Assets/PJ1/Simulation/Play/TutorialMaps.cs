@@ -72,7 +72,7 @@ namespace PJ1.Simulation
             for (float d = 0f; d <= plan.FlatLength; d += 20f) zones.Add((At(d), plan.FlatRadius));
             return MapGenerator.Generate(GameSetup.Apply(plan.Style, new MapGenOptions
             {
-                Width = Cells, Height = Cells, Seed = seed, MountainStepCells = 3, FlatZones = zones.ToArray(), EnsureStartForest = false, EnsureStartStone = false,
+                Width = Cells, Height = Cells, Seed = seed, MountainStepCells = 3, FlatZones = zones.ToArray(), EnsureStartForest = false, EnsureStartStone = false, EnsureStartLinks = false,
             }));
         }
 

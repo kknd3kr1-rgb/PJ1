@@ -592,7 +592,7 @@ namespace PJ1.Simulation
                 if (fresh)
                 {
                     bool covers = flows.IsComplete(entry.Slot) || flows.Reachable(entry.Slot, _grid, r.Requester);
-                    if (covers || TickNumber < _nextWidenTick) continue;
+                    if (covers || TickNumber < _nextWidenTick || Widening(entry.Slot)) continue;   // 넓히는 중이면 붙을 때까지 기다린다
                     widen = true;
                     _nextWidenTick = TickNumber + UnitCombatRules.WidenIntervalTicks;
                 }
@@ -613,6 +613,7 @@ namespace PJ1.Simulation
                         }
                     _chaseCache.Remove(oldestKey);
                     slot = oldest.Slot;
+                    CancelWidening(slot);   // 그 자리에 붙으려던 넓힌 흐름장은 버린다 (다른 대상의 흐름장이 된다)
                 }
                 else
                 {
@@ -621,6 +622,16 @@ namespace PJ1.Simulation
                 }
 
                 float maxCost = widen ? r.RequesterDistance * 4f + 200f : r.RequesterDistance * 1.5f + 40f;
+                if (widen)
+                {
+                    // 넓힌 흐름장은 맵 거의 전체를 계산해 한 번에 85ms 까지 걸린다 (2026-12-29 측정, 틱 4136).
+                    // 그래서 뒤에서 만들어 FlowApplyDelayTicks 뒤에 붙인다 (보통 흐름장과 같은 길). 그동안은 좁은 흐름장을 그대로 쓴다.
+                    // 유효 시간은 지금부터 센다 (붙는 틱을 따로 적지 않아 저장 형식이 그대로다).
+                    WidenChase(slot, r.TargetPosition, r.Mounted, maxCost);
+                    _chaseCache[r.Key] = new ChaseEntry { Slot = slot, BuiltTick = TickNumber };
+                    ChaseBuilds++;
+                    continue;
+                }
                 using (var header = new NativeArray<FlowFieldHeader>(1, Allocator.TempJob))
                 {
                     new FlowFieldJob
@@ -635,6 +646,39 @@ namespace PJ1.Simulation
                 ChaseBuilds++;
             }
             _chaseRequests.Clear();
+        }
+
+        /// <summary>slot 에 붙을 넓힌 추격 흐름장을 뒤에서 만든다. 끝나면 <see cref="ApplyFlowRequests"/> 가 보통 흐름장처럼 붙인다.</summary>
+        void WidenChase(int slot, float2 goal, bool mounted, float maxCost)
+        {
+            var cost = new NativeArray<float>(_cells, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            var result = new NativeArray<FlowFieldHeader>(1, Allocator.Persistent);
+            var handle = new FlowFieldJob { Terrain = _grid, Goal = goal, Mounted = mounted, MaxCost = maxCost, Cost = cost, Header = result }.Schedule();
+            JobHandle.ScheduleBatchedJobs();
+            _pending.Add(new PendingFlow { Slot = slot, ApplyTick = TickNumber + FlowApplyDelayTicks, Handle = handle, Cost = cost, Header = result });
+            // NoteFlowGrid 는 부르지 않는다: 이 칸의 좁은 흐름장은 예전 지형으로 만들었을 수 있어, 지금 지형으로 적으면
+            // 저장 때는 건너뛰고 불러올 때만 다시 계산해 이어 하기와 불러오기가 달라진다 (RebuildFlows).
+        }
+
+        /// <summary>이 칸에 붙을 흐름장을 만드는 중인지 (추격 칸에서는 넓히는 중).</summary>
+        bool Widening(int slot)
+        {
+            foreach (var p in _pending) if (p.Slot == slot) return true;
+            return false;
+        }
+
+        /// <summary>이 칸에 붙으려던 흐름장을 버린다 (추격 흐름장 칸을 다른 대상에게 넘길 때).</summary>
+        void CancelWidening(int slot)
+        {
+            for (int i = _pending.Count - 1; i >= 0; i--)
+            {
+                var p = _pending[i];
+                if (p.Slot != slot) continue;
+                p.Handle.Complete();
+                p.Cost.Dispose();
+                p.Header.Dispose();
+                _pending.RemoveAt(i);
+            }
         }
 
         /// <summary>지금까지 만든 추격 흐름장 수 (확인용).</summary>
