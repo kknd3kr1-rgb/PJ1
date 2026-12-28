@@ -12,6 +12,8 @@
 	"FileExclusion" "*.log"
 	"FileExclusion" "steam_appid.txt"
 	"FileExclusion" "PJ1_bench_*.txt"
+	"FileExclusion" "PJ1_result_*.txt"
+	"FileExclusion" "measure.bat"
 	"FileExclusion" "*_DoNotShip\*"
 	"FileExclusion" "*_ButDontShipItWithYourGame\*"
 }

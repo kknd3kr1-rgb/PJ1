@@ -129,11 +129,13 @@
 | 11 | `HOLD_THE_HILL` | 물러서지 않는 언덕 | 한 판에서 언덕을 지키는 병사들이 적 50명을 쓰러뜨린다. | Hold the Hill | Have soldiers guarding a hill defeat 50 enemies in one game. | |
 | 12 | `CASTLE_IN_THE_CLOUDS` | 구름 위의 성 | 산성을 3단계까지 증설한다. | Castle in the Clouds | Upgrade a fortress to level 3. | |
 | 15 | `WORTHY_OPPONENT` | 호적수 | 모든 상대가 보통 이상인 본 게임에서 이긴다. | Worthy Opponent | Win a main game where every opponent is Normal or harder. | |
-| 16 | `SEASONED_COMMANDER` | 노련한 지휘관 | 모든 상대가 어려움인 본 게임에서 이긴다. | Seasoned Commander | Win a main game where every opponent is Hard. | |
-| 17 | `AGAINST_ALL_ODDS` | 사면초가 | 어려움 상대 세 팀과 겨룬 본 게임에서 이긴다. | Against All Odds | Win a main game against three Hard opponents. | |
+| 16 | `SEASONED_COMMANDER` | 노련한 지휘관 | 모든 상대가 어려움 이상인 본 게임에서 이긴다. | Seasoned Commander | Win a main game where every opponent is Hard or harder. | |
+| 17 | `AGAINST_ALL_ODDS` | 사면초가 | 어려움 이상인 상대 세 팀과 겨룬 본 게임에서 이긴다. | Against All Odds | Win a main game against three opponents on Hard or harder. | |
 | 18 | `NOT_OVER_YET` | 아직 끝나지 않았다 | 사령부를 모두 잃은 뒤 다시 세워 이긴다. | Not Over Yet | Lose every headquarters, rebuild and win. | 숨김 |
 | 19 | `A_MIGHTY_HOST` | 구름 같은 대군 | 본 게임에서 전투 병력 500명을 한꺼번에 거느린다. | A Mighty Host | Command 500 combat troops at once in a main game. | |
 | 20 | `EIGHT_THOUSAND_STRONG` | 팔천의 전장 | 네 팀이 2,000명씩 싸우는 전투 연습에서 적 1,000명을 쓰러뜨린다. | Eight Thousand Strong | Defeat 1,000 enemies in a battle practice with four teams of 2,000. | |
+
+- **"매우 어려움"이 들어가면 고칠 글** (2026-12-27): 판정은 매우 어려움도 어려움으로 센다 (`AchievementWatcher`). 16·17 의 조건을 "어려움 이상" / "Hard or harder" 로 고친다. 코드와 이 표를 함께 고친다. → 2026-12-28 표를 코드(ai-hard-ach)와 같은 글로 고침.
 
 ### 다른 칸에 넣을 값
 | 칸 | 값 |
@@ -152,6 +154,14 @@
 - **만듦 (2026-12-26, 그래픽)**: `python -I tools/achievements/icons.py unity/Logs/AchievementIcons` 로 언제든 다시 만든다 (git 밖). `steam/` = 등록용 256×256 (`FORM_UP_ACHIEVED.png`·`FORM_UP_UNACHIEVED.png`, 스팀 문서의 이름 규칙이라 한꺼번에 올리면 도전과제에 맞춰짐), `game/` = 게임 안 목록용 128×128 (`form_up.png`, 못 딴 것은 `form_up_off.png`), `sheet.png` = 한눈에 보기.
 - 이름과 그림 모두 모든 연령이 볼 수 있어야 한다 (피·시체 없이).
 - 게임 안 도전과제 화면(세션 7)과 같은 그림을 쓴다. 등록용 36장(18개 × 2)은 이름이 6장 표와 모두 맞고 256×256 인 것을 확인했다 (세션 5).
+
+### 한꺼번에 등록하기 (준비됨 2026-12-27, 세션 5)
+편집기의 가져오기·내보내기(Bulk Import/Export)에 CSV 2개와 아이콘 36장을 끌어 놓으면 18개가 한 번에 만들어진다. 파일은 `tools/achievements/register.py` 가 코드에서 뽑고, 문서 표·아이콘과 어긋나면 만들지 않는다. 아직 스팀에 올려 본 적은 없다.
+1. 통계 `KILLS_TOTAL` 을 먼저 만든다 (정수, 기본값 0, 늘기만 함).
+2. 도전과제 편집기의 언어 설정에 영어·한국어를 넣고, 가져오기·내보내기에서 번역 CSV 틀을 내려받는다.
+3. `python -I tools/achievements/icons.py unity/Logs/AchievementIcons` 로 아이콘을 만든다.
+4. `python -I tools/achievements/register.py unity/Logs/AchievementSteam --icons unity/Logs/AchievementIcons/steam --app 앱번호 --template 내려받은_번역.csv` 를 돌린다. 한국어 칸 이름은 틀에서 읽는다 (문서에 없어서, 틀 없이 돌리면 `koreana` 로 적는다).
+5. 만들어진 폴더의 파일을 모두 끌어 놓고, 미리보기에서 18개·숨김 1개·진행 막대 1개를 본 뒤 저장하고 게시한다 (사용자 허락).
 
 ### 게임이 스팀에 알리는 방식
 - 방향은 게임 → 스팀 하나. 게임에서 따면 바로 알리고, 시작할 때 게임에는 있는데 스팀에 없는 것을 올린다. 스팀에만 있는 것은 게임 기록에 옮기지 않는다.

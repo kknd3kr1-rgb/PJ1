@@ -24,7 +24,7 @@
 
 - `APP_ID` 와 `DEPOT_ID` 를 받은 번호로 바꾼다. `DEPOT_ID` 는 두 파일에 있다.
 - **계정 이름·비밀번호는 파일에 적지 않는다.**
-- 뺄 파일: `*.pdb`, `*.log`, `steam_appid.txt`, `PJ1_bench_*.txt`, 이름이 `_DoNotShip`·`_ButDontShipItWithYourGame` 으로 끝나는 폴더. 빌드 도구가 이미 대부분 옮겨 두므로 두 번째 안전장치다.
+- 뺄 파일: `*.pdb`, `*.log`, `steam_appid.txt`, `PJ1_bench_*.txt`, `PJ1_result_*.txt`, `measure.bat`, 이름이 `_DoNotShip`·`_ButDontShipItWithYourGame` 으로 끝나는 폴더. 빌드 도구가 이미 대부분 옮겨 두므로 두 번째 안전장치다.
 - 뺄 목록(`FileExclusion`)을 여러 줄 쓰는 것과 폴더에 `*` 를 쓰는 것은 공식 예시에 있다. 정확한 규칙은 적혀 있지 않아 [모름] **미리 보기 목록에서 꼭 확인한다.**
 
 ## 3. 올리는 순서
