@@ -46,6 +46,11 @@ namespace PJ1.Presentation
         private float[] _center = Array.Empty<float>();
         private Color[] _cellColor = Array.Empty<Color>(), _cornerColor = Array.Empty<Color>();
         private Vector3[] _cornerNormal = Array.Empty<Vector3>();
+        /// <summary>
+        /// 땅은 다른 불투명한 것(유닛·건물·나무 = 2000)을 그린 뒤에 그린다: 가려진 자리는 무거운 땅 셰이더를 돌리지 않는다.
+        /// 실루엣(<see cref="UnitRenderer.SilhouetteQueue"/>)보다는 앞이어야 언덕에 가려진 유닛이 비친다.
+        /// </summary>
+        public const int GroundQueue = 2005;
         private Material _material;
         private Texture2D _fogTexture, _cellTex, _roadTex, _typeTex, _waterTex;
 
@@ -137,7 +142,7 @@ namespace PJ1.Presentation
             yield return (0.15f, Lang.T("땅 색 칠하기"));
 
             var shader = Resources.Load<Shader>("PJ1/Terrain");
-            _material = new Material(shader) { name = "PJ1 Terrain" };
+            _material = new Material(shader) { name = "PJ1 Terrain", renderQueue = GroundQueue };
             _material.SetTexture("_CellTex", _cellTex = BuildCellTexture());
             _material.SetTexture("_RoadTex", _roadTex = BuildRoadTexture());
             yield return (0.25f, Lang.T("물가 그리기"));

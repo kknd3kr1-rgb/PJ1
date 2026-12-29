@@ -405,7 +405,8 @@ namespace PJ1.Presentation
             }
 
             var view = _camera.VisibleGround(3f);
-            var count = new NativeArray<int>(2, Allocator.TempJob);   // [0] 그린 유닛, [1] 실루엣
+            var count = new NativeArray<int>(3, Allocator.TempJob);   // [0] 그린 유닛, [1] 실루엣, [2] 넓은 네모 안의 유닛 (LOD 고르기용)
+            ScreenAxes(_camera.Camera, ExactCull ? ScreenMargin : 1e9f, out var screenRight, out var screenUp, out var screenHalf);
             bool silhouettes = GraphicsOptions.Silhouettes;
             FillTeamColors();   // 게임 중에 접근성 옵션을 바꾸면 바로 보이게
             UpdateOccluders(silhouettes);
@@ -437,6 +438,7 @@ namespace PJ1.Presentation
                     Corner = _terrain.CornerHeights,
                     MapW = _terrain.Map.Width, MapH = _terrain.Map.Height, CellSize = _terrain.Map.CellSize,
                     ViewMin = new float2(view.xMin, view.yMin), ViewMax = new float2(view.xMax, view.yMax),
+                    ScreenRight = screenRight, ScreenUp = screenUp, ScreenHalf = screenHalf,
                     Out = _instances, Keys = _keys, Sorted = _sorted, MeshStarts = _starts, Count = count,
                     Silhouettes = silhouettes, MaskOccluders = Props != null, OccTop = _occTop, OccMax = _occMax,
                     ToCamera = -look.xz / flat, RaySlope = -look.y / flat,
@@ -451,9 +453,11 @@ namespace PJ1.Presentation
             CorpseCount = _corpseCountOut[0];
             DrawnCount = count[0];
             SilhouetteCount = count[1];
+            int wide = count[2];
             count.Dispose();
+            // 둘레까지 넉넉히 센 수로 고른다: 화면을 조금 움직일 때마다 LOD 가 바뀌지 않고, 거르기를 더해도 모양이 예전과 같다
+            if (wide > 0) Lod = ChooseLod(PixelsPerMeter(_camera.Camera), wide, Lod, GraphicsOptions.Level);
             if (DrawnCount == 0) return;
-            Lod = ChooseLod(PixelsPerMeter(_camera.Camera), DrawnCount, Lod, GraphicsOptions.Level);
             var center = new Vector3(view.center.x, 0, view.center.y);
             _batches[Lod].Draw(_sorted, DrawnCount, _starts, new Bounds(center, new Vector3(view.width, 40f, view.height)));
             _silhouettes[math.max(Lod, 1)].Draw(_silSorted, SilhouetteCount, _silStarts, new Bounds(center, new Vector3(view.width, 40f, view.height)));   // 가려진 유닛 (ESC 옵션창에서 끔)
@@ -548,6 +552,27 @@ namespace PJ1.Presentation
         private static float PixelsPerMeter(Camera cam) =>
             cam != null && cam.orthographic ? cam.pixelHeight / (2f * cam.orthographicSize) : 10f;
 
+        /// <summary>화면 둘레로 더 그리는 폭 (m, 화면 방향): 발밑이 화면 밖이어도 몸·무기·투석기가 걸쳐 보이는 유닛.</summary>
+        public const float ScreenMargin = 6f;
+
+        /// <summary>화면 방향으로 한 번 더 거를지 (늘 켬. 끄고 켠 그림과 시간을 견줄 때만 끈다).</summary>
+        public static bool ExactCull = true;
+
+        /// <summary>
+        /// 화면 안인지 보는 두 축 (w = 카메라 자리까지 뺀 값): <see cref="RtsCameraController.VisibleGround"/> 는 돌아간 화면을 감싸는 가로세로 네모라
+        /// 보이는 땅의 3~6배다. 직교 카메라에서는 월드 자리를 카메라의 오른쪽·위 방향에 비추면 바로 화면 자리다.
+        /// </summary>
+        public static void ScreenAxes(Camera cam, float margin, out float4 right, out float4 up, out float2 half)
+        {
+            float3 at = cam.transform.position, r = cam.transform.right, u = cam.transform.up;
+            right = new float4(r, -math.dot(r, at));
+            up = new float4(u, -math.dot(u, at));
+            half = cam.orthographic ? new float2(cam.orthographicSize * cam.aspect, cam.orthographicSize) + margin : 1e9f;
+        }
+
+        public static bool OnScreen(float3 world, float4 right, float4 up, float2 half)
+            => math.abs(math.dot(right, new float4(world, 1f))) <= half.x && math.abs(math.dot(up, new float4(world, 1f))) <= half.y;
+
         /// <summary>유닛 1m 의 픽셀 수와 그릴 유닛 수로 LOD 를 고른다. 앞 프레임 LOD(previous)가 더 간단했으면 유닛 수 상한을 <see cref="LodReturnRatio"/> 배로 낮춰 본다.</summary>
         public static int ChooseLod(float pixelsPerMeter, int count, int previous) => ChooseLod(pixelsPerMeter, count, previous, GraphicsLevel.High);
 
@@ -622,6 +647,8 @@ namespace PJ1.Presentation
             public int MapW, MapH;
             public float CellSize;
             public float2 ViewMin, ViewMax;
+            public float4 ScreenRight, ScreenUp;   // 화면 방향으로 거르기 (ScreenAxes)
+            public float2 ScreenHalf;
             public NativeArray<InstanceData> Out, Sorted;
             public NativeArray<int> Keys, MeshStarts;   // Keys = 개체별 메시 번호, MeshStarts = 메시별 시작 위치 (길이 메시 수 + 1)
             public NativeArray<int> Count;
@@ -636,7 +663,7 @@ namespace PJ1.Presentation
 
             public void Execute()
             {
-                int n = Count[0];
+                int n = Count[0], wide = 0;
                 int ln = 0;   // 일꾼 짐
                 float half = 0.5f * CellSize;
                 for (int i = 0; i < Positions.Length; i++)
@@ -681,6 +708,8 @@ namespace PJ1.Presentation
                     float phase = motion.DistanceTravelled / TypeStrides[type] * 6.2831853f;
 
                     float h = TerrainRenderer.HeightAt(Corner, MapW, MapH, CellSize, p);
+                    wide++;
+                    if (!OnScreen(new float3(p.x, h, p.y), ScreenRight, ScreenUp, ScreenHalf)) continue;
                     if (Cores[i].TypeId == WorkerType)
                     {
                         byte w = Work[e.Index];
@@ -725,6 +754,8 @@ namespace PJ1.Presentation
                     }
                     float sink = math.saturate((age - CorpseSinkStart) / (CorpseSeconds - CorpseSinkStart)) * 0.7f;
                     float h = TerrainRenderer.HeightAt(Corner, MapW, MapH, CellSize, p) - sink;
+                    wide++;
+                    if (!OnScreen(new float3(p.x, h, p.y), ScreenRight, ScreenUp, ScreenHalf)) continue;
                     int team = math.min(c.Team, TeamColors.Length - 1);
                     Hidden[n] = 0;   // 시체는 비추지 않는다
                     Keys[n] = team * TypeCount + c.Type;
@@ -744,6 +775,7 @@ namespace PJ1.Presentation
                 for (int k = 0; k < ln; k++) LoadsSorted[LoadKeys[k] == 0 ? la++ : lb++] = Loads[k];
                 LoadCount[0] = ln;
                 Count[0] = n;
+                Count[2] = wide;
 
                 // 실루엣: 같은 메시 순서로 나누기
                 int sn = 0;

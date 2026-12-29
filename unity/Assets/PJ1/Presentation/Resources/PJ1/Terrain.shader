@@ -32,6 +32,8 @@ Shader "PJ1/Terrain"
         {
             Name "Unlit"
             Cull Off
+            // 땅을 유닛보다 나중에 그리므로, 언덕이 유닛을 덮은 픽셀에서는 "보이는 유닛" 표시(8)를 지운다. 안 지우면 가려진 유닛 실루엣이 사라진다
+            Stencil { Ref 0 WriteMask 8 Comp Always Pass Replace }
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag

@@ -82,6 +82,7 @@ namespace PJ1.Presentation
                     _target = new RenderTexture(OffscreenWidth, OffscreenHeight, 24) { name = "PJ1 Bench" };
                     cam.targetTexture = _target;
                     RenderPipelineManager.endCameraRendering += FrameDrawn;
+                    if (Application.isBatchMode) gameObject.AddComponent<BenchCamera>().Camera = cam;   // 창이 있으면 유니티가 스스로 그린다
                 }
                 if (float.TryParse(Arg("-pj1bench-seconds="), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float s)) _sectionSeconds = s;
                 _stages = BenchReport.Stages(Arg("-pj1bench-quality="), GraphicsOptions.Quality);
@@ -294,18 +295,29 @@ namespace PJ1.Presentation
             ("CPU", $"{SystemInfo.processorType}, 스레드 {SystemInfo.processorCount}개, {SystemInfo.processorFrequency}MHz"),
             ("메모리", $"{SystemInfo.systemMemorySize}MB"),
             ("그래픽 카드", $"{SystemInfo.graphicsDeviceName}, 그래픽 메모리 {SystemInfo.graphicsMemorySize}MB"),
-            ("그래픽 방식", SystemInfo.graphicsDeviceVersion),
+            ("그래픽 방식", $"{SystemInfo.graphicsDeviceVersion}, 그리기 스레드 {SystemInfo.renderingThreadingMode}"),
             ("해상도", _target != null ? $"{OffscreenWidth}x{OffscreenHeight}, 창 없이 그림에 그림 (HUD·화면 내보내기 빠짐)" : $"{Screen.width}x{Screen.height}, {(Screen.fullScreen ? "전체 화면" : "창")}"),
             ("품질", $"{StageName}, 그림자 {(GraphicsOptions.Shadows ? "켬" : "끔")}, 가려진 유닛 {(GraphicsOptions.Silhouettes ? "켬" : "끔")}"),
             ("수직 동기화", QualitySettings.vSyncCount == 0 ? "끔" : "켬"),
             ("장면", $"{Teams}팀 × {PerTeam}기, 시드 {Seed}"),
         };
 
+        private static double Median(IEnumerable<double> values)
+        {
+            var sorted = values.OrderBy(v => v).ToList();
+            return sorted.Count == 0 ? 0 : sorted[sorted.Count / 2];
+        }
+
         /// <summary>한 단계가 끝나면 바로 파일로 남기고 (뒤에서 멈춰도 앞의 결과는 남게) 다음 단계로 넘어간다.</summary>
         private void EndStage()
         {
             foreach (var s in _sections) Debug.Log($"[측정] {StageName} / {BenchReport.Line(s)}");
-            if (_target != null) Debug.Log($"[측정] 창 없이 그린 장 {_rendered}장 (처음부터)");
+            if (_target != null)
+            {
+                Debug.Log($"[측정] 창 없이 그린 장 {_rendered}장 (처음부터), 잰 프레임 {_sections.Sum(x => x.FrameMs.Count)}장");
+                // 그리기가 비워지지 않고 쌓이면 뒤로 갈수록 느려진다: 구간마다 앞 1/3 과 뒤 1/3 을 견준다
+                foreach (var s in _sections) Debug.Log($"[측정] {s.Name}: 앞 1/3 중앙 {Median(s.FrameMs.Take(s.FrameMs.Count / 3)):F1}ms, 뒤 1/3 중앙 {Median(s.FrameMs.Skip(s.FrameMs.Count * 2 / 3)):F1}ms");
+            }
             Shot("near");
             Write(BenchReport.Text(Machine(), _sections, _notes), $"PJ1_bench_{DateTime.Now:yyyyMMdd_HHmmss}_q{_stages[_stage].Code}.txt");
             _results.Add((StageName, _sections.ToList()));
