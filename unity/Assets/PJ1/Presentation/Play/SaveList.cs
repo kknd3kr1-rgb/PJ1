@@ -22,7 +22,7 @@ namespace PJ1.Presentation
         public string Title => Auto ? SaveList.AutoTitle : string.IsNullOrEmpty(Info.Name) ? Lang.T("이름 없는 저장") : Info.Name;
 
         /// <summary>열 수 없는 까닭 (열 수 있으면 null).</summary>
-        public string Problem => SaveList.Problem(Info.Format, SaveGame.Version);
+        public string Problem => SaveGame.CanRead(Info.Format) ? null : SaveList.Problem(Info.Format, SaveGame.Version);
     }
 
     /// <summary>저장 목록의 정렬·설명 글·이름 검사 (파일과 화면을 쓰지 않는 계산).</summary>

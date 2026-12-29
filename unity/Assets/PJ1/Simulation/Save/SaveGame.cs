@@ -19,7 +19,7 @@ namespace PJ1.Simulation
     public static class SaveGame
     {
         /// <summary>저장 형식 번호. 다르면 불러오지 않는다.</summary>
-        public const int Version = 15;   // 4: 결과 화면 통계 (2026-12-26), 5: 합류 중 표시 UnitOrder.Joining (2026-12-26), 6: 성에서 나가 싸우는 중 UnitOrder.Sally (2026-12-26), 7: 언덕 지킴 UnitStrategy.GuardedHill·HillGuard (2026-12-26), 8: AI 집결 부대·첫 공격 비교 (2026-12-26), 9: 제자리로 돌아오기 UnitOrder.HasPost·Post·Returning (2026-12-26), 10: 도전과제용 통계 TeamStats.ScoutKills·CartKills·HillKills·LostCommand (2026-12-26), 11: 부대 거들기 UnitStrategy.SquadFightAt (2026-12-27), 12: AI 본진 방어·단계 전진·파수의 기억 (2026-12-27), 13: 명령 예약·집결 지점 + 12 에 빠졌던 부대 거들기 필드 (2026-12-27), 14: 어려움 상성 생산이 기억하는 본 적 병종 (2026-12-28), 15: 주둔 풀기 상태 (2026-12-28)
+        public const int Version = 16;   // 4: 결과 화면 통계 (2026-12-26), 5: 합류 중 표시 UnitOrder.Joining (2026-12-26), 6: 성에서 나가 싸우는 중 UnitOrder.Sally (2026-12-26), 7: 언덕 지킴 UnitStrategy.GuardedHill·HillGuard (2026-12-26), 8: AI 집결 부대·첫 공격 비교 (2026-12-26), 9: 제자리로 돌아오기 UnitOrder.HasPost·Post·Returning (2026-12-26), 10: 도전과제용 통계 TeamStats.ScoutKills·CartKills·HillKills·LostCommand (2026-12-26), 11: 부대 거들기 UnitStrategy.SquadFightAt (2026-12-27), 12: AI 본진 방어·단계 전진·파수의 기억 (2026-12-27), 13: 명령 예약·집결 지점 + 12 에 빠졌던 부대 거들기 필드 (2026-12-27), 14: 어려움 상성 생산이 기억하는 본 적 병종 (2026-12-28), 15: 주둔 풀기 상태 (2026-12-28), 16: 사령부 체력 2000→10000 (2026-12-29, 내용은 15 와 같고 15 를 불러오면 사령부 체력을 5배로)
         const int Magic = 0x53314A50;   // "PJ1S"
 
         public static byte[] Save(PlaySession session) => Pack(Capture(session));
@@ -63,6 +63,19 @@ namespace PJ1.Simulation
         /// <summary>마지막 지형 사본 비교(옛 사본과 새 사본이 같은지)에 걸린 시간 (ms). 지형 사본 시간 = 만들기 + 이 비교.</summary>
         public static double LastGridCompareMs { get; internal set; }
 
+        /// <summary>아직 열 수 있는 가장 오래된 형식. 15 는 16 과 내용이 같고, 불러온 뒤 사령부 체력만 바꾼다 (<see cref="UpgradeFrom"/>).</summary>
+        public const int OldestReadable = 15;
+
+        /// <summary>이 형식의 저장을 열 수 있는지.</summary>
+        public static bool CanRead(int format) => format >= OldestReadable && format <= Version;
+
+        /// <summary>옛 형식에서 불러온 판을 지금 규칙에 맞춘다.</summary>
+        static void UpgradeFrom(int format, PlaySession session)
+        {
+            // 16: 사령부 최대 체력이 2000 에서 10000 으로 (사용자 결정 2026-12-29). 옛 판의 사령부가 20% 로 보이지 않게 남은 체력도 같은 비율로
+            if (format < 16) session.Battlefield.ScaleBuildingHealth(BuildingKind.CommandCenter, 5f);
+        }
+
         /// <summary>저장한 판을 되살린다. 형식이 다르거나 깨진 파일이면 <see cref="InvalidDataException"/> (까닭은 화면에 그대로 나오므로 화면 언어로 쓴다).</summary>
         public static PlaySession Load(byte[] data)
         {
@@ -72,11 +85,13 @@ namespace PJ1.Simulation
                 using var header = new BinaryReader(file, System.Text.Encoding.UTF8, leaveOpen: true);
                 if (header.ReadInt32() != Magic) throw new InvalidDataException(Lang.T("PJ1 저장 파일이 아님"));
                 int version = header.ReadInt32();
-                if (version != Version) throw new InvalidDataException(Lang.F($"저장 형식이 다름 (파일 {version}, 게임 {Version})"));
+                if (!CanRead(version)) throw new InvalidDataException(Lang.F($"저장 형식이 다름 (파일 {version}, 게임 {Version})"));
                 using var zip = new GZipStream(file, CompressionMode.Decompress);
                 using var buffer = new BufferedStream(zip, 1 << 16);
                 using var r = new SaveReader(buffer);
-                return PlaySession.LoadFrom(r);
+                var session = PlaySession.LoadFrom(r);
+                UpgradeFrom(version, session);
+                return session;
             }
             catch (Exception e) when (!(e is InvalidDataException))
             {

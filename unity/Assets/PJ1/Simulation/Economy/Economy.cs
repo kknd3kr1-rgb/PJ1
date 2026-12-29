@@ -132,7 +132,8 @@ namespace PJ1.Simulation
     {
         public static readonly BuildingType CommandCenter = new BuildingType
         {
-            Kind = BuildingKind.CommandCenter, Name = "사령부", FoodCost = 400, WoodCost = 150, StoneCost = 100, BuildSeconds = 90, MaxHp = 2000, Radius = 6,
+            Kind = BuildingKind.CommandCenter, Name = "사령부", FoodCost = 400, WoodCost = 150, StoneCost = 100, BuildSeconds = 90, MaxHp = 10000, Radius = 6,   // 2026-12-29 사용자 결정: 체력 2000→10000, 받는 피해 ×1/3 (SiegeRules.CommandCenterTaken)
+           
             Capacity = 500, SupplyRadius = 40, Sight = 80, Solid = true,   // 2026-12-26 사용자 결정: 시야 20→80 (4배, "사령부 시야가 너무 좁다")
         };
 

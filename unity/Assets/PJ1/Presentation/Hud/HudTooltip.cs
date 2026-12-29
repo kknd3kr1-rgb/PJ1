@@ -38,6 +38,7 @@ namespace PJ1.Presentation
             if (b.WoodPerSecond > 0f) t.Line(Lang.F($"나무 생산 초당 {b.WoodPerSecond:0.##} · 숲 가까이에만"));
             if (b.StonePerSecond > 0f) t.Line(Lang.F($"돌 생산 초당 {b.StonePerSecond:0.##} · 산 가까이에만"));
             if (b.Kind == BuildingKind.Lodge) t.Line(Lang.F($"숙소 수만큼 건물을 동시에 지음 (최대 {EconomyRules.MaxLodges}개)"));
+            if (b.Kind == BuildingKind.CommandCenter) t.Line(Lang.F($"병사에게서 받는 피해 ×{SiegeRules.CommandCenterTaken:0.##}"));   // 완성된 뒤, 공성 병기는 그대로
             if (b.Capacity > 0f) t.Line(Lang.F($"식량 보유량 +{b.Capacity:0}"));
             float supply = EconomyRules.SupplyRadiusOf(b.Kind, 1);   // 성은 목책 반경에서 나온다 (증설하면 넓어짐)
             if (supply > 0f) t.Line(Lang.F($"보급 범위 {supply:0}m"));

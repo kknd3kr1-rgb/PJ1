@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using NUnit.Framework;
 using PJ1.Simulation;
@@ -127,6 +128,58 @@ namespace PJ1.Tests
                 Assert.That(SiegeRules.AgainstBuilding(SiegeRules.Ram, Of(kind, true)), Is.EqualTo(SiegeRules.BuildingMultiplier));
             }
             Assert.That(SiegeRules.AgainstBuilding(sword, Of(BuildingKind.Barracks, true)), Is.EqualTo(1f));
+        }
+
+        /// <summary>사용자 결정 2026-12-29: 사령부 체력 10,000, 완성된 사령부는 병사에게 받는 피해 ×1/3. 다른 건물은 그대로.</summary>
+        [Test]
+        public void 완성된_사령부는_병사에게_피해를_3분의_1만_받는다()
+        {
+            Building Of(BuildingKind kind) => new Building { Kind = kind, Complete = true };
+            Assert.That(BuildingCatalog.CommandCenter.MaxHp, Is.EqualTo(10000));
+            Assert.That(SiegeRules.AgainstBuilding(UnitCatalog.Swordsman.Stats, Of(BuildingKind.CommandCenter)), Is.EqualTo(1f / 3f).Within(1e-6f));
+            Assert.That(SiegeRules.AgainstBuilding(UnitCatalog.Archer.Stats, Of(BuildingKind.CommandCenter)), Is.EqualTo(1f / 3f).Within(1e-6f));
+            Assert.That(SiegeRules.AgainstBuilding(UnitCatalog.Swordsman.Stats, Of(BuildingKind.Storehouse)), Is.EqualTo(1f), "다른 건물은 그대로");
+        }
+
+        [Test]
+        public void 공성_병기는_사령부에도_그대로_피해를_준다()
+        {
+            foreach (var siege in new[] { SiegeRules.Ram, SiegeRules.Catapult })
+                foreach (bool complete in new[] { true, false })
+                    Assert.That(SiegeRules.AgainstBuilding(siege, new Building { Kind = BuildingKind.CommandCenter, Complete = complete }), Is.EqualTo(SiegeRules.BuildingMultiplier));
+        }
+
+        [Test]
+        public void 짓는_중인_사령부는_피해가_줄지_않는다()
+        {
+            var building = new Building { Kind = BuildingKind.CommandCenter, Complete = false };
+            Assert.That(SiegeRules.AgainstBuilding(UnitCatalog.Swordsman.Stats, building), Is.EqualTo(1f));
+            Assert.That(SiegeRules.AgainstBuilding(UnitCatalog.Archer.Stats, building), Is.EqualTo(1f));
+        }
+
+        /// <summary>형식 15(사령부 최대 체력 2000 때)의 저장을 열면 사령부의 남은 체력이 5배가 된다. 다른 건물은 그대로 (기획 결정 2026-12-29).</summary>
+        [Test]
+        public void 옛_저장의_사령부는_체력이_5배로_열린다()
+        {
+            using var session = new PlaySession(new PlaySession.Options { Seed = 5, Teams = 2, UnitsPerTeam = 0, MapCells = 160 });
+            var field = session.Battlefield;
+            var hq = field.BuildingsOf(0).First(b => field.BuildingOf(b).Kind == BuildingKind.CommandCenter);
+            var other = field.BuildingsOf(1).First(b => field.BuildingOf(b).Kind == BuildingKind.CommandCenter);
+            var barracks = field.SpawnBuilding(BuildingKind.Barracks, 0, field.PositionOf(hq) + new float2(30f, 0f));
+            field.EntityManager.SetComponentData(hq, new Health { Value = 1500f });   // 옛 판: 2000 중 1500
+            field.EntityManager.SetComponentData(other, new Health { Value = 2000f });   // 옛 판: 다치지 않음
+            field.EntityManager.SetComponentData(barracks, new Health { Value = 700f });
+            byte[] saved = SaveGame.Save(session);
+            BitConverter.GetBytes(15).CopyTo(saved, 4);   // 앞머리 "PJ1S" 다음이 형식 번호
+            using var loaded = SaveGame.Load(saved);
+            var f = loaded.Battlefield;
+            float HpOf(byte team, BuildingKind kind) => f.HealthOf(f.BuildingsOf(team).First(b => f.BuildingOf(b).Kind == kind));
+            Assert.That(HpOf(0, BuildingKind.CommandCenter), Is.EqualTo(7500f));
+            Assert.That(HpOf(1, BuildingKind.CommandCenter), Is.EqualTo(10000f));
+            Assert.That(HpOf(0, BuildingKind.Barracks), Is.EqualTo(700f), "다른 건물은 그대로");
+            Assert.That(SaveGame.CanRead(15) && SaveGame.CanRead(SaveGame.Version) && !SaveGame.CanRead(14) && !SaveGame.CanRead(SaveGame.Version + 1));
+            using var again = SaveGame.Load(SaveGame.Save(session));   // 지금 형식은 그대로
+            Assert.That(again.Battlefield.HealthOf(again.Battlefield.BuildingsOf(0).First(b => again.Battlefield.BuildingOf(b).Kind == BuildingKind.CommandCenter)), Is.EqualTo(1500f));
         }
 
         [Test]

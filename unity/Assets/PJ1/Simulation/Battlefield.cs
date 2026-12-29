@@ -202,6 +202,18 @@ namespace PJ1.Simulation
 
         public float HealthOf(Entity unit) => EntityManager.GetComponentData<Health>(unit).Value;
 
+        /// <summary>이 종류 건물의 남은 체력에 factor 를 곱한다 (최대 체력을 넘지 않게). 옛 저장을 불러올 때만 쓴다 (<see cref="SaveGame"/>).</summary>
+        public void ScaleBuildingHealth(BuildingKind kind, float factor)
+        {
+            float max = BuildingCatalog.Of(kind).MaxHp;
+            foreach (var b in AllBuildingEntities().Where(e => BuildingOf(e).Kind == kind))
+            {
+                float hp = HealthOf(b);
+                if (hp > 0f) EntityManager.SetComponentData(b, new Health { Value = math.min(hp * factor, max) });
+            }
+            Changed();
+        }
+
         public UnitMotion MotionOf(Entity unit) => EntityManager.GetComponentData<UnitMotion>(unit);
 
         public UnitOrder OrderOf(Entity unit) => EntityManager.GetComponentData<UnitOrder>(unit);

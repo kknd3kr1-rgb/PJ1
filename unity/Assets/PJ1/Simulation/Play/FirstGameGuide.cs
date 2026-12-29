@@ -138,7 +138,7 @@ namespace PJ1.Simulation
             GuideTask.AttackMove => (Lang.T("공격 이동"), Lang.T("부대를 고르고 A, 가려는 곳을 왼쪽 클릭하세요. 가다가 적을 만나면 싸웁니다.")),
             GuideTask.Sprint => (Lang.T("행군과 뛰기"), Lang.T("부대를 고르고 땅을 오른쪽 클릭하면 줄을 맞춰 걷고, 빠르게 두 번 클릭하면 뛰어갑니다. 두 번 클릭해 보세요.")),
             GuideTask.Supply => (Lang.T("보급 범위 넓히기"), Lang.F($"건설 판에서 저장소({keyOf?.Invoke(BuildingKind.Storehouse) ?? "V"})를 골라 지으세요. 보급 범위 밖 부대에는 수레가 저절로 식량을 나르지만, 끊기면 굶주립니다.")),
-            GuideTask.DestroyCommand => (Lang.T("적 사령부 부수기"), Lang.T("정찰대로 적 본진을 찾고, 부대를 모아 A 로 공격 이동해 사령부를 부수세요.")),
+            GuideTask.DestroyCommand => (Lang.T("적 사령부 부수기"), Lang.T("정찰대로 적 본진을 찾고, 부대를 모아 A 로 공격 이동해 사령부를 부수세요. 망치병이나 충차가 있으면 더 빨리 무너집니다.")),
             _ => (Lang.T("안내를 모두 마쳤습니다"), Lang.T("이제 자유롭게 플레이하세요. 더 배우려면 첫 화면의 연습 미션 4 \"산성 공격\" 을 해 보세요.")),
         };
     }

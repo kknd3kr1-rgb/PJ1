@@ -32,10 +32,18 @@ namespace PJ1.Simulation
         /// </summary>
         public const float FortTakenFromUnits = 0.1f;
 
+        /// <summary>
+        /// 완성된 사령부가 공성 병기 아닌 유닛에게 받는 피해 배율 (사용자 결정 2026-12-29 "사령부 체력도 1만으로 늘리고 피해도 3분에1로 줄여",
+        /// 공성 병기·짓는 중은 그대로 — 성과 같은 방식). 체력 10,000 과 함께 검병 20기로 약 3분 (unity/Logs/hq-hp.md 어림).
+        /// </summary>
+        public const float CommandCenterTaken = 1f / 3f;
+
         /// <summary>이 공격자가 이 건물을 칠 때의 피해 배율.</summary>
         public static float AgainstBuilding(in UnitStats attacker, in Building building)
             => attacker.Siege != SiegeKind.None ? BuildingMultiplier
-             : building.Complete && EconomyRules.IsFort(building.Kind) ? FortTakenFromUnits : 1f;
+             : !building.Complete ? 1f
+             : EconomyRules.IsFort(building.Kind) ? FortTakenFromUnits
+             : building.Kind == BuildingKind.CommandCenter ? CommandCenterTaken : 1f;
 
         /// <summary>충차가 받는 피해 배율: 원거리, 근접.</summary>
         public const float RamRangedTaken = 0.3f, RamMeleeTaken = 1.3f;

@@ -410,6 +410,7 @@ namespace PJ1.Simulation
             ["돌 생산 초당 {0:0.##} · 산 가까이에만"] = "Stone +{0:0.##} per second · Only near mountains",
             ["숙소 수만큼 건물을 동시에 지음 (최대 {0}개)"] = "Build as many buildings at once as you have lodges (maximum {0})",
             ["식량 보유량 +{0:0}"] = "Food storage +{0:0}",
+            ["병사에게서 받는 피해 ×{0:0.##}"] = "Takes ×{0:0.##} damage from troops",
             ["보급 범위 {0:0}m"] = "Supply range {0:0} m",
             ["목책 안 병력이 받는 피해 ×{0:0.##} ({1}기까지)"] = "Troops inside the palisade take ×{0:0.##} damage (up to {1})",
             ["목책 안 밭 생산 ×{0:0.#}"] = "Farms inside the palisade produce ×{0:0.#}",
@@ -768,7 +769,7 @@ namespace PJ1.Simulation
             ["보급 범위 넓히기"] = "Extend Your Supply Range",
             ["건설 판에서 저장소({0})를 골라 지으세요. 보급 범위 밖 부대에는 수레가 저절로 식량을 나르지만, 끊기면 굶주립니다."] = "Choose Storehouse ({0}) in the build panel and build one. Carts bring food to squads outside the supply range, but if they are cut off, the squads go hungry.",
             ["적 사령부 부수기"] = "Destroy the Enemy Headquarters",
-            ["정찰대로 적 본진을 찾고, 부대를 모아 A 로 공격 이동해 사령부를 부수세요."] = "Find the enemy base with your scouts, then gather your squads, press A and attack-move to destroy the headquarters.",
+            ["정찰대로 적 본진을 찾고, 부대를 모아 A 로 공격 이동해 사령부를 부수세요. 망치병이나 충차가 있으면 더 빨리 무너집니다."] = "Find the enemy base with scouts, gather your squads and attack-move (A) to destroy the HQ. Hammermen or Rams are faster.",
             ["안내를 모두 마쳤습니다"] = "You have finished the guide",
             ["이제 자유롭게 플레이하세요. 더 배우려면 첫 화면의 연습 미션 4 \"산성 공격\" 을 해 보세요."] = "Play freely from here. To learn more, try training mission 4, \"Fortress Attack\", in the main menu.",
 

@@ -37,6 +37,14 @@ namespace PJ1.Tests
         }
 
         [Test]
+        public void 사령부_툴팁에만_병사에게서_받는_피해가_나온다()
+        {
+            Assert.That(HudTip.ForBuilding(BuildingCatalog.CommandCenter, "C").ToString(), Does.Contain("병사에게서 받는 피해 ×0.33"));
+            foreach (var b in BuildingCatalog.All.Where(b => b.Kind != BuildingKind.CommandCenter))
+                Assert.That(HudTip.ForBuilding(b, "X").ToString(), Does.Not.Contain("병사에게서"), b.Name);
+        }
+
+        [Test]
         public void 연구가_끝나면_연구_완료라고_알린다()
         {
             using var field = new Battlefield(new TerrainMap(200, 200, 2f));
