@@ -81,7 +81,7 @@ namespace PJ1.Presentation
         {
             if (file.Length < 8 || BitConverter.ToInt32(file, 0) != Magic) return file;
             int start = BitConverter.ToInt32(file, 4);
-            if (start < 0 || start > MaxHeader || start + 8 > file.Length) throw new InvalidDataException("저장 파일의 머리글이 깨짐");
+            if (start < 0 || start > MaxHeader || start + 8 > file.Length) throw new InvalidDataException(Lang.T("저장 파일의 머리글이 깨짐"));
             var body = new byte[file.Length - start - 8];
             Buffer.BlockCopy(file, start + 8, body, 0, body.Length);
             return body;

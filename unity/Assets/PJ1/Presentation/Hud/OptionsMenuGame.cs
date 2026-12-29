@@ -48,7 +48,7 @@ namespace PJ1.Presentation
             if (Item(Lang.T("설정"))) _tab = 1;
             if (Item(Lang.T("첫 화면으로"))) { if (over) PresentationBootstrap.ReturnToMenu(); else _leave = Leave.MainMenu; }
             if (Item(Lang.T("게임 나가기"))) { if (over) Quit(); else _leave = Leave.Quit; }
-            string note = Lang.T("5분마다 자동 저장됩니다");
+            string note = !over && game.Session.Mission > 0 ? Lang.T("연습 미션은 저장되지 않습니다") : Lang.T("5분마다 자동 저장됩니다");
             GUI.Label(new Rect(x, y - 4f * K, cw, 30f * K), note, HudArt.Fit(_smallCenter, note, cw));
 
             bool Item(string text)

@@ -49,7 +49,7 @@ namespace PJ1.Simulation
         float2? _hitBase;
         int _next;
 
-        struct BuildingState { public bool Complete, Cut, Training; }
+        struct BuildingState { public bool Complete, Cut, Training, Researching; }
 
         /// <summary>경고가 날 때마다 부른다 (경고음 등).</summary>
         public event Action<TeamAlert> Raised;
@@ -168,13 +168,14 @@ namespace PJ1.Simulation
                     Complete = b.Complete,
                     Cut = b.Complete && EconomyRules.SupplyRadiusOf(b.Kind, b.Level) > 0f && !linked.Contains(position),
                     Training = b.Training >= 0 || _field.QueueLength(entity) > 0,
+                    Researching = Battlefield.IsResearch(b.Training),
                 };
                 _buildings[entity] = state;
                 if (silent || !known) continue;   // 처음 본 건물 (점령한 성 등) 은 지금 상태만 적는다
                 string name = BuildingCatalog.Of(b.Kind).Name;
                 if (state.Complete && !old.Complete) Raise(AlertKind.BuildingDone, position, Lang.F($"{name} 완성"));
                 if (state.Cut && !old.Cut) Raise(AlertKind.SupplyCut, position, Lang.F($"{name}: 보급망에서 끊겼습니다"));
-                if (old.Training && !state.Training) Raise(AlertKind.TrainingDone, position, Lang.F($"{name}: 훈련 완료"));
+                if (old.Training && !state.Training) Raise(AlertKind.TrainingDone, position, old.Researching ? Lang.F($"{name}: 연구 완료") : Lang.F($"{name}: 훈련 완료"));
             }
             if (_buildings.Count == alive.Count) return;
             var gone = new List<Entity>();

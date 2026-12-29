@@ -63,16 +63,16 @@ namespace PJ1.Simulation
         /// <summary>마지막 지형 사본 비교(옛 사본과 새 사본이 같은지)에 걸린 시간 (ms). 지형 사본 시간 = 만들기 + 이 비교.</summary>
         public static double LastGridCompareMs { get; internal set; }
 
-        /// <summary>저장한 판을 되살린다. 형식이 다르거나 깨진 파일이면 <see cref="InvalidDataException"/>.</summary>
+        /// <summary>저장한 판을 되살린다. 형식이 다르거나 깨진 파일이면 <see cref="InvalidDataException"/> (까닭은 화면에 그대로 나오므로 화면 언어로 쓴다).</summary>
         public static PlaySession Load(byte[] data)
         {
             try
             {
                 using var file = new MemoryStream(data);
                 using var header = new BinaryReader(file, System.Text.Encoding.UTF8, leaveOpen: true);
-                if (header.ReadInt32() != Magic) throw new InvalidDataException("PJ1 저장 파일이 아님");
+                if (header.ReadInt32() != Magic) throw new InvalidDataException(Lang.T("PJ1 저장 파일이 아님"));
                 int version = header.ReadInt32();
-                if (version != Version) throw new InvalidDataException($"저장 형식이 다름 (파일 {version}, 게임 {Version})");
+                if (version != Version) throw new InvalidDataException(Lang.F($"저장 형식이 다름 (파일 {version}, 게임 {Version})"));
                 using var zip = new GZipStream(file, CompressionMode.Decompress);
                 using var buffer = new BufferedStream(zip, 1 << 16);
                 using var r = new SaveReader(buffer);
@@ -80,7 +80,7 @@ namespace PJ1.Simulation
             }
             catch (Exception e) when (!(e is InvalidDataException))
             {
-                throw new InvalidDataException("저장 파일이 깨짐: " + e.Message, e);
+                throw new InvalidDataException(Lang.T("저장 파일이 깨짐: ") + e.Message, e);
             }
         }
     }
@@ -251,7 +251,7 @@ namespace PJ1.Simulation
         byte[] Exactly(int n)
         {
             var bytes = _r.ReadBytes(n);
-            if (bytes.Length != n) throw new InvalidDataException("저장 파일이 중간에 끊김");
+            if (bytes.Length != n) throw new InvalidDataException(Lang.T("저장 파일이 중간에 끊김"));
             return bytes;
         }
 
@@ -283,7 +283,7 @@ namespace PJ1.Simulation
         internal NativeArray<T> Structs<T>(Allocator allocator) where T : unmanaged
         {
             if (_r.ReadUInt32() != SaveLayout<T>.Hash || _r.ReadInt32() != SaveLayout<T>.Size)
-                throw new InvalidDataException($"저장한 뒤 게임이 바뀌어 읽을 수 없음 ({typeof(T).Name})");
+                throw new InvalidDataException(Lang.F($"저장한 뒤 게임이 바뀌어 읽을 수 없음 ({typeof(T).Name})"));
             int n = _r.ReadInt32();
             var bytes = Exactly(checked(n * SaveLayout<T>.Size));
             var items = new NativeArray<T>(n, allocator);

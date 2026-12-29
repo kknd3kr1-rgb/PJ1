@@ -245,7 +245,7 @@ namespace PJ1.Simulation
         void LoadState(SaveReader r)
         {
             var visits = r.List(r.Float);
-            if (visits.Count != _lastVisit.Length) throw new System.IO.InvalidDataException("저장한 정찰 구역 수가 맞지 않음");
+            if (visits.Count != _lastVisit.Length) throw new System.IO.InvalidDataException(Lang.T("저장한 정찰 구역 수가 맞지 않음"));
             visits.CopyTo(_lastVisit);
             r.Map(_jobs, r.Ref, () => new Job { Region = r.Int(), Target = r.Float2(), Deadline = r.Float() });
             r.Map(_followers, r.Ref, () => r.List(r.Ref));

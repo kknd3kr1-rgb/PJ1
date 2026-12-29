@@ -133,7 +133,7 @@ namespace PJ1.Simulation
             GuideTask.Farm => (Lang.T("밭 짓기"), Lang.F($"오른쪽 아래 건설 판에서 밭({keyOf?.Invoke(BuildingKind.Farm) ?? "F"})을 고르고, 사령부 근처 풀밭을 클릭하세요. 밭은 저절로 식량을 만듭니다.")),
             GuideTask.LumberCamp => (Lang.T("벌목장 짓기"), Lang.F($"건설 판에서 벌목장({keyOf?.Invoke(BuildingKind.LumberCamp) ?? "J"})을 고르고, 숲 가까운 풀밭을 클릭하세요. 병영을 지을 나무를 저절로 모읍니다.")),
             GuideTask.Barracks => (Lang.T("병영 짓기"), Lang.F($"건설 판에서 병영({keyOf?.Invoke(BuildingKind.Barracks) ?? "B"})을 고르고, 빈 풀밭을 클릭하세요. 병력은 병영에서 나옵니다.")),
-            GuideTask.Train => (Lang.F($"병력 {TrainGoal}기 훈련"), Lang.T("완성된 병영을 클릭하고 오른쪽 아래에서 병종을 고르세요.")),
+            GuideTask.Train => (Lang.F($"병력 {TrainGoal}기 훈련"), Lang.F($"완성된 병영을 클릭하고 오른쪽 아래에서 병종을 두 번 고르세요. 한 번에 {EconomyRules.BatchSize}기씩 나오고, 궁병·단검병·망치병은 돌이 들지 않습니다.")),
             GuideTask.Formation => (Lang.T("부대 진형 바꾸기"), Lang.F($"{squadKey} 로 첫 부대를 고르고, 진형 버튼을 하나 눌러 보세요.")),
             GuideTask.AttackMove => (Lang.T("공격 이동"), Lang.T("부대를 고르고 A, 가려는 곳을 왼쪽 클릭하세요. 가다가 적을 만나면 싸웁니다.")),
             GuideTask.Sprint => (Lang.T("행군과 뛰기"), Lang.T("부대를 고르고 땅을 오른쪽 클릭하면 줄을 맞춰 걷고, 빠르게 두 번 클릭하면 뛰어갑니다. 두 번 클릭해 보세요.")),

@@ -424,7 +424,8 @@ namespace PJ1.Presentation
             if (!skill.HasAuto) return false;
             bool on = !Field.IsSkillAuto(Selection.Selected, skill.Kind);
             Field.SetSkillAuto(Selection.Selected, skill.Kind, on);
-            Notice(Lang.F($"{skill.Name} 자동 사용 {(on ? Lang.T("켬") : Lang.T("끔"))}"));
+            string state = on ? Lang.T("켬") : Lang.T("끔");
+            Notice(skill.Kind == SkillKind.Patrol ? Lang.F($"자동 정찰 {state}") : Lang.F($"{skill.Name} 자동 사용 {state}"));
             return on;
         }
 
@@ -598,7 +599,7 @@ namespace PJ1.Presentation
                     var roadResult = Field.PlaceRoad(_game.PlayerTeam, _roadKind, start, ground, out _);
                     if (roadResult != PlaceResult.Ok)
                     {
-                        Notice(PlaceText(roadResult));
+                        Notice(roadResult == PlaceResult.BadTerrain ? Lang.T("길을 낼 수 없는 곳 (산·절벽·협곡·물줄기·건물)") : PlaceText(roadResult));
                         _roadStart = null;
                         return;
                     }
@@ -1069,7 +1070,7 @@ namespace PJ1.Presentation
                     queue += Lang.F($"\n성채 목책 안: 생산 ×{EconomyRules.PlainFortFarmBonus:0.#}");
                 GUI.Label(inner, $"<b>{title}</b>   {state}{queue}", _label);
             }
-            else GUI.Label(inner, Lang.T("오른쪽 판에서 건물을 골라 바로 지으세요. 부대는 끌거나 부대 카드(") + KeyBindings.SquadName(0) + Lang.T("…)로, 내 건물은 클릭해 고릅니다."), _small);
+            else GUI.Label(inner, (PanelBuildKinds.Length > 0 ? Lang.T("오른쪽 판에서 건물을 골라 바로 지으세요. 부대는 끌거나 부대 카드(") : Lang.T("부대는 끌거나 부대 카드(")) + KeyBindings.SquadName(0) + Lang.T("…)로, 내 건물은 클릭해 고릅니다."), _small);
         }
 
         // ── 부대 (부대 단위 운용, 사용자 결정 2026-12-16) ───────────
@@ -1482,7 +1483,7 @@ namespace PJ1.Presentation
                 if (_pending == Pending.Skill && _skill.Kind == skill.Kind) GUI.backgroundColor = new Color(0.4f, 1f, 0.4f);
                 else if (auto) GUI.backgroundColor = new Color(0.5f, 0.85f, 1f);
                 if (GUI.Button(cell, GUIContent.none, _button)) PressSkill(i);
-                Hover(cell, r, new HudTip(skill.Name, slotKey).Line(skill.HasAuto ? Lang.T("오른쪽 클릭: 자동 사용 켜기/끄기") + (auto ? Lang.T(" (<color=#80d0ff>켜짐</color>)") : "") : null));
+                Hover(cell, r, new HudTip(skill.Name, slotKey).Line(skill.HasAuto ? (skill.Kind == SkillKind.Patrol ? Lang.T("오른쪽 클릭: 자동 정찰 켜기/끄기 (스스로 맵을 살핌)") : Lang.T("오른쪽 클릭: 자동 사용 켜기/끄기")) + (auto ? Lang.T(" (<color=#80d0ff>켜짐</color>)") : "") : null));
                 GUI.backgroundColor = old;
                 float icon = Mathf.Min(cell.width, cell.height) - 8f * Scale;
                 GUI.DrawTexture(new Rect(cell.center.x - icon / 2f, cell.center.y - icon / 2f, icon, icon), HudIcons.Skill(skill.Kind));
@@ -1563,7 +1564,7 @@ namespace PJ1.Presentation
                     list.Add((Lang.F($"증설 {b.Level + 1}단계\n(U)"), b.Upgrading, UpgradeFortress,
                         new HudTip(Lang.F($"증설 {b.Level + 1}단계"), "U").WithCost(next.UpgradeCost)
                             .Line(Lang.F($"걸리는 시간 {EconomyRules.UpgradeSecondsOf(b.Kind, b.Level + 1):0}초"))
-                            .Line(Lang.F($"식량 보유량 {next.Capacity:0} · 주둔 {next.Garrison}기"))));
+                            .Line(Lang.F($"창고 식량 {next.Capacity:0} · 주둔 {next.Garrison}기"))));
                 }
             }
             else if (Field.EconomyOf(_game.PlayerTeam) != null)

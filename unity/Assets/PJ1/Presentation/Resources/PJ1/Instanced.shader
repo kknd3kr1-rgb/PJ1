@@ -8,6 +8,8 @@ Shader "PJ1/Instanced"
     {
         // 깊이 비교 (기본 LessEqual = 4). 짓기 자리의 못 짓는 칸은 Always(8) 로 건물·나무 위에도 보이게.
         [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest ("ZTest", Float) = 4
+        // 깊이 쓰기 (기본 켬). 유닛 위에 겹쳐 그리는 부대 테두리(FormationOutline)만 끈다
+        [Enum(Off, 0, On, 1)] _ZWrite ("ZWrite", Float) = 1
         // 나무 머티리얼(ForestRenderer)만 쓴다: _Tree 1 = 나무, _TreeTop = 메시 꼭대기 로컬 높이(명암 기준), _TreeSway = 꼭대기 흔들림 (로컬 단위, 개체 크기 배율이 곱해진다)
         [HideInInspector] _Tree ("Tree", Float) = 0
         [HideInInspector] _TreeTop ("Tree top (local y)", Float) = 1.5
@@ -21,6 +23,7 @@ Shader "PJ1/Instanced"
             Name "Unlit"
             Cull Off
             ZTest [_ZTest]
+            ZWrite [_ZWrite]
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag

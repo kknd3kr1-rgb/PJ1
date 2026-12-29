@@ -1,4 +1,5 @@
 ﻿# 시스템 요구사항용 성능 측정. 게임 창이 뜨므로 사용자가 허락했을 때만 돌린다 (-Check 는 창 없이 준비 상태만 본다).
+# -Offscreen: 창 없이 그림에 그리며 잰다 (사용자 결정 2026-12-29). 원격으로 연결돼 있어도 재고 그 사실을 적는다. HUD 와 화면 내보내기는 빠진다.
 # 유니티와 다른 PJ1.exe 가 -CalmSeconds 동안 없을 때만 시작한다. 품질 하나에 약 1분 15초.
 # 품질을 + 로 이으면 게임을 한 번만 켜서 차례로 잰다 (새 빌드만). 쉼표는 게임을 새로 켠다.
 # 예: pwsh -File tools/bench/run_bench.ps1 -Build unity\Builds\Bench-새커밋 -Commit 새커밋 -Qualities 0+1+2+2m,2m+2+1+0
@@ -9,6 +10,7 @@ param(
   [string]$Qualities = '2,0,0,2',            # 0 낮음, 1 보통, 2 높음, 2m 높음+MSAA. 순서대로 한 판씩 (앞뒤로 섞어 열 영향을 고르게)
   [int]$CalmSeconds = 120, [int]$WaitMinutes = 25, [int]$RestSeconds = 60,
   [string]$Size = '1920x1080',               # 전체 화면으로 잴 크기. 게임에 저장된 창 크기와 상관없이 늘 같게
+  [switch]$Offscreen,                        # 창 없이 (-batchmode -pj1bench-offscreen, 늘 1920x1080)
   [switch]$AllowRemote,                      # 원격 데스크톱으로 연결된 채 재기 (사양을 정하는 데는 쓰지 않음)
   [switch]$Check)
 $ErrorActionPreference = 'Stop'
@@ -47,14 +49,14 @@ if ($Check) {
   "실행 파일: $(if (Test-Path $exe) { "있음, $((Get-Item $exe).LastWriteTime.ToString('yyyy-MM-dd HH:mm'))" } else { '없음' })"
   "CPU: $($cpu.Name.Trim()), 기본 $($cpu.MaxClockSpeed)MHz, 지금 $($s.Mhz)MHz, 사용률 $($s.Load)%"
   "전원: $(Get-Power)"
-  "원격 데스크톱: $(if ($remote) { '연결됨 → 이대로는 재지 않음. 노트북 앞에서 직접 로그인해 재기' } else { '아님' })"
-  "화면: $Size 전체 화면"
+  "원격 데스크톱: $(if ($remote) { '연결됨 → 이대로는 재지 않음. 노트북 앞에서 직접 로그인해 재기 (-Offscreen 은 잼)' } else { '아님' })"
+  "화면: $(if ($Offscreen) { '창 없이 1920x1080 그림에' } else { "$Size 전체 화면" })"
   "켜져 있는 유니티·PJ1: $((Get-Others).Count)개"
   "잴 순서(품질): $($list -join ', ')"
   exit 0
 }
 if (-not (Test-Path $exe)) { throw "PJ1.exe 가 없음: $exe" }
-if ($remote -and -not $AllowRemote) { '원격 데스크톱으로 연결돼 있어 재지 않음. 노트북 앞에서 직접 로그인해 다시 실행 (참고값이면 -AllowRemote)'; exit 3 }
+if ($remote -and -not $AllowRemote -and -not $Offscreen) { '원격 데스크톱으로 연결돼 있어 재지 않음. 노트북 앞에서 직접 로그인해 다시 실행 (참고값이면 -AllowRemote)'; exit 3 }
 New-Item -ItemType Directory -Force $out | Out-Null
 
 $n = 0
@@ -64,7 +66,8 @@ foreach ($q in $list) {
   if (-not (Wait-Calm)) { "$WaitMinutes 분 동안 유니티·PJ1 이 꺼지지 않아 멈춤 ($n 번째 판 앞)"; exit 2 }
   $power = Get-Power
   $t0 = Get-Date; $end = $t0.AddMinutes($minutes); $rows = @(); $dirty = $false
-  $p = Start-Process $exe -ArgumentList '-pj1bench', "-pj1bench-quality=$($steps -join ',')", '-screen-width', $width, '-screen-height', $height, '-screen-fullscreen', '1' -WorkingDirectory $Build -PassThru
+  $how = if ($Offscreen) { '-batchmode', '-pj1bench-offscreen', '-logFile', "`"$(Join-Path $out ('{0:00}_player.log' -f $n))`"" } else { '-screen-width', $width, '-screen-height', $height, '-screen-fullscreen', '1' }
+  $p = Start-Process $exe -ArgumentList (@('-pj1bench', "-pj1bench-quality=$($steps -join ',')") + $how) -WorkingDirectory $Build -PassThru
   while (-not $p.HasExited) {
     if ((Get-Date) -gt $end) { Stop-Process -Id $p.Id; "$minutes 분이 지나도 안 꺼져서 켠 게임만 닫음"; break }
     $s = Get-Sample
@@ -83,6 +86,7 @@ foreach ($q in $list) {
   foreach ($file in $files) {
     Add-Content $file.FullName $extra -Encoding utf8
     Move-Item $file.FullName (Join-Path $out ('{0:00}_{1}' -f $n, $file.Name)) }
+  Get-ChildItem $Build -Filter 'PJ1_shot_*.png' | Where-Object { $_.LastWriteTime -ge $t0 } | ForEach-Object { Move-Item $_.FullName (Join-Path $out ('{0:00}_{1}' -f $n, $_.Name)) }
   "$n 번째 판(품질 $q) 끝"
 }
 "결과 폴더: $out"

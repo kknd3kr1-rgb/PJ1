@@ -122,6 +122,22 @@ namespace PJ1.Tests
             foreach (string s in shown) Assert.IsFalse(Korean.IsMatch(s ?? ""), s);
         }
 
+        /// <summary>코드에는 Lang 을 거치지 않은 채 예외에 적혀, 저장을 못 여는 까닭이 한국어로 나오던 것을 막는다.</summary>
+        [Test]
+        public void 저장을_못_여는_까닭도_영어로_나온다()
+        {
+            foreach (string path in Sources().Where(p => p.Contains("Save")))
+                Assert.IsFalse(Regex.IsMatch(File.ReadAllText(path), @"InvalidDataException\(\$?""[^""]*[가-힣]"), Path.GetFileName(path) + ": Lang.T 로 감싼다");
+            Lang.Use(Language.English);
+            // 앞머리: 저장 파일 표시(SaveGame.Magic) + 형식 번호
+            byte[] Head(int version) => new[] { 0x53314A50, version, 0 }.SelectMany(BitConverter.GetBytes).ToArray();
+            foreach (var file in new[] { new byte[16], new byte[2], Head(SaveGame.Version + 1), Head(SaveGame.Version) })
+            {
+                var e = Assert.Throws<InvalidDataException>(() => SaveGame.Load(file));
+                Assert.IsFalse(Korean.IsMatch(e.Message), e.Message);
+            }
+        }
+
         [Test]
         public void 한국어는_그대로이고_영어는_값을_끼운다()
         {

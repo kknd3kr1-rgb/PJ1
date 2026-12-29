@@ -39,8 +39,11 @@ namespace PJ1.Presentation
             if (b.StonePerSecond > 0f) t.Line(Lang.F($"돌 생산 초당 {b.StonePerSecond:0.##} · 산 가까이에만"));
             if (b.Kind == BuildingKind.Lodge) t.Line(Lang.F($"숙소 수만큼 건물을 동시에 지음 (최대 {EconomyRules.MaxLodges}개)"));
             if (b.Capacity > 0f) t.Line(Lang.F($"식량 보유량 +{b.Capacity:0}"));
-            if (b.SupplyRadius > 0f) t.Line(Lang.F($"보급 범위 {b.SupplyRadius:0}m"));
+            float supply = EconomyRules.SupplyRadiusOf(b.Kind, 1);   // 성은 목책 반경에서 나온다 (증설하면 넓어짐)
+            if (supply > 0f) t.Line(Lang.F($"보급 범위 {supply:0}m"));
             if (b.MinMountainLevel > 0) t.Line(Lang.F($"고지(높이 {b.MinMountainLevel}단 이상)에만 지을 수 있음"));
+            if (EconomyRules.IsFort(b.Kind)) t.Line(Lang.F($"목책 안 병력이 받는 피해 ×{b.GarrisonDamageTaken:0.##} ({EconomyRules.Fortress(1).Garrison}기까지)"));
+            if (b.Kind == BuildingKind.PlainFort) t.Line(Lang.F($"목책 안 밭 생산 ×{EconomyRules.PlainFortFarmBonus:0.#}"));
             return t;
         }
 

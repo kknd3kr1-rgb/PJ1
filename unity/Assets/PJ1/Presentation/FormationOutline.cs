@@ -8,7 +8,8 @@ using UnityEngine;
 namespace PJ1.Presentation
 {
     /// <summary>
-    /// 진형 덩어리 테두리 (graphics-plan 7단계 19번, 2026-12-18): 고른 부대마다 병사 무리의 바깥선을 땅에 옅은 팀 색 선으로 그린다.
+    /// 진형 덩어리 테두리 (graphics-plan 7단계 19번, 2026-12-18): 고른 부대마다 병사 무리의 바깥선을 선택 고리와 같은 색(초록, 색약용은 하늘색)으로 그린다.
+    /// 적과 맞붙은 쪽도 끊기지 않게 유닛 위에 겹쳐 그린다 (2026-12-29 가독성 점검: 옅은 팀 색은 난전에서 묻혔다).
     /// 부대 하나 = 한 덩어리 (전군 진형이면 덩어리마다). 부대가 바라보는 쪽에 맞춘 격자(1.4m)에 병사를 찍고 한 칸 넓힌 뒤
     /// 마칭 스퀘어로 바깥선을 뽑는다 — 학익진처럼 오목한 모양도 그대로 나온다.
     /// 선 조각은 두 길이(곧은 조각·모서리 조각)뿐이라 메시 두 개를 인스턴싱으로 한 번씩 그린다 (그리기 호출 2번).
@@ -20,7 +21,10 @@ namespace PJ1.Presentation
 
         public const float Cell = 1.4f;
         const int MaxGrid = 96, MinUnits = 3;
-        const float Width = 0.13f;
+        const float Width = 0.18f;
+
+        /// <summary>그리는 차례: 유닛과 가려진 유닛 실루엣 다음 (깊이는 보지도 쓰지도 않는다).</summary>
+        public const int Queue = UnitRenderer.SilhouetteQueue + 10;
 
         PlayGame _game;
         TerrainRenderer _terrain;
@@ -49,7 +53,9 @@ namespace PJ1.Presentation
         {
             _game = game;
             _terrain = terrain;
-            _material = new Material(Resources.Load<Shader>("PJ1/Instanced")) { name = "PJ1 Formation Outline" };
+            _material = new Material(Resources.Load<Shader>("PJ1/Instanced")) { name = "PJ1 Formation Outline", renderQueue = Queue };
+            _material.SetFloat("_ZTest", (float)UnityEngine.Rendering.CompareFunction.Always);
+            _material.SetFloat("_ZWrite", 0f);
             _material.SetFloat("_WalkFreq", 0f);
             _straightData = new NativeArray<InstanceData>(1024, Allocator.Persistent);
             _cornerData = new NativeArray<InstanceData>(1024, Allocator.Persistent);
@@ -181,8 +187,7 @@ namespace PJ1.Presentation
             byte me = _game.PlayerTeam;
             var squad = field.SquadsOf(me).Squads[s];
             if (squad.Count < MinUnits) return;
-            var team = (Color)UnitRenderer.TeamColors[math.min(me, UnitRenderer.TeamColors.Length - 1)];
-            var color = Color.Lerp(team, Color.white, 0.55f).linear;
+            var color = SelectionRenderer.RingColor.linear;
             var em = field.EntityManager;
             // 고른 부대: 살아 있는 부대원 중 골라진 병사만 (부대 단위로 고르므로 보통 전원)
             _points.Clear();

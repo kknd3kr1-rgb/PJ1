@@ -54,7 +54,7 @@ namespace PJ1.Simulation
                 s.ClassBonus = new float3(1f, 1.8f, 1f);
                 s.ForestDamageBonus = 1.3f;
             },
-            "빠름, 궁병에 1.8배, 숲에서 매복 +30%", "기병, 중갑");
+            "빠름, 궁병에 1.8배, 숲에서 매복 +30%", "기병, 중장갑");
 
         public static readonly UnitType Hammerman = Make(3, "hammer", "망치병",
             UnitStats.Base(UnitClass.Infantry, WeaponKind.Hammer, ArmorType.Medium, 125, 3.4f, 22, DamageType.Blunt, 1.3f, 1.5f),

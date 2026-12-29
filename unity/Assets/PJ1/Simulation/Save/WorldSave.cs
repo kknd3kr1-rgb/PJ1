@@ -92,7 +92,7 @@ namespace PJ1.Simulation
             int n = checked(width * height);
             if (width <= 0 || height <= 0 || cells?.Length != n || levels?.Length != n
                 || (blocked != null && blocked.Length != n) || (gates != null && gates.Length != n) || (water != null && water.Length != n))
-                throw new InvalidDataException("저장한 지형 크기가 맞지 않음");
+                throw new InvalidDataException(Lang.T("저장한 지형 크기가 맞지 않음"));
             var map = new TerrainMap(width, height, cellSize) { _blocked = blocked, _gates = gates, _water = water, BridgeVersion = bridges };
             for (int i = 0; i < n; i++) map._cells[i] = (TerrainType)cells[i];
             Array.Copy(levels, map._levels, n);

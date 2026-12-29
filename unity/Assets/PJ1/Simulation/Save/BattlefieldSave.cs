@@ -240,7 +240,7 @@ namespace PJ1.Simulation
         {
             var em = EntityManager;
             using var items = r.Structs<T>(Allocator.Temp);
-            if (items.Length != entities.Length) throw new System.IO.InvalidDataException("저장한 유닛 수가 맞지 않음");
+            if (items.Length != entities.Length) throw new System.IO.InvalidDataException(Lang.T("저장한 유닛 수가 맞지 않음"));
             for (int i = 0; i < entities.Length; i++) em.SetComponentData(entities[i], map != null ? map(items[i]) : items[i]);
         }
 

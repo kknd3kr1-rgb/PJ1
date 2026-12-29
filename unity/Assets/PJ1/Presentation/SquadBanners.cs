@@ -12,6 +12,7 @@ namespace PJ1.Presentation
     /// 고른 부대는 금색 테두리, 굶주린 부대는 깃발 아래 점 (1단계 노랑, 2단계 빨강·조금 크게). 깃발을 누르면 그 부대를 고른다 (Shift = 더하기).
     /// 언덕 지킴 보너스 자리의 우리 부대는 깃발 오른쪽에 방패 (싸우는 중 금색, 준비 중 흐림 — 부대 카드와 같은 그림).
     /// 요충지 깃발(땅에 꽂힌 삼각/마름모, StrategicOverlay)과 헷갈리지 않게 세로로 긴 사각 깃발 + 둥근 번호 판.
+    /// 고른 부대가 여러 덩어리로 갈라졌으면 빈 땅이 아니라 가장 많이 모인 덩어리 위에 서고, 고른 부대의 깃발을 맨 위에 그린다 (2026-12-29).
     /// 화면 크기는 거의 일정 (줌인하면 조금만 작아짐). 부대 중심·보임은 몇 프레임마다 다시 세고, 그 사이는 부드럽게 따라간다.
     /// </summary>
     public sealed class SquadBanners : MonoBehaviour
@@ -41,6 +42,9 @@ namespace PJ1.Presentation
         readonly Dictionary<(byte, int, bool), Vector3> _lastShown = new();
         readonly Dictionary<(byte, int, bool), (Rect, bool)> _lastScreen = new();
         readonly HashSet<Entity> _selected = new();
+        readonly List<float2> _points = new();                  // 이번에 센 부대원 자리 (표본)
+        readonly Dictionary<int, float2> _clumps = new();       // 우리 부대 번호 → 지난번에 고른 덩어리
+        int _clumpTurn, _pickedSquads;                          // 이번에 덩어리를 찾을 차례, 지난번에 센 고른 부대 수
         int _selectionVersion = -1, _frame;
         float _layoutHeight;
 
@@ -86,12 +90,25 @@ namespace PJ1.Presentation
             _banners.Clear();
             // 우리 부대
             var roster = field.SquadsOf(me);
+            int turn = _pickedSquads > 0 ? _clumpTurn++ % _pickedSquads : 0, picked = 0;
             for (int i = 0; i < roster.Squads.Count; i++)
             {
                 var squad = roster.Squads[i];
-                if (!Center(squad.Units, -1, out var c, out bool selected)) continue;
+                if (!Center(squad.Units, -1, out var c, out bool selected)) { _clumps.Remove(i); continue; }
+                if (!selected) _clumps.Remove(i);
+                else
+                {
+                    // 덩어리는 다시 셀 때마다 고른 부대 하나씩 돌아가며 찾는다 (모두 골라도 0.3ms 안). 차례가 아니면 지난번 덩어리를 쓴다
+                    if (picked++ == turn)
+                    {
+                        if (Clump(_points, c, _clumps.TryGetValue(i, out var old) ? old : null) is { } found) _clumps[i] = found;
+                        else _clumps.Remove(i);
+                    }
+                    if (_clumps.TryGetValue(i, out var clump)) c = clump;
+                }
                 Add(new Banner { Team = me, Index = i, Mine = true, Selected = selected, Starving = squad.Starving, Starvation = squad.StarvationStage, HillGuard = (byte)SquadCardMath.HillGuardState(field.EntityManager, squad.Units), Target = c });
             }
+            _pickedSquads = picked;
             // 우리 특수 병종 (정찰대·공성 병기)
             foreach (var team in field.ScoutsOf(me).AllTeams)
                 if (Center(team.Units, -1, out var c, out bool selected))
@@ -124,6 +141,7 @@ namespace PJ1.Presentation
             var field = Field;
             var sum = float2.zero;
             int n = 0;
+            _points.Clear();
             allSelected = true;
             // 큰 부대는 고르게 뽑은 40명 정도로 센다 (부대 9 × 200기 × 팀 4 에서도 다시 세기가 가볍게)
             int stride = math.max(1, units.Count / Samples);
@@ -135,11 +153,39 @@ namespace PJ1.Presentation
                 if (viewer >= 0 && vision != null && !vision.IsVisible(p)) continue;
                 sum += p;
                 n++;
+                _points.Add(p);
                 if (viewer < 0 && allSelected && !_selected.Contains(u)) allSelected = false;
             }
             center = n > 0 ? sum / n : float2.zero;
             if (n == 0) allSelected = false;
             return n > 0;
+        }
+
+        /// <summary>덩어리 하나로 보는 둘레 (m).</summary>
+        public const float ClumpRadius = 6f;
+
+        /// <summary>
+        /// 부대가 갈라져 평균 자리(mean)가 비었으면 가장 많이 모인 덩어리의 가운데, 아니면 null (평균 자리를 쓴다).
+        /// 비슷한 두 덩어리 사이를 왔다 갔다 하지 않게 지난 덩어리(last)를 조금 우대한다. 표본끼리 모두 견준다 (<see cref="Samples"/> 의 두 배를 넘지 않는다).
+        /// </summary>
+        public static float2? Clump(List<float2> points, float2 mean, float2? last)
+        {
+            const float R2 = ClumpRadius * ClumpRadius;
+            float best = 0f; int at = -1, atMean = 0;
+            for (int i = 0; i < points.Count; i++)
+            {
+                var p = points[i];
+                if (math.distancesq(p, mean) < R2) atMean++;
+                int near = 0;
+                for (int j = 0; j < points.Count; j++) if (math.distancesq(p, points[j]) < R2) near++;
+                float score = last is { } l && math.distancesq(p, l) < R2 ? near * 1.3f : near;
+                if (score > best) { best = score; at = i; }
+            }
+            // 평균 자리에도 병사가 넉넉하면 그대로. 갈라진 것으로 보던 부대는 더 확실히 모여야 돌아온다
+            if (at < 0 || atMean >= best * (last.HasValue ? 0.7f : 0.5f)) return null;
+            var sum = float2.zero; int n = 0;
+            foreach (var q in points) if (math.distancesq(points[at], q) < R2) { sum += q; n++; }
+            return sum / n;
         }
 
         /// <summary>그릴 자리를 센 중심 쪽으로 부드럽게 옮긴다.</summary>
@@ -194,10 +240,10 @@ namespace PJ1.Presentation
             if (_banners.Count == 0) return;
             Layout();
             var old = GUI.color;
-            for (int i = 0; i < _banners.Count; i++)
+            for (int k = 0; k < _banners.Count * 2; k++)   // 고른 부대의 깃발은 두 번째 바퀴에 (맨 위)
             {
-                var b = _banners[i];
-                if (!b.OnScreen) continue;
+                var b = _banners[k % _banners.Count];
+                if (!b.OnScreen || b.Selected != k >= _banners.Count) continue;
                 var rect = b.Screen;
                 float s = rect.width / BaseW;
                 var team = (Color)UnitRenderer.TeamColors[math.min(b.Team, UnitRenderer.TeamColors.Length - 1)];
@@ -235,17 +281,18 @@ namespace PJ1.Presentation
 
         /// <summary>
         /// 화면 좌표(아래 원점) 클릭이 우리 깃발 위면 그 부대(정찰대)를 고르고 true. 적 깃발·빈 곳은 false (평소 클릭으로).
-        /// 위에 그린 깃발(목록 뒤쪽)이 먼저.
+        /// 위에 그린 깃발(고른 부대, 그다음 목록 뒤쪽)이 먼저.
         /// </summary>
         public static bool TryClick(Vector2 screen, bool additive)
         {
             var me = Current;
             if (me == null || GameHud.Instance == null) return false;
             var g = new Vector2(screen.x, me._layoutHeight - screen.y);
-            for (int i = me._banners.Count - 1; i >= 0; i--)
+            int count = me._banners.Count;
+            for (int k = count * 2 - 1; k >= 0; k--)
             {
-                var b = me._banners[i];
-                if (!b.Mine || !b.OnScreen || !b.Screen.Contains(g)) continue;
+                var b = me._banners[k % count];
+                if (b.Selected != k >= count || !b.Mine || !b.OnScreen || !b.Screen.Contains(g)) continue;
                 if (b.Scout) GameHud.Instance.SelectScoutTeam(b.Index, additive);
                 else GameHud.Instance.SelectSquad(b.Index, additive);
                 return true;
