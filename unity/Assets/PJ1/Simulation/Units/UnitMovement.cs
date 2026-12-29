@@ -132,7 +132,10 @@ namespace PJ1.Simulation
             order.Sally = false;
             order.HasPost = false;
             order.Returning = false;
+            order.Hold = false;   // 자리 지키기는 새 명령에 풀린다 (예약한 지키기는 도착 때 부른 쪽이 다시 켠다)
+            order.HoldOnArrival = false;
         }
+
 
         /// <summary>겹침 해소에서 자기가 떠안는 몫. 정지한 유닛이 길을 비켜준다.</summary>
         public static float PushShare(bool selfMoving, bool otherMoving)

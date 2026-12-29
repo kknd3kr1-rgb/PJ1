@@ -264,13 +264,59 @@ namespace PJ1.Tests
         }
 
         [Test]
-        public void AI_는_본대가_모이고_적_건물을_알면_만들어_보낸다()
+        public void AI_는_본대가_모이고_적_건물을_알면_만들어_본대에게_보낸다()
         {
             using var field = AiField();
             var ram = field.SpawnSiege(SiegeKind.Ram, 0, new float2(-60, 0));
             ThinkTwice(field, new TeamAi(field, 0));
             Assert.That(field.SiegeCount(0), Is.EqualTo(2), "있는 충차 1 + 만드는 중 1");
+            // 공성 호위 (2026-12-29): 본대에서 25m 넘게 떨어진 충차는 혼자 건물로 가지 않고 본대에게 간다
+            Assert.That(field.OrderOf(ram).Kind, Is.EqualTo(OrderKind.Move));
+            Assert.That(field.OrderOf(ram).Slot.x, Is.GreaterThan(-20f), "본대 쪽으로");
+        }
+
+        [Test]
+        public void AI_의_본대_곁_충차는_본대가_노리는_건물로_공격_이동한다()
+        {
+            using var field = AiField();
+            var ram = field.SpawnSiege(SiegeKind.Ram, 0, new float2(-12, 0));
+            var ai = new TeamAi(field, 0);
+            ThinkTwice(field, ai);
             Assert.That(field.OrderOf(ram).Kind, Is.EqualTo(OrderKind.AttackMove));
+            Assert.That(ai.SiegeEscorted, Is.GreaterThan(0));
+        }
+
+        [Test]
+        public void AI_의_충차는_호위할_부대가_없으면_가던_길을_멈추고_기다린다()
+        {
+            // 부대에 들지 않은 병력만 공격하러 간다: 호위가 아니다
+            using var field = new Battlefield(new TerrainMap(200, 100, 2f));
+            field.StartEconomy(0, 2000f, wood: 2000f, stone: 2000f);
+            field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-120, 0));
+            for (int i = 0; i < 14; i++) field.Spawn(UnitCatalog.Swordsman, 0, new float2(0, i * 1.5f - 10f));
+            Barracks(field, new float2(10, 0));
+            var ram = field.SpawnSiege(SiegeKind.Ram, 0, new float2(-60, 0));
+            field.IssueAttackMove(new[] { ram }, new float2(10, 0));
+            Run(field, 0.5f);
+            var ai = new TeamAi(field, 0);
+            ai.Think();
+            ai.Think();
+            Assert.That(field.OrderOf(ram).Kind, Is.EqualTo(OrderKind.None));
+            Assert.That(ai.SiegeWaited, Is.GreaterThan(0));
+        }
+
+        [Test]
+        public void 공성_병기는_호위보다_앞서면_물리고_멀면_따라가고_곁이면_친다()
+        {
+            var escort = new float2(0, 0);
+            var target = new float2(40, 0);
+            Assert.That(TeamAi.SiegeStepOf(new float2(20, 0), escort, target, out var back), Is.EqualTo(TeamAi.SiegeStep.Back));
+            Assert.That(back.x, Is.EqualTo(-TeamAi.SiegeBehindDistance).Within(1e-4f), "호위 뒤 6m");
+            Assert.That(TeamAi.SiegeStepOf(new float2(-40, 0), escort, target, out var follow), Is.EqualTo(TeamAi.SiegeStep.Follow));
+            Assert.That(math.all(follow == escort));
+            Assert.That(TeamAi.SiegeStepOf(new float2(-5, 3), escort, target, out var hit), Is.EqualTo(TeamAi.SiegeStep.Attack));
+            Assert.That(math.all(hit == target));
+            Assert.That(TeamAi.SiegeStepOf(new float2(3, 0), escort, target, out _), Is.EqualTo(TeamAi.SiegeStep.Attack), "4m 까지는 앞서도 된다");
         }
 
         [Test]

@@ -290,6 +290,19 @@ namespace PJ1.Presentation
             if (_selected.Count > 0) Field.Stop(_selected);
         }
 
+        /// <summary>자리 지키기 (H): Shift 면 예약 차례 끝에 (각자 제자리에 닿으면 켜짐), 아니면 바로 그 자리에서.</summary>
+        public void HoldSelected()
+        {
+            PruneDead();
+            if (_selected.Count == 0) return;
+            if (ShiftHeld) Field.QueueOrder(_game.PlayerTeam, _selected, new QueuedOrder { Kind = QueuedOrderKind.Hold });
+            else Field.HoldPosition(_selected);
+        }
+
+        /// <summary>고른 병력이 모두 지키는 중(또는 닿으면 지킬 예정)인지 (단추를 초록으로).</summary>
+        public bool SelectedHolding => _selected.Count > 0 && _selected.All(Field.IsHolding);
+
+
         /// <summary>고른 부대(통째로 고른 것만)를 가장 가까운 보급원으로 후퇴시킨다. 안내 글자를 돌려준다 (13-16).</summary>
         public string RetreatSelected()
         {
@@ -345,6 +358,7 @@ namespace PJ1.Presentation
                 else if (kb.aKey.wasPressedThisFrame && _selected.Count > 0) PendingAttackMove = true;
                 if (kb.sKey.wasPressedThisFrame) StopSelected();
                 if (KeyBindings.Pressed(GameKey.Retreat) && RetreatSelected() is { } retreat) GameHud.Announce(retreat);
+                if (KeyBindings.Pressed(GameKey.Hold)) HoldSelected();
             }
             if (mouse == null) return;
             var pos = mouse.position.ReadValue();

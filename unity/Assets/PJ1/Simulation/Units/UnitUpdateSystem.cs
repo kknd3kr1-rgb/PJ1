@@ -85,7 +85,7 @@ namespace PJ1.Simulation
                 em.AddComponentData(entity, new Projectile
                 {
                     Owner = s.Owner, OwnerTeam = s.OwnerTeam, OwnerTeamIndex = s.OwnerTeamIndex, Target = s.Target,
-                    Start = s.Start, Position = s.Start, TargetPosition = s.TargetPosition, Speed = s.Speed, Damage = s.Damage, Rear = s.Rear, Splash = s.Splash,
+                    Start = s.Start, Position = s.Start, TargetPosition = s.TargetPosition, Speed = s.Speed, Damage = s.Damage, Rear = s.Rear, Edge = s.Edge, Splash = s.Splash,
                 });
                 if (s.Splash > 0f) continue;   // 돌은 자리에 떨어지므로 대상이 맞는다고 볼 수 없다
                 var incoming = em.GetComponentData<IncomingDamage>(s.Target);
@@ -210,16 +210,26 @@ namespace PJ1.Simulation
                 {
                     if (UnitMovement.FollowOrder(ref order, ref position.Value, ref facing.Value, ref motion, core.Stats, Terrain, Flows, Dt, team.Value, speedScale))
                     {
+                        bool holdNext = order.HoldOnArrival;
                         UnitCombatRules.ClearOrders(ref order, ref combat);
-                        SetPost(ref order, position.Value);
+                        if (holdNext) order.Hold = true;   // 예약한 자리 지키기: 각자 제자리에 닿았을 때 켠다
+                        else SetPost(ref order, position.Value);
                     }
                 }
                 else
                 {
-                    if (order.Kind == OrderKind.None) UpdateSally(ref order, ref combat, core, team.Value, start.Value);
+                    if (order.Kind == OrderKind.None && !order.Hold) UpdateSally(ref order, ref combat, core, team.Value, start.Value);   // 지키는 병력은 성에서 나가지 않는다
                     var target = WallInstead(ref combat, core, start.Value, CurrentTarget(self, ref combat, order, core, team.Value, start.Value));
                     bool holding = HoldsFort(order, core, team.Value, start.Value, out var fort) && !combat.TargetIsManual;
                     if (holding && target != Entity.Null) target = ReachFromFort(ref combat, core, team.Value, start.Value, fort, target);
+                    if (order.Hold && target != Entity.Null && !InRangeNow(core, start.Value, target))
+                    {
+                        // 자리 지키기: 지금 자리에서 닿지 않는 적은 놓는다 (한 걸음도 따라가지 않는다)
+                        combat.Target = Entity.Null;
+                        combat.TargetIsManual = false;
+                        combat.SearchTimer = UnitCombatRules.NextSearchDelay(Tick, core.TeamIndex);
+                        target = Entity.Null;
+                    }
                     if (order.Joining && target != Entity.Null && !CanFightWhileJoining(core, start.Value, target))
                     {
                         // 부대로 가는 길: 닿지 않는 적은 쫓지 않고 계속 간다
@@ -231,7 +241,7 @@ namespace PJ1.Simulation
                     if (target != Entity.Null)
                     {
                         // 명령으로 선 자리가 없으면 싸움을 시작한 자리가 원래 자리 (직접 찍은 대상은 쫓아간 곳에 남는다)
-                        if (order.Kind == OrderKind.None && !order.HasPost && !combat.TargetIsManual && core.Stats.Siege == SiegeKind.None)
+                        if (order.Kind == OrderKind.None && !order.HasPost && !order.Hold && !combat.TargetIsManual && core.Stats.Siege == SiegeKind.None)
                             SetPost(ref order, start.Value);
                         var before = position.Value;
                         UpdateCombat(self, ref position.Value, ref facing.Value, ref motion, ref combat, core, team.Value, start.Value, target);
@@ -258,9 +268,11 @@ namespace PJ1.Simulation
                         else
                         {
                             bool joining = order.Joining;   // 합류를 마쳤는지는 Battlefield.UpdateJoining 이 정한다
+                            bool holdNext = order.HoldOnArrival;
                             UnitCombatRules.ClearOrders(ref order, ref combat);
                             order.Joining = joining;
-                            SetPost(ref order, position.Value);
+                            if (holdNext) order.Hold = true;   // 예약한 자리 지키기: 각자 제자리에 닿았을 때 켠다
+                            else SetPost(ref order, position.Value);
                         }
                     }
                 }
@@ -314,7 +326,7 @@ namespace PJ1.Simulation
             bool HoldsFort(in UnitOrder order, in UnitCore core, byte myTeam, float2 start, out FortInfo fort)
             {
                 fort = default;
-                if (order.Kind != OrderKind.None || order.Sally || core.Stats.Siege != SiegeKind.None) return false;
+                if (order.Kind != OrderKind.None || order.Sally || order.Hold || core.Stats.Siege != SiegeKind.None) return false;   // 지키는 병력은 성 안에서도 움직이지 않는다
                 return InOwnFort(myTeam, start, out fort);
             }
 
@@ -425,7 +437,14 @@ namespace PJ1.Simulation
 
             /// <summary>동료와 함께 나설 수 있는 유닛인지: 명령 없이 서 있고, 요충지 주둔·자기 성 안(비우고 나가지 않는다)·부대 합류 중이 아님.</summary>
             bool StandsReady(Entity self, in UnitOrder order, byte myTeam, float2 start)
-                => order.Kind == OrderKind.None && !order.Joining && !Strategies[self].HasGarrison && !InOwnFort(myTeam, start, out _);
+                => order.Kind == OrderKind.None && !order.Joining && !order.Hold && !Strategies[self].HasGarrison && !InOwnFort(myTeam, start, out _);
+
+            /// <summary>측정용: 숨어 있다 덮치는 중인지 (<see cref="UnitStealth.AmbushLeft"/>).</summary>
+            bool Ambushing(Entity self) => Stealths.TryGetComponent(self, out var st) && st.AmbushLeft > 0;
+
+            /// <summary>자리 지키기에서 적을 찾는 거리: 사거리 + 높은 곳 덤 최대 + 반경 몫. 실제로 닿는지는 Execute 가 거른다.</summary>
+            static float HoldReach(in UnitStats stats)
+                => stats.AttackRange + stats.HighGroundRangeBonus * CombatRules.MaxRangeBonusLevels + stats.Radius + 2f;
 
             /// <summary>공격 대상을 정리하고 돌려준다. 없으면 새로 찾고, 자동 대상이면 더 가까운 적으로 바꾼다.</summary>
             Entity CurrentTarget(Entity self, ref UnitCombat combat, in UnitOrder order, in UnitCore core, byte myTeam, float2 start)
@@ -441,8 +460,31 @@ namespace PJ1.Simulation
                     combat.SearchTimer -= Dt;
                     if (combat.SearchTimer > 0f) return Entity.Null;
 
-                    // 숲에 숨은 정찰대는 먼저 덤비지 않는다 (맞거나 명령받으면 움직임)
-                    if (Stealths[self].Concealed && order.Kind != OrderKind.AttackMove) return Entity.Null;
+                    if (Stealths[self].Concealed && order.Kind != OrderKind.AttackMove)
+                    {
+                        // 숲에 숨은 정찰대는 먼저 덤비지 않는다 (맞거나 명령받으면 움직임)
+                        if (core.Stats.IsScout) return Entity.Null;
+                        // 숲 매복 (hold-ambush-plan 2-3): 정찰대가 아닌 적이 12m 안에 오면 덮친다. 적 정찰대에게 들켜도 나서지 않는다.
+                        // 부대가 이미 싸우기 시작했으면 아래 여느 규칙(거들기)으로 함께 나선다. 지키는 중이면 12m 안에서도 닿는 적만.
+                        if (!Strategies[self].SquadFighting || order.Hold)
+                        {
+                            float reach = order.Hold ? math.min(ForestStealth.AmbushRange, HoldReach(core.Stats)) : ForestStealth.AmbushRange;
+                            target = UnitTargeting.FindNearest(Grid, GridInfo, Terrain, start, reach, TargetFilter.EnemyTroop, myTeam, combat.Ignored, core.Stats);
+                            if (target != Entity.Null) UnitCombatRules.SetAutoTarget(ref combat, target);
+                            else combat.SearchTimer = UnitCombatRules.NextSearchDelay(Tick, core.TeamIndex);
+                            return target;
+                        }
+                    }
+
+                    if (order.Hold)
+                    {
+                        // 자리 지키기: 사거리 몫만 찾는다 (알아채기·거들기 없음). 닿지 않으면 Execute 가 놓는다
+                        target = FindNearestEnemy(combat, core.Stats, myTeam, start, HoldReach(core.Stats));
+                        if (target != Entity.Null) UnitCombatRules.SetAutoTarget(ref combat, target);
+                        else combat.SearchTimer = UnitCombatRules.NextSearchDelay(Tick, core.TeamIndex);
+                        return target;
+                    }
+
 
                     if (order.Sally && order.Kind == OrderKind.None)
                     {
@@ -704,7 +746,8 @@ namespace PJ1.Simulation
                         }
                     }
                     var targetStart = Starts[target].Value;
-                    float damage = CombatRules.ComputeDamage(stats, TargetStats(target), myTerrain, Terrain.InfoAt(targetStart), false)
+                    var targetTerrain = Terrain.InfoAt(targetStart);
+                    float damage = CombatRules.ComputeDamage(stats, TargetStats(target), myTerrain, targetTerrain, false)
                                    * CombatRules.VeterancyAttack(Strategies[self].Veterancy) * TroopResearch.Attack(Strategies[self].Research)   // 부대 숙련, 병영 연구
                                    * TakenMultiplier(target, start, out bool rear)   // 협로·협곡 주둔 보너스, 후방 공격 (쏜 자리 기준)
                                    * SiegeMultiplier(stats, target);
@@ -712,6 +755,7 @@ namespace PJ1.Simulation
                     {
                         Owner = self, OwnerTeam = myTeam, OwnerTeamIndex = core.TeamIndex, Target = target,
                         Start = position, TargetPosition = targetStart, Speed = stats.ProjectileSpeed, Damage = damage, Rear = rear,
+                        Edge = TerrainEdge.Of(stats, myTerrain, targetTerrain, false, Strategies.TryGetComponent(target, out var ts) && ts.HillGuard, Ambushing(self)),
                         Splash = stats.Siege == SiegeKind.Catapult ? SiegeRules.SplashRadius : 0f,
                     });
                 }
@@ -720,15 +764,18 @@ namespace PJ1.Simulation
                     bool charging = motion.RunDistance >= CombatRules.ChargeDistance;
                     var targetStats = TargetStats(target);
                     var me = Strategies[self];
-                    float damage = CombatRules.ComputeDamage(stats, targetStats, myTerrain, Terrain.InfoAt(Starts[target].Value), charging)
-                                   * CombatRules.FormationChargeMultiplier(me.HasFront, me.Formation, charging, stats, targetStats, myTerrain)   // 추행진 돌격
+                    var targetTerrain = Terrain.InfoAt(Starts[target].Value);
+                    bool guarding = me.HillGuard && Cores.HasComponent(target);
+                    float damage = CombatRules.ComputeDamage(stats, targetStats, myTerrain, targetTerrain, charging)
+                                   * CombatRules.FormationChargeMultiplier(me.HasFront, me.Formation, charging, stats, targetStats, myTerrain, targetTerrain)   // 추행진 돌격
                                    * CombatRules.VeterancyAttack(me.Veterancy) * TroopResearch.Attack(me.Research)   // 부대 숙련, 병영 연구
-                                   * HillGuardRules.Attack(me.HillGuard && Cores.HasComponent(target))   // 언덕 지킴 (유닛을 칠 때만)
+                                   * HillGuardRules.Attack(guarding)   // 언덕 지킴 (유닛을 칠 때만)
                                    * TakenMultiplier(target, start, out bool rear)
                                    * SiegeMultiplier(stats, target);
                     Damage.Enqueue(new DamageEvent
                     {
                         Target = target, Amount = damage, Attacker = self, AttackerTeam = myTeam, AttackerTeamIndex = core.TeamIndex, Rear = rear,
+                        Edge = TerrainEdge.Of(stats, myTerrain, targetTerrain, guarding, Strategies.TryGetComponent(target, out var ts) && ts.HillGuard, Ambushing(self)),
                     });
                 }
                 motion.RunDistance = 0f;

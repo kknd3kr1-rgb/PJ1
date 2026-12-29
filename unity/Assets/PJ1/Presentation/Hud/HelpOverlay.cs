@@ -6,8 +6,9 @@ using UnityEngine;
 namespace PJ1.Presentation
 {
     /// <summary>
-    /// 도움말 화면 (사용자 결정 2026-12-27): 게임 중 ESC 메뉴의 "도움말" 로 여는 한 페이지.
-    /// 왼쪽 = 기본 조작·보급·요충지, 오른쪽 = 병종 상성(<see cref="UnitCatalog"/> 의 설명 그대로)·단축키(지금 키 설정). 게임은 멈추지 않는다.
+    /// 도움말 화면 (사용자 결정 2026-12-27): 게임 중 ESC 메뉴의 "도움말" 로 연다. 두 쪽이고 위의 단추로 바꾼다.
+    /// 둘째 쪽 "지형" (2026-12-29) = 높은 곳·숲·물·돌격·자리 지키기 (<see cref="TerrainNotes"/>).
+    /// 첫 쪽 왼쪽 = 기본 조작·보급·요충지, 오른쪽 = 병종 상성(<see cref="UnitCatalog"/> 의 설명 그대로)·단축키(지금 키 설정). 게임은 멈추지 않는다.
     /// 떠 있는 동안 HUD 가 클릭을 가져가고(<see cref="IsOpen"/>), ESC·닫기 단추로 닫으면 메뉴로 돌아간다.
     /// </summary>
     public sealed class HelpOverlay : MonoBehaviour
@@ -15,7 +16,8 @@ namespace PJ1.Presentation
         public static bool IsOpen => _instance != null && _instance._open;
         private static HelpOverlay _instance;
         private bool _open;
-        private GUIStyle _title, _key, _text, _small, _good, _bad, _para, _button;
+        private int _page;   // 0 = 조작·병종, 1 = 지형
+        private GUIStyle _tabOn, _note, _title, _key, _text, _small, _good, _bad, _para, _button;
         private float _styleScale = -1f;
 
         /// <summary>창 크기 (배율 1 기준).</summary>
@@ -25,7 +27,11 @@ namespace PJ1.Presentation
         {
             if (_instance == null) _instance = new GameObject("PJ1 Help").AddComponent<HelpOverlay>();
             _instance._open = true;
+            _instance._page = 0;
         }
+
+        /// <summary>쪽 바꾸기 (0 = 조작·병종, 1 = 지형). 열려 있을 때만.</summary>
+        public static void ShowPage(int page) { if (IsOpen) _instance._page = page; }
 
         /// <summary>닫고 메뉴로 돌아간다.</summary>
         public static void Close()
@@ -90,13 +96,56 @@ namespace PJ1.Presentation
             });
         }
 
+        /// <summary>
+        /// 지형 쪽의 글 (지형 점검 라-3, 2026-12-29). 수치는 모두 규칙에서 읽는다. 한 줄은 화면에서 두 줄을 넘지 않게 짧게 쓴다.
+        /// 앞의 <see cref="TerrainLeft"/> 묶음은 왼쪽 칸, 나머지는 오른쪽 칸이다.
+        /// </summary>
+        public static IEnumerable<(string Title, string[] Lines)> TerrainNotes(KeyMap map)
+        {
+            var stream = TerrainTable.WithWater(TerrainTable.Of(TerrainType.Valley), WaterKind.Stream);
+            var forest = TerrainTable.Of(TerrainType.Forest);
+            yield return (Lang.T("높은 곳"), new[]
+            {
+                Lang.F($"높은 곳에서 치면 한 단계마다 피해 +{CombatRules.HighGroundBonusPerLevel * 100f:0}%, 낮은 곳에서 치면 -{CombatRules.LowGroundPenaltyPerLevel * 100f:0}%입니다 (최대 {CombatRules.MaxHeightLevels}단계)."),
+                Lang.F($"궁병은 한 단계 높을 때마다 {UnitCatalog.Archer.Stats.HighGroundRangeBonus:0}m 더 멀리 쏩니다 (장궁병 {UnitCatalog.Longbowman.Stats.HighGroundRangeBonus:0}m, 최대 {CombatRules.MaxRangeBonusLevels}단계)."),
+                Lang.F($"산에서는 단계마다 시야 +{CombatRules.SightBonusPerLevel * 100f:0}%, 대신 이동이 느립니다. 기병은 {TerrainTable.MaxCavalryMountainLevel}단계까지만 오릅니다."),
+            });
+            yield return (Lang.T("숲"), new[]
+            {
+                Lang.F($"숲에서는 화살에 받는 피해가 {(1f - forest.RangedDamageTaken) * 100f:0}% 줄어듭니다. 이동은 느려지고 기병이 더 느립니다."),
+                Lang.F($"숲에서 {ForestStealth.InfantryConcealDelay:0}초 멈춘 보병은 숨습니다. 적은 {ForestStealth.InfantryRevealRange:0}m, 적 정찰대는 {ForestStealth.InfantryScoutRevealRange:0}m 안에 와야 봅니다."),
+                Lang.F($"숨은 보병은 {ForestStealth.AmbushRange:0}m 안에 온 적을 덮칩니다. 싸우면 드러나고, {ForestStealth.InfantryQuietSeconds:0}초 동안 싸우지 않고 멈춰 있어야 다시 숨습니다."),
+                Lang.T("기병과 공성 병기는 숨지 못합니다. 정찰대는 기병 정찰대도 숨습니다."),
+            });
+            yield return (Lang.T("물과 여울"), new[]
+            {
+                Lang.F($"물줄기에서는 이동이 보병 {stream.InfantrySpeed * 100f:0}%, 기병 {stream.CavalrySpeed * 100f:0}%로 느려지고, 받는 피해가 +{(stream.DamageTaken - 1f) * 100f:0}%입니다."),
+                Lang.T("얕은 여울이나 다리로 건너면 거의 느려지지 않습니다. 물을 건너는 적을 노리세요."),
+            });
+            yield return (Lang.T("기병 돌격"), new[]
+            {
+                Lang.F($"창기병이 {CombatRules.ChargeDistance:0}m 넘게 달려와 치는 첫 타는 피해가 {UnitCatalog.Lancer.Stats.ChargeMultiplier:0.#}배입니다. 창병에게는 통하지 않습니다."),
+                Lang.T("숲·산·협곡·물줄기에서는 돌격할 수 없습니다. 들판과 길에서 싸우세요."),
+                Lang.T("숲이나 산에 선 적에게도 통하지 않으니 평지로 꾀어내세요. 물에 든 적에게는 통합니다."),
+            });
+            yield return (Lang.T("자리 지키기"), new[]
+            {
+                Lang.F($"{KeyMap.Label(map[GameKey.Hold])} 키를 누르면 고른 병력이 제자리에서 닿는 적만 치고 쫓아가지 않습니다. 다른 명령을 내리면 풀립니다."),
+                Lang.T("높은 곳의 궁병이나 좁은 길목의 창병에게 알맞습니다."),
+            });
+        }
+
+        /// <summary>지형 쪽 왼쪽 칸에 넣는 묶음 수.</summary>
+        public const int TerrainLeft = 2;
+
         /// <summary>단축키 세 줄기: 지금 키 설정(map)의 값. 바꿀 수 없는 키는 정해진 대로.</summary>
         public static IEnumerable<(string Title, (string Key, string Text)[] Rows)> Shortcuts(KeyMap map)
         {
             (string, string) Of(GameKey k) => (KeyMap.Label(map[k]), KeyMap.NameOf(k));
             yield return (Lang.T("부대를 골랐을 때"), new[]
             {
-                (KeyMap.Label(map[GameKey.Skill1]), Lang.T("순찰 (정찰대)")), Of(GameKey.Retreat),   // 지금 있는 스킬은 순찰 하나 (UnitSkills)
+                (KeyMap.Label(map[GameKey.Skill1]), Lang.T("순찰 (정찰대)")), Of(GameKey.Retreat), Of(GameKey.Hold),   // 지금 있는 스킬은 순찰 하나 (UnitSkills)
+
                 ("A", Lang.T("공격 이동")), ("S", Lang.T("정지")), ("O", Lang.T("보급 경로")),
             });
             yield return (Lang.T("고르기·게임"), new[]
@@ -142,14 +191,21 @@ namespace PJ1.Presentation
             GUI.Label(new Rect(x, y, cw * 0.4f, 38f * k), Lang.T("도움말"), _title);
             float bw = 130f * k, bh = 34f * k;
             if (GUI.Button(new Rect(r.xMax - pad - bw, y + 2f * k, bw, bh), Lang.T("뒤로"), _button)) Close();
-            string hint = Lang.T("단축키는 설정의 [단축키] 탭에서 바꿀 수 있습니다");
-            float hintW = cw - bw - cw * 0.2f - 16f * k;
+            float tabX = x + 170f * k, tabW = 190f * k;
+            if (GUI.Button(new Rect(tabX, y + 2f * k, tabW, bh), Lang.T("조작·병종"), _page == 0 ? _tabOn : _button)) _page = 0;
+            if (GUI.Button(new Rect(tabX + tabW + 8f * k, y + 2f * k, tabW, bh), Lang.T("지형"), _page == 1 ? _tabOn : _button)) _page = 1;
+            string hint = _page == 1 ? Lang.T("땅에 마우스를 멈추면 그 자리의 효과가 나옵니다") : Lang.T("단축키는 설정의 [단축키] 탭에서 바꿀 수 있습니다");
+            float hintW = cw - bw - 170f * k - 2f * tabW - 40f * k;
             GUI.Label(new Rect(r.xMax - pad - bw - 16f * k - hintW, y, hintW, 38f * k), hint, HudArt.Fit(_small, hint, hintW));
             y += 50f * k;
 
             float gap = 32f * k, leftW = 560f * k;
-            Left(new Rect(x, y, leftW, r.yMax - pad - y));
-            Right(new Rect(x + leftW + gap, y, cw - leftW - gap, r.yMax - pad - y));
+            if (_page == 1) Terrain(new Rect(x, y, cw, r.yMax - pad - y));
+            else
+            {
+                Left(new Rect(x, y, leftW, r.yMax - pad - y));
+                Right(new Rect(x + leftW + gap, y, cw - leftW - gap, r.yMax - pad - y));
+            }
 
             var e = Event.current;   // 창 둘레를 눌러도 뒤의 HUD 단추가 눌리지 않게
             if (e.type == EventType.MouseDown || e.type == EventType.MouseUp) e.Use();
@@ -159,18 +215,34 @@ namespace PJ1.Presentation
         {
             float k = K, y = r.y;
             foreach (var (title, rows) in Controls()) y = Rows(new Rect(r.x, y, r.width, 0f), title, rows, 210f * k, 25f * k) + 10f * k;
-            foreach (var (title, lines) in Notes())
+            foreach (var (title, lines) in Notes()) y = Paragraphs(r.x, y, r.width, title, lines, _para, 4f * k) + 8f * k;
+        }
+
+        /// <summary>지형 쪽: 두 칸. 첫 쪽보다 글이 적어 글자를 조금 키운다.</summary>
+        private void Terrain(Rect r)
+        {
+            float k = K, gap = 40f * k, w = (r.width - gap) / 2f, left = r.y, right = r.y;
+            int i = 0;
+            foreach (var (title, lines) in TerrainNotes(KeyBindings.Map))
             {
-                HudArt.Section(new Rect(r.x, y, r.width, 28f * k), title, k);
-                y += 34f * k;
-                foreach (string line in lines)
-                {
-                    float h = _para.CalcHeight(new GUIContent(line), r.width);
-                    GUI.Label(new Rect(r.x, y, r.width, h), line, _para);
-                    y += h + 4f * k;
-                }
-                y += 8f * k;
+                if (i++ < TerrainLeft) left = Paragraphs(r.x, left, w, title, lines, _note, 9f * k) + 20f * k;
+                else right = Paragraphs(r.x + w + gap, right, w, title, lines, _note, 9f * k) + 20f * k;
             }
+        }
+
+        /// <summary>소제목과 줄바꿈하는 글들. 끝난 y 를 돌려준다.</summary>
+        private static float Paragraphs(float x, float y, float width, string title, string[] lines, GUIStyle style, float space)
+        {
+            float k = K;
+            HudArt.Section(new Rect(x, y, width, 28f * k), title, k);
+            y += 34f * k;
+            foreach (string line in lines)
+            {
+                float h = style.CalcHeight(new GUIContent(line), width);
+                GUI.Label(new Rect(x, y, width, h), line, style);
+                y += h + space;
+            }
+            return y;
         }
 
         private void Right(Rect r)
@@ -239,7 +311,9 @@ namespace PJ1.Presentation
             _small = new GUIStyle(_text) { alignment = TextAnchor.MiddleRight };
             _small.normal.textColor = new Color(0.86f, 0.82f, 0.72f);
             _para = new GUIStyle(_text) { wordWrap = true, alignment = TextAnchor.UpperLeft };
+            _note = new GUIStyle(_para) { fontSize = Mathf.Max(12, Mathf.RoundToInt(18f * k)) };
             _button = HudArt.Button(new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(17f * k), alignment = TextAnchor.MiddleCenter, wordWrap = false });
+            _tabOn = HudArt.Selected(_button);
         }
 
         private GUIStyle Tinted(Color c)

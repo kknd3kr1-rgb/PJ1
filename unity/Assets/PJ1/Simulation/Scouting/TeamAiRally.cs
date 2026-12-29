@@ -141,10 +141,20 @@ namespace PJ1.Simulation
         /// 나. 첫 공격 전 병력 비교: 이 부대 둘레 대기 아군이 목표 둘레 아는 적의 배수보다 적으면 true (기다린다).
         /// 쉬움·첫 공격 뒤·경제 없는 팀·<see cref="FirstAttackMaxWait"/> 초 넘게 기다린 뒤에는 false.
         /// </summary>
-        bool HoldsFirstAttack(float2 center, float2 target, List<UnitView> idle, Dictionary<int, (float2 Sum, int Count)> enemyCells, int targetKey)
+        bool HoldsFirstAttack(float2 center, float2 target, List<UnitView> idle, Dictionary<int, (float2 Sum, int Count)> enemyCells, int targetKey, AttackGround ground = AttackGround.Even)
         {
             if (Economy == null || HasAttacked || _difficulty == AiDifficulty.Easy) return false;
             if (_firstAttackWaitStart >= 0f && Now - _firstAttackWaitStart > FirstAttackMaxWait) return false;
+            var (ours, enemies) = LocalForces(center, target, idle, enemyCells, targetKey);
+            if (ground == AttackGround.Even ? FirstAttackStrongEnough(ours, enemies, _difficulty) : GroundStrongEnough(ours, enemies, ground)) return false;   // 땅에 따른 문턱 (TeamAiGround.cs)
+            if (_firstAttackWaitStart < 0f) _firstAttackWaitStart = Now;
+            FirstAttackHolds++;
+            return true;
+        }
+
+        /// <summary>이 부대 둘레 <see cref="FirstAttackGatherRadius"/> m 의 대기 아군과, 목표 둘레 <see cref="FirstAttackRadius"/> m 의 아는 적.</summary>
+        static (int Ours, int Enemies) LocalForces(float2 center, float2 target, List<UnitView> idle, Dictionary<int, (float2 Sum, int Count)> enemyCells, int targetKey)
+        {
             int enemies = 0;
             foreach (var kv in enemyCells)
             {
@@ -155,10 +165,7 @@ namespace PJ1.Simulation
             int ours = 0;
             foreach (var u in idle)
                 if (math.distancesq(u.Position, center) <= FirstAttackGatherRadius * FirstAttackGatherRadius) ours++;
-            if (FirstAttackStrongEnough(ours, enemies, _difficulty)) return false;
-            if (_firstAttackWaitStart < 0f) _firstAttackWaitStart = Now;
-            FirstAttackHolds++;
-            return true;
+            return (ours, enemies);
         }
 
         /// <summary>첫 공격에 나설 만한지: 아군이 아는 적 × 배수(보통 1.0·어려움 1.3) 이상이면 true. 쉬움은 늘 true.</summary>

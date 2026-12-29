@@ -9,6 +9,10 @@ namespace PJ1.Simulation
     /// 숲 은신 규칙 (사용자 결정 2026-12-14). 정찰대가 숲에서 멈춰 있고 싸우지 않으면 숨는다.
     /// 숨은 유닛은 적이 <see cref="RevealRange"/> 안에 들어와야 보이고 공격 대상이 된다.
     /// 숨은 정찰대는 먼저 덤비지 않는다 (맞거나 명령을 받으면 움직이고, 그러면 은신이 풀린다).
+    /// 숲 매복 (사용자 결정 2026-12-29, unity/Logs/hold-ambush-plan.md 2부): 보병(일꾼·공성 병기·보급 수레 제외)도 숲에서
+    /// <see cref="InfantryConcealDelay"/> 초 멈추고 <see cref="InfantryQuietSeconds"/> 초 동안 치지도 맞지도 않았으면 숨는다.
+    /// 숨은 보병은 여느 적에게 <see cref="InfantryRevealRange"/>, 정찰대에게 <see cref="InfantryScoutRevealRange"/> 안에서 보이고,
+    /// 정찰대가 아닌 적이 <see cref="AmbushRange"/> 안에 오면 덮친다. 첫 타격 덤은 없다.
     /// </summary>
     public static class ForestStealth
     {
@@ -18,9 +22,47 @@ namespace PJ1.Simulation
         /// <summary>숨은 유닛을 적이 보는 거리 (m).</summary>
         public const float RevealRange = 6f;
 
-        /// <summary>숨을 수 있는 병종 (정찰대).</summary>
-        public static bool CanConceal(in UnitStats stats) => stats.IsScout;
+        /// <summary>보병이 숲에서 멈춰 있어야 숨는 시간 (초, 임시값).</summary>
+        public const float InfantryConcealDelay = 3f;
+
+        /// <summary>보병이 치거나 맞은 뒤 다시 숨기까지 조용해야 하는 시간 (초, 임시값). 멈춰 있는 시간과 함께 흐른다.</summary>
+        public const float InfantryQuietSeconds = 5f;
+
+        /// <summary>숨은 보병을 여느 적이 보는 거리 (m, 임시값). 궁병 사거리(14m)보다 짧다.</summary>
+        public const float InfantryRevealRange = 12f;
+
+        /// <summary>숨은 보병을 적 정찰대가 보는 거리 (m, 임시값).</summary>
+        public const float InfantryScoutRevealRange = 18f;
+
+        /// <summary>숨은 보병이 덮치는 거리 (m): 정찰대가 아닌 적이 이 안에 오면.</summary>
+        public const float AmbushRange = 12f;
+
+        /// <summary>측정용 (매복 덕): 드러난 뒤 이 시간(초)까지 준 피해를 매복 피해로 센다. 첫 공격이 드러나게 하므로 덮친 첫 몇 대를 담는 몫이다.</summary>
+        public const float AmbushCountSeconds = 3f;
+
+        /// <summary><see cref="AmbushCountSeconds"/> 를 숨김 확인(<see cref="Battlefield.VisionIntervalTicks"/> 틱마다) 횟수로 (올림).</summary>
+        public const int AmbushWindowChecks = 18;
+
+        /// <summary>숨을 수 있는 병종: 정찰대(기병 정찰대 포함), 보병(일꾼·공성 병기·보급 수레 제외).</summary>
+        public static bool CanConceal(in UnitStats stats, int typeId)
+            => stats.IsScout || (!stats.Mounted && stats.Siege == SiegeKind.None && typeId != SquadRules.WorkerTypeId && typeId != SupplyCartRules.TypeId);   // Burst 안에서 부름: UnitCatalog 는 쓰지 않는다
+
+        /// <summary>숨는 데 멈춰 있어야 하는 시간 (초).</summary>
+        public static float ConcealDelayFor(in UnitStats stats) => stats.IsScout ? ConcealDelay : InfantryConcealDelay;
+
+        /// <summary>숨은 이 유닛을 보는 적의 거리 (보는 쪽이 정찰대인지에 따라).</summary>
+        public static float RevealRangeFor(in UnitStats hidden, bool viewerIsScout)
+            => hidden.IsScout ? RevealRange : viewerIsScout ? InfantryScoutRevealRange : InfantryRevealRange;
+
+        /// <summary>
+        /// 이번 확인 뒤 숨었는지. 정찰대: 치고 나서 1.5초 지나야 멈춘 시간을 잰다 (전과 같음).
+        /// 보병: 멈춘 시간(3초)과 조용한 시간(치거나 맞은 뒤 5초)이 함께 흐른다 → 싸운 뒤 가장 빨라야 5초.
+        /// </summary>
+        public static bool Concealed(in UnitStats stats, float stillInForest, float sinceAttack, float sinceHit)
+            => stats.IsScout ? stillInForest >= ConcealDelay
+               : stillInForest >= InfantryConcealDelay && sinceAttack >= InfantryQuietSeconds && sinceHit >= InfantryQuietSeconds;
     }
+
 
     /// <summary>요충지 종류.</summary>
     public enum StrategicKind

@@ -117,8 +117,9 @@ namespace PJ1.Simulation
         void DefendHome(List<UnitView> idle, IReadOnlyList<UnitView> units)
         {
             _defending.Clear();
+            _hillWaiting.Clear();
             int threat = _homeSeen.Count;   // WatchHomeSeen 이 이번 판단에서 갱신했다
-            if (threat == 0) return;
+            if (threat == 0) { EndHill(); return; }
             // 여러 팀이 함께 오면 팀마다 따로, 큰 무리부터 막는다 (전에는 모두의 가운데로 가서 어느 쪽도 못 막았다, TeamAiFfa.cs)
             if (HomeThreatGroups() is List<(int Count, float2 At)> groups)
             {
@@ -139,15 +140,24 @@ namespace PJ1.Simulation
             float going2 = HomeGoingRadius * HomeGoingRadius;
             var free = new List<UnitView>();
             var far = new List<UnitView>();
+            var hill = HomeHillFor(threat, at);   // 어려움: 언덕에서 기다렸다 받는다 (TeamAiGround.cs)
             foreach (var u in units)
             {
                 if (u.Team != Team || u.Stats.IsScout || IsWorker(u) || u.Strategy.AutoExplore || _huntTargetOf.ContainsKey(u.Entity) || _forwardScouts.ContainsKey(u.Entity) || _sentries.ContainsKey(u.Entity)) continue;
                 if (taken.Contains(u.Entity)) continue;   // 앞 무리를 막으러 간 유닛
                 bool fighting = u.Combat.Target != Entity.Null;
                 if (fighting ? math.distancesq(u.Position, at) <= going2 : u.HasMoveOrder && math.distancesq(u.Order.Slot, at) <= going2) _defending.Add(u.Entity);
+                else if (hill is float2 on && OnHill(u, on)) _defending.Add(u.Entity);   // 언덕으로 가는 중이거나 거기서 기다림
                 else if (!fighting) (math.distancesq(u.Position, at) <= HomeCallRadius * HomeCallRadius ? free : far).Add(u);
             }
             if (_defending.Count - before + free.Count < threat) free.AddRange(far);   // 가까운 병력만으로는 적보다 적다
+            if (hill is float2 first && _hillSent.Count == 0 && !ReachesFirst(free, first, at)) hill = null;
+            if (hill is float2 wait)
+            {
+                WaitOnHill(wait);
+                HoldHill(units, wait);
+            }
+            var goal = hill ?? at;
             int need = threat * HomeDefendRatio - (_defending.Count - before);
             if (need > 0 && free.Count > 0)
             {
@@ -157,13 +167,14 @@ namespace PJ1.Simulation
                 foreach (var group in go.GroupBy(u => roster.SquadOf(u.Entity) ?? -1).OrderBy(g => g.Key))
                 {
                     var list = group.ToList();
-                    if (group.Key >= 0) AttackInFormation(roster.Squads[group.Key], list, at);
-                    else _world.IssueAttackMove(list.Select(u => u.Entity).ToList(), at);
+                    if (group.Key >= 0) AttackInFormation(roster.Squads[group.Key], list, goal);
+                    else _world.IssueAttackMove(list.Select(u => u.Entity).ToList(), goal);
                     OrdersIssued++;
                     UnitsOrdered += list.Count;
                 }
                 foreach (var u in go) _defending.Add(u.Entity);
                 HomeDefendersSent += go.Count;
+                if (hill != null) SentToHill(go);
             }
             idle.RemoveAll(u => _defending.Contains(u.Entity));
             foreach (var sent in _garrisonOrders.Values) sent.RemoveAll(_defending.Contains);

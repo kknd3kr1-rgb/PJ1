@@ -71,6 +71,12 @@ namespace PJ1.Presentation
         private string _notice;
         private float _noticeTimer;
         private string _cursorHint;
+        /// <summary>땅에 마우스를 이만큼(초) 멈추면 칸 정보가 나온다 (사용자 지시 2026-12-29 "지형을 이용한 전투": 지형 효과를 화면에서 알 수 있게).</summary>
+        public const float GroundTipDelay = 0.5f;
+        private int2 _groundCell = new int2(-1, -1);
+        private float _groundTimer;
+        private HudTip _groundTip;
+        private Vector2 _groundMouse;   // GUI 좌표
         private bool _minimapDrag;
         private int _panelCount;   // 지금 명령 패널의 단추 수 (칸 너비를 정한다)
 
@@ -250,6 +256,7 @@ namespace PJ1.Presentation
                 HandleMouse();
                 UpdateCursorHint();
             }
+            UpdateGroundTip();
 
             _minimapTimer -= Time.unscaledDeltaTime;
             if (_minimapTimer <= 0f)
@@ -702,6 +709,46 @@ namespace PJ1.Presentation
             }
         }
 
+        /// <summary>땅의 한 칸에 마우스를 멈추면 칸 정보를 띄운다. 칸을 옮기거나 누르거나 명령·짓기 자리를 고르는 중이면 거둔다. 일시정지 중에도 나온다.</summary>
+        private void UpdateGroundTip()
+        {
+            var mouse = Mouse.current;
+            float2? ground = null;
+            if (mouse != null && _cursorHint == null && _pending == Pending.None && !Field.GameOver && !OptionsMenu.IsOpen && !HelpOverlay.IsOpen
+                && !mouse.leftButton.isPressed && !mouse.rightButton.isPressed && !(StrategicOverlay.Current != null && StrategicOverlay.Current.ShowsPointName))
+            {
+                var screen = mouse.position.ReadValue();
+                bool inside = screen.x >= 0f && screen.y >= 0f && screen.x < ScreenWidth && screen.y < ScreenHeight;
+                if (inside && !OverHud(screen) && Selection != null) ground = Selection.GroundAt(screen);
+                _groundMouse = new Vector2(screen.x, ScreenHeight - screen.y);
+            }
+            var cell = ground is { } g ? Field.Terrain.CellOf(g) : new int2(-1, -1);
+            if (!cell.Equals(_groundCell)) { _groundCell = cell; _groundTimer = 0f; _groundTip = null; }
+            if (ground == null) return;
+            float before = _groundTimer;
+            _groundTimer += Time.unscaledDeltaTime;
+            if (before < GroundTipDelay && _groundTimer >= GroundTipDelay) _groundTip = GroundTip(Field.Terrain, Field.VisionOf(_game.PlayerTeam), cell);
+        }
+
+        /// <summary>한 칸의 지형 이름과 효과. 아직 탐색하지 않은 곳은 지형을 알려 주지 않고, 건물이 선 칸과 맵 밖은 null.</summary>
+        public static HudTip GroundTip(TerrainMap map, VisionMap vision, int2 cell)
+        {
+            if (!map.InBounds(cell.x, cell.y)) return null;
+            if (vision != null && vision.At(cell.x, cell.y) == Visibility.Unexplored) return new HudTip(Lang.T("탐색하지 않은 곳"));
+            if (map.IsBlocked(cell.x, cell.y)) return null;
+            var info = map.InfoAt(cell.x, cell.y);
+            var tip = new HudTip(TerrainTable.Name(info, map.WaterAt(cell.x, cell.y)));
+            foreach (string line in TerrainTable.Effects(info)) tip.Line(line);
+            return tip;
+        }
+
+        /// <summary>미리보기용: 마우스가 없는 곳(batchmode)에서 이 칸의 정보를 GUI 좌표 at 에 띄운다. cell 이 없으면 거둔다.</summary>
+        public void ShowGroundTip(int2? cell, Vector2 at)
+        {
+            _groundTip = cell is { } c ? GroundTip(Field.Terrain, Field.VisionOf(_game.PlayerTeam), c) : null;
+            _groundMouse = at;
+        }
+
         public static string PlaceText(PlaceResult r) => r switch
         {
             PlaceResult.Ok => Lang.T("가능"),
@@ -890,6 +937,8 @@ namespace PJ1.Presentation
             DrawPointVictory();
             DrawPresetWindow();
             if (_tip != null) HudTip.Draw(_tip.Value.Tip, _tip.Value.Anchor, Event.current.mousePosition, Scale, Field.EconomyOf(_game.PlayerTeam));   // 마우스를 올린 버튼의 이름·비용·설명
+            else if (_groundTip != null)   // 땅의 칸 정보: 마우스 위쪽에, 위가 모자라면 아래쪽에
+                HudTip.Draw(_groundTip, new Rect(_groundMouse.x, _groundMouse.y - 6f * Scale, 1f, 34f * Scale), _groundMouse, Scale, null);
             if (_cursorHint != null && Mouse.current != null)
             {
                 var g = Gui(Mouse.current.position.ReadValue());
@@ -1504,6 +1553,11 @@ namespace PJ1.Presentation
                 list.Add((Lang.T("공격 이동\n(A)"), _pending == Pending.AttackMove || Selection.PendingAttackMove, () => Begin(Pending.AttackMove),
                     new HudTip(Lang.T("공격 이동"), "A").Line(Lang.T("땅을 고르면 가는 길에 만난 적과 싸우며 이동"))));
                 list.Add((Lang.T("정지\n(S)"), false, () => Selection.StopSelected(), new HudTip(Lang.T("정지"), "S").Line(Lang.T("하던 이동·공격을 멈춤"))));
+                string holdKey = KeyBindings.Label(GameKey.Hold);
+                list.Add((Lang.F($"자리 지키기\n({holdKey})"), Selection.SelectedHolding, () => Selection.HoldSelected(),
+                    new HudTip(Lang.T("자리 지키기"), holdKey).Line(Lang.T("제자리에서 닿는 적만 칩니다. 쫓아가지 않습니다."))
+                        .Line(Lang.T("Shift 와 함께: 예약한 이동을 마치고 각자 자리에 닿으면 지킴 · 정지(S)나 다른 명령으로 풂"))));
+
                 string retreatKey = KeyBindings.Label(GameKey.Retreat);
                 list.Add((Lang.F($"후퇴\n({retreatKey})"), false, () => { if (Selection.RetreatSelected() is { } text) Notice(text); },
                     new HudTip(Lang.T("후퇴"), retreatKey).Line(Lang.T("고른 부대가 반격하지 않고 가장 가까운 보급원으로 빠르게 물러남"))

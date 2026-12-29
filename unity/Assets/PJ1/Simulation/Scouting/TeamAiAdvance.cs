@@ -112,6 +112,7 @@ namespace PJ1.Simulation
             var s = sources[at];
             var dir = math.normalizesafe(goal - s.Position);
             var hold = s.Position + dir * (s.Radius + FrontStandOff);
+            hold = HoldSpot(hold, out bool high);   // 어려움: 둘레의 높은 칸에서 기다린다 (TeamAiHighGround.cs). 풀 때도 같은 자리로 잰다
             // 전진 지점에 설 수 없는 지형이면 가까이 모이지 못하므로, 두 배를 기다리면 어디 있든 보낸다
             if (_advanceRelease && (math.distancesq(from, hold) <= AdvanceHoldRadius * AdvanceHoldRadius || Now - _advanceWaitStart > 2f * AdvanceMaxWait))
             {
@@ -124,6 +125,7 @@ namespace PJ1.Simulation
                 _advanceSources = sources.Count;
             }
             AdvanceHolds++;
+            if (high) HighHolds++;
             _advanceAim = s.Position + dir * (s.Radius + ForwardScoutDistance);
             return hold;
         }

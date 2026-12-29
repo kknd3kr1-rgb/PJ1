@@ -801,11 +801,12 @@ namespace PJ1.Tests
         }
 
         [Test]
-        public void 숲_밖이거나_움직이는_정찰대와_다른_병종은_숨지_않는다()
+        public void 숲_밖이거나_움직이는_정찰대와_기병은_숨지_않는다()
         {
             using var field = ForestField();
             var outside = field.Spawn(UnitCatalog.Scout, 0, new float2(-60, -60));
-            var spear = field.Spawn(UnitCatalog.Spearman, 0, new float2(5, 5));
+            var spear = field.Spawn(UnitCatalog.SwordCavalry, 0, new float2(5, 5));   // 보병은 숲 매복으로 숨는다 (HoldAmbushTests)
+
             var moving = field.Spawn(UnitCatalog.Scout, 0, new float2(-15, 0));
             field.Stop(new[] { outside, spear });
             field.IssuePatrol(new[] { moving }, new float2(15, 0));

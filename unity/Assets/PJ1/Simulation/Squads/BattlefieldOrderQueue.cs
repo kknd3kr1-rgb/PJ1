@@ -12,6 +12,9 @@ namespace PJ1.Simulation
         AttackMove,
         Attack,
         Patrol,
+
+        /// <summary>자리 지키기 (Shift+H): 각자 제자리에 닿았을 때 켠다 (hold-ambush-plan 1-4).</summary>
+        Hold,
     }
 
     /// <summary>예약된 명령 한 단계: 지점(이동·공격 이동·순찰) 또는 대상(공격).</summary>
@@ -171,6 +174,8 @@ namespace PJ1.Simulation
                         case QueuedOrderKind.Move: IssueMoveKeepingFormation(queue.Team, units, step.At); return;
                         case QueuedOrderKind.AttackMove: IssueMoveKeepingFormation(queue.Team, units, step.At, true); return;
                         case QueuedOrderKind.Patrol: IssuePatrol(units, step.At); return;
+                        case QueuedOrderKind.Hold: HoldCore(units, onArrival: true); return;
+
                         case QueuedOrderKind.Attack:
                             if (!IsAlive(step.Target) && !IsBuilding(step.Target)) continue;
                             IssueAttack(units, step.Target);

@@ -28,6 +28,9 @@ namespace PJ1.Simulation
     {
         public bool Concealed;
 
+        /// <summary>측정용 (매복 덕): 숨어 있었으면 숨김 확인 <see cref="ForestStealth.AmbushWindowChecks"/> 번 동안 남는다. 이 동안 준 피해를 매복 피해로 센다.</summary>
+        [SaveAdded(17)] public byte AmbushLeft;
+
         /// <summary>은신 중에도 이 유닛을 보는 팀 (비트).</summary>
         public int RevealedTo;
 
@@ -197,6 +200,15 @@ namespace PJ1.Simulation
 
         /// <summary>원래 자리로 돌아가는 중 (Kind = AttackMove). 도착하거나 새 명령을 받으면 풀린다.</summary>
         public bool Returning;
+
+        /// <summary>
+        /// 자리 지키기 (사용자 결정 2026-12-29, unity/Logs/hold-ambush-plan.md 1부): 선 자리에서 지금 닿는 적만 치고 쫓지 않는다.
+        /// 알아채기·거들기·돌아오기·성에서 나가기를 하지 않는다. 새 명령(이동·공격·정지·후퇴 등)을 받으면 풀린다 (<see cref="UnitMovement.Clear"/>).
+        /// </summary>
+        [SaveAdded(17)] public bool Hold;
+
+        /// <summary>예약한 자리 지키기 (Shift+H): 지금 이동을 마치고 제자리에 닿으면 <see cref="Hold"/> 를 켠다.</summary>
+        [SaveAdded(17)] public bool HoldOnArrival;
 
         public static UnitOrder Idle(int teamIndex) => new UnitOrder
         {
@@ -375,6 +387,9 @@ namespace PJ1.Simulation
         public float Damage;
         public bool Rear;
 
+        /// <summary>측정용 지형 효과 (<see cref="TerrainEdge"/>).</summary>
+        public ushort Edge;
+
         /// <summary><see cref="Projectile.Splash"/>.</summary>
         public float Splash;
     }
@@ -400,6 +415,9 @@ namespace PJ1.Simulation
         public float Speed;
         public float Damage;
         public bool Rear;
+
+        /// <summary>측정용 지형 효과 (<see cref="TerrainEdge"/>). Rear 뒤 빈 바이트에 들어가 구조체 크기는 그대로다 (옛 저장은 0).</summary>
+        [SaveAdded(17)] public ushort Edge;
 
         /// <summary>
         /// 투석기 돌이 다치게 하는 반경 (m). 0 이면 화살·볼트. 돌은 대상을 따라가지 않고 쏠 때 정한 자리에 떨어져
@@ -434,7 +452,11 @@ namespace PJ1.Simulation
 
         /// <summary>후방 공격이었는지 (<see cref="CombatRules.IsRear"/>, 화면 표시용 <see cref="Battlefield.RearHitThisTick"/>).</summary>
         public bool Rear;
+
+        /// <summary>측정용 지형 효과 (<see cref="TerrainEdge"/>). Rear 뒤 빈 바이트에 들어가 구조체 크기는 그대로다 (옛 저장은 0).</summary>
+        [SaveAdded(17)] public ushort Edge;
     }
+
 
     /// <summary>
     /// 시뮬레이션 공용 자료 (싱글턴). <see cref="Battlefield"/> 가 매 틱 채운다.
@@ -445,6 +467,9 @@ namespace PJ1.Simulation
         public TerrainGrid Terrain;
         public FlowFieldSet Flows;
         public NativeList<DamageEvent> Damage;
+
+        /// <summary>측정용: 팀마다 주고받은 유닛 피해를 지형 효과별로 (<see cref="TerrainEdge"/>).</summary>
+        public NativeArray<float> TerrainDamage;
         public int Tick;
 
         /// <summary>대상 찾기 격자 (틱 시작 위치 기준, 매 틱 다시 채운다).</summary>

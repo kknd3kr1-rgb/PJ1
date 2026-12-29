@@ -61,12 +61,19 @@ namespace PJ1.Simulation
 
         /// <summary>
         /// 진형에 따른 근접 타격 배율: 추행진 부대원이 돌격(달린 거리 ≥ <see cref="ChargeDistance"/>)으로 친 첫 타 ×<see cref="WedgeChargeDamage"/>.
-        /// 돌격이 안 되는 지형(숲 등)이거나 창병처럼 돌격을 막는 적이면 없음.
+        /// 돌격이 통하지 않으면(<see cref="ChargeLands"/>) 없음.
         /// </summary>
         public static float FormationChargeMultiplier(bool inSquad, FormationKind formation, bool charging, in UnitStats attacker,
-            in UnitStats defender, in TerrainInfo attackerTerrain)
+            in UnitStats defender, in TerrainInfo attackerTerrain, in TerrainInfo defenderTerrain)
             => inSquad && formation == FormationKind.Wedge && charging && !attacker.IsRanged
-               && attackerTerrain.AllowCharge && !defender.BracesAgainstCharge ? WedgeChargeDamage : 1f;
+               && ChargeLands(defender, attackerTerrain, defenderTerrain) ? WedgeChargeDamage : 1f;
+
+        /// <summary>
+        /// 돌격이 통하는지 (병종 돌격 배율과 추행진이 함께 쓴다): 치는 쪽 땅에서 돌격할 수 있고, 맞는 쪽이 숲·산에 있지 않고(사용자 결정 2026-12-29),
+        /// 창병처럼 돌격을 막는 적이 아니어야 한다. 물에 든 적에게는 통한다.
+        /// </summary>
+        public static bool ChargeLands(in UnitStats defender, in TerrainInfo attackerTerrain, in TerrainInfo defenderTerrain)
+            => attackerTerrain.AllowCharge && !defenderTerrain.SheltersFromCharge && !defender.BracesAgainstCharge;
 
         /// <summary>부대 숙련 (사용자 결정 2026-12-22, docs/game-design.md 13-6 A): 단계마다 공격 +5%, 받는 피해 −5%.</summary>
         public const float VeterancyStep = 0.05f;
@@ -139,7 +146,7 @@ namespace PJ1.Simulation
                 damage *= attacker.ForestDamageBonus;
 
             if (charging && !attacker.IsRanged && attacker.ChargeMultiplier > 1f
-                && attackerTerrain.AllowCharge && !defender.BracesAgainstCharge)
+                && ChargeLands(defender, attackerTerrain, defenderTerrain))
                 damage *= attacker.ChargeMultiplier;
 
             return damage;

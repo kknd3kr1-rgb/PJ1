@@ -103,6 +103,13 @@ namespace PJ1.Simulation
 
             // 주둔 풀기 (TeamAiFinish.cs, 저장 형식 15)
             w.Bool(_garrisonsReleased);
+
+            // 어려움의 산성 (TeamAiFort.cs, 저장 형식 18)
+            w.Float(_fortSaveStart);
+            w.Float(_fortRetryAt);
+            w.Float(_fortSearchAt);
+            w.Bool(_fortSite.HasValue);
+            w.Float2(_fortSite ?? default);
         }
 
         internal static TeamAi LoadFrom(Battlefield world, SaveReader r)
@@ -186,6 +193,16 @@ namespace PJ1.Simulation
             r.Map(_enemyMemory, r.Ref, () => (r.Int(), r.Float(), r.Float2()));
 
             _garrisonsReleased = r.Bool();
+
+            if (r.Format >= 18)   // 옛 저장은 처음 값 그대로
+            {
+                _fortSaveStart = r.Float();
+                _fortRetryAt = r.Float();
+                _fortSearchAt = r.Float();
+                bool sited = r.Bool();
+                var site = r.Float2();
+                _fortSite = sited ? site : (Unity.Mathematics.float2?)null;
+            }
         }
     }
 

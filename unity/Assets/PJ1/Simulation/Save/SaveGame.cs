@@ -19,7 +19,7 @@ namespace PJ1.Simulation
     public static class SaveGame
     {
         /// <summary>저장 형식 번호. 다르면 불러오지 않는다.</summary>
-        public const int Version = 16;   // 4: 결과 화면 통계 (2026-12-26), 5: 합류 중 표시 UnitOrder.Joining (2026-12-26), 6: 성에서 나가 싸우는 중 UnitOrder.Sally (2026-12-26), 7: 언덕 지킴 UnitStrategy.GuardedHill·HillGuard (2026-12-26), 8: AI 집결 부대·첫 공격 비교 (2026-12-26), 9: 제자리로 돌아오기 UnitOrder.HasPost·Post·Returning (2026-12-26), 10: 도전과제용 통계 TeamStats.ScoutKills·CartKills·HillKills·LostCommand (2026-12-26), 11: 부대 거들기 UnitStrategy.SquadFightAt (2026-12-27), 12: AI 본진 방어·단계 전진·파수의 기억 (2026-12-27), 13: 명령 예약·집결 지점 + 12 에 빠졌던 부대 거들기 필드 (2026-12-27), 14: 어려움 상성 생산이 기억하는 본 적 병종 (2026-12-28), 15: 주둔 풀기 상태 (2026-12-28), 16: 사령부 체력 2000→10000 (2026-12-29, 내용은 15 와 같고 15 를 불러오면 사령부 체력을 5배로)
+        public const int Version = 18;   // 4: 결과 화면 통계 (2026-12-26), 5: 합류 중 표시 UnitOrder.Joining (2026-12-26), 6: 성에서 나가 싸우는 중 UnitOrder.Sally (2026-12-26), 7: 언덕 지킴 UnitStrategy.GuardedHill·HillGuard (2026-12-26), 8: AI 집결 부대·첫 공격 비교 (2026-12-26), 9: 제자리로 돌아오기 UnitOrder.HasPost·Post·Returning (2026-12-26), 10: 도전과제용 통계 TeamStats.ScoutKills·CartKills·HillKills·LostCommand (2026-12-26), 11: 부대 거들기 UnitStrategy.SquadFightAt (2026-12-27), 12: AI 본진 방어·단계 전진·파수의 기억 (2026-12-27), 13: 명령 예약·집결 지점 + 12 에 빠졌던 부대 거들기 필드 (2026-12-27), 14: 어려움 상성 생산이 기억하는 본 적 병종 (2026-12-28), 15: 주둔 풀기 상태 (2026-12-28), 16: 사령부 체력 2000→10000 (2026-12-29, 내용은 15 와 같고 15 를 불러오면 사령부 체력을 5배로), 17: 자리 지키기 UnitOrder.Hold·HoldOnArrival + 측정용 Edge (2026-12-29, 새 필드는 빈 바이트에 들어가 [SaveAdded] 로 16 도 그대로 읽음), 18: 어려움 AI 의 산성 값 모으기·자리 (2026-12-29, AI 저장 끝에 더함, 17 까지는 <see cref="SaveReader.Format"/> 으로 건너뜀)
         const int Magic = 0x53314A50;   // "PJ1S"
 
         public static byte[] Save(PlaySession session) => Pack(Capture(session));
@@ -88,7 +88,7 @@ namespace PJ1.Simulation
                 if (!CanRead(version)) throw new InvalidDataException(Lang.F($"저장 형식이 다름 (파일 {version}, 게임 {Version})"));
                 using var zip = new GZipStream(file, CompressionMode.Decompress);
                 using var buffer = new BufferedStream(zip, 1 << 16);
-                using var r = new SaveReader(buffer);
+                using var r = new SaveReader(buffer) { Format = version };
                 var session = PlaySession.LoadFrom(r);
                 UpgradeFrom(version, session);
                 return session;
@@ -111,18 +111,27 @@ namespace PJ1.Simulation
         /// <summary>필드 이름·자리로 만든 값. 구조체가 바뀐 옛 저장 파일을 알아본다.</summary>
         public static readonly uint Hash;
 
+        /// <summary>
+        /// <see cref="SaveAddedAttribute"/> 필드를 뺀 값 (그 필드를 더하기 전 저장 파일의 <see cref="Hash"/>).
+        /// 새 필드가 옛 빈 바이트에 들어가 크기가 같으면, 옛 파일은 그 자리를 0 으로 저장했으므로 그대로 읽어도 새 필드는 0 이다.
+        /// </summary>
+        public static readonly uint LegacyHash;
+
         static SaveLayout()
         {
-            uint hash = 2166136261;
-            Walk(typeof(T), 0, ref hash);
+            uint hash = 2166136261, legacy = 2166136261;
+            Walk(typeof(T), 0, ref hash, false);
+            Walk(typeof(T), 0, ref legacy, true);
             Hash = hash;
+            LegacyHash = legacy;
         }
 
-        static void Walk(Type type, int offset, ref uint hash)
+        static void Walk(Type type, int offset, ref uint hash, bool legacy)
         {
             var fields = type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             if (type.IsPrimitive || type.IsEnum || fields.Length == 0)
             {
+                if (legacy) return;   // 쓰는 바이트 표시는 한 번만
                 int size = UnsafeUtility.SizeOf(type.IsEnum ? Enum.GetUnderlyingType(type) : type);
                 for (int i = 0; i < size; i++) Used[offset + i] = true;
                 return;
@@ -130,11 +139,25 @@ namespace PJ1.Simulation
             foreach (var f in fields)
             {
                 int at = offset + UnsafeUtility.GetFieldOffset(f);
+                if (legacy && f.GetCustomAttribute<SaveAddedAttribute>() != null) continue;   // 옛 파일에는 없던 필드
                 foreach (char c in f.Name) hash = (hash ^ c) * 16777619;
                 hash = (hash ^ (uint)at) * 16777619;
-                Walk(f.FieldType, at, ref hash);
+                Walk(f.FieldType, at, ref hash, legacy);
             }
         }
+    }
+
+    /// <summary>
+    /// 저장하는 구조체에 나중에 더한 필드: 옛 빈 바이트 자리에 들어가 구조체 크기가 그대로일 때만 쓴다 (<see cref="SaveLayout{T}.LegacyHash"/>).
+    /// 옛 저장 파일에서는 0 (false) 으로 읽힌다. 크기가 바뀌면 이 표시로는 옛 파일을 읽을 수 없다.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Field)]
+    public sealed class SaveAddedAttribute : Attribute
+    {
+        public SaveAddedAttribute(int version) => Version = version;
+
+        /// <summary>이 필드를 더한 저장 형식 번호.</summary>
+        public int Version { get; }
     }
 
     /// <summary>저장 쓰기. 엔티티는 번호로 바꿔 쓴다 (살아 있는 것 먼저 <see cref="Register"/>, 이미 죽은 것은 처음 나올 때 새 번호).</summary>
@@ -235,6 +258,9 @@ namespace PJ1.Simulation
 
         public SaveReader(Stream stream) => _r = new BinaryReader(stream, System.Text.Encoding.UTF8, leaveOpen: true);
 
+        /// <summary>읽는 파일의 저장 형식 번호 (옛 파일에 없는 값을 건너뛸 때).</summary>
+        public int Format { get; set; } = SaveGame.Version;
+
         public void Dispose() => _r.Dispose();
 
         public int Int() => _r.ReadInt32();
@@ -297,7 +323,9 @@ namespace PJ1.Simulation
 
         internal NativeArray<T> Structs<T>(Allocator allocator) where T : unmanaged
         {
-            if (_r.ReadUInt32() != SaveLayout<T>.Hash || _r.ReadInt32() != SaveLayout<T>.Size)
+            uint hash = _r.ReadUInt32();
+            if ((hash != SaveLayout<T>.Hash && hash != SaveLayout<T>.LegacyHash) || _r.ReadInt32() != SaveLayout<T>.Size)
+
                 throw new InvalidDataException(Lang.F($"저장한 뒤 게임이 바뀌어 읽을 수 없음 ({typeof(T).Name})"));
             int n = _r.ReadInt32();
             var bytes = Exactly(checked(n * SaveLayout<T>.Size));

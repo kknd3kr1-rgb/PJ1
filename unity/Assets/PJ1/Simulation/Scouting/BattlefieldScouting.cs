@@ -3,6 +3,7 @@ using Unity.Burst;
 using Unity.Burst.Intrinsics;
 using Unity.Collections;
 using Unity.Entities;
+using Unity.Jobs;
 using Unity.Mathematics;
 
 namespace PJ1.Simulation
@@ -211,6 +212,9 @@ namespace PJ1.Simulation
             var em = EntityManager;
             // 다른 유닛 찾기(Lookup)는 시스템을 거쳐야 얻는다. 투사체 단계는 이미 위치·능력치를 읽는 시스템이다
             ref var state = ref World.Unmanaged.ResolveSystemStateRef(_systems[ProjectileSystemIndex]);
+            // 칸마다 어느 팀 유닛·정찰대가 있는지 (숲 매복으로 숨는 보병이 수천이어도 적이 없는 칸은 비트만 보고 넘긴다)
+            var cellTeams = new NativeArray<int>(_gridInfo.Cols * _gridInfo.Rows, Allocator.TempJob);
+            var marked = new CellTeamsJob { Grid = _targetGrid, CoreOf = state.GetComponentLookup<UnitCore>(true), Cells = cellTeams }.Schedule();
             new ConcealmentJob
             {
                 Positions = em.GetComponentTypeHandle<Position>(true),
@@ -220,15 +224,42 @@ namespace PJ1.Simulation
                 Stealths = em.GetComponentTypeHandle<UnitStealth>(false),
                 PositionOf = state.GetComponentLookup<Position>(true),
                 CoreOf = state.GetComponentLookup<UnitCore>(true),
-                Terrain = _grid, Grid = _targetGrid, GridInfo = _gridInfo, Elapsed = elapsed,
-            }.ScheduleParallel(_stealthUnits, default).Complete();
+                Terrain = _grid, Grid = _targetGrid, GridInfo = _gridInfo, CellTeams = cellTeams, Elapsed = elapsed,
+            }.ScheduleParallel(_stealthUnits, marked).Complete();
+            cellTeams.Dispose();
             Changed();
+
         }
     }
 
     /// <summary>
-    /// 정찰대만 보고, 은신 중인 유닛 주변 <see cref="ForestStealth.RevealRange"/> 안의 적 팀을 "보는 팀"으로 표시한다.
-    /// 주변 유닛은 대상 찾기 격자(8m)로 찾고 지금 위치로 거리를 잰다. 유닛마다 자기 상태만 쓰므로 순서와 상관없이 결과가 같다.
+    /// 칸마다 유닛이 있는 팀 비트 (아래 16비트)와 정찰대가 있는 팀 비트 (위 16비트). 건물·이번 틱에 죽은 유닛은 뺀다.
+    /// 유닛 수에 비례하고, 한 스레드에서 격자를 한 번 훑는다.
+    /// </summary>
+    [BurstCompile]
+    struct CellTeamsJob : IJob
+    {
+        [ReadOnly] public NativeParallelMultiHashMap<int, TargetGridEntry> Grid;
+        [ReadOnly] public ComponentLookup<UnitCore> CoreOf;
+        public NativeArray<int> Cells;
+
+        public void Execute()
+        {
+            foreach (var kv in Grid)
+            {
+                var e = kv.Value;
+                int key = kv.Key;
+                if (e.IsBuilding || key < 0 || key >= Cells.Length || !CoreOf.HasComponent(e.Entity)) continue;
+                int bit = 1 << (e.Team & 15);
+                Cells[key] |= e.IsScout ? bit | (bit << 16) : bit;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 숲 은신 (정찰대 + 숲 매복 보병, <see cref="ForestStealth"/>): 숲에 멈춘 유닛만 숨기고, 숨은 유닛 둘레에서 보이는 거리 안의 적 팀을 "보는 팀"으로 표시한다.
+    /// 주변 유닛은 대상 찾기 격자(8m)로 찾고 지금 위치로 거리를 잰다. 칸 팀 비트(<see cref="CellTeamsJob"/>)로 적이 없는 칸은 건너뛴다.
+    /// 유닛마다 자기 상태만 쓰므로 순서와 상관없이 결과가 같다.
     /// </summary>
     [BurstCompile]
     struct ConcealmentJob : IJobChunk
@@ -242,6 +273,7 @@ namespace PJ1.Simulation
         [ReadOnly] public ComponentLookup<UnitCore> CoreOf;
         [ReadOnly] public TerrainGrid Terrain;
         [ReadOnly] public NativeParallelMultiHashMap<int, TargetGridEntry> Grid;
+        [ReadOnly] public NativeArray<int> CellTeams;
         public UnitGridInfo GridInfo;
         public float Elapsed;
 
@@ -254,36 +286,57 @@ namespace PJ1.Simulation
             var stealths = chunk.GetNativeArray(ref Stealths);
             for (int i = 0; i < chunk.Count; i++)
             {
-                if (!ForestStealth.CanConceal(cores[i].Stats)) continue;
+                var stats = cores[i].Stats;
+                if (!ForestStealth.CanConceal(stats, cores[i].TypeId)) continue;
                 var s = stealths[i];
                 var pos = positions[i].Value;
-                bool still = math.distancesq(pos, s.CheckPosition) < 0.05f
-                             && combats[i].Target == Entity.Null && combats[i].TimeSinceAttack >= ForestStealth.ConcealDelay;
+                var c = combats[i];
+                // 정찰대: 치고 1.5초 지나야 멈춘 시간을 잰다 (전과 같음). 보병: 멈춘 시간과 조용한 시간이 함께 흐른다 (ForestStealth.Concealed)
+                bool still = math.distancesq(pos, s.CheckPosition) < 0.05f && c.Target == Entity.Null
+                             && (!stats.IsScout || c.TimeSinceAttack >= ForestStealth.ConcealDelay);
                 s.CheckPosition = pos;
                 s.StillInForest = still && Terrain.InfoAt(pos).Type == TerrainType.Forest ? s.StillInForest + Elapsed : 0f;
-                s.Concealed = s.StillInForest >= ForestStealth.ConcealDelay;
-                s.RevealedTo = s.Concealed ? TeamsNear(pos, teams[i].Value) : 0;
+                s.Concealed = ForestStealth.Concealed(stats, s.StillInForest, c.TimeSinceAttack, c.TimeSinceHit);
+                s.AmbushLeft = s.Concealed ? (byte)ForestStealth.AmbushWindowChecks : (byte)math.max(0, s.AmbushLeft - 1);   // 측정용 (매복 덕)
+                s.RevealedTo = s.Concealed ? TeamsNear(pos, teams[i].Value, stats) : 0;
                 stealths[i] = s;
             }
         }
 
-        int TeamsNear(float2 pos, byte own)
+        int TeamsNear(float2 pos, byte own, in UnitStats hidden)
         {
             int mask = 0;
-            float reach = ForestStealth.RevealRange + 1f;
+            float near = ForestStealth.RevealRangeFor(hidden, false), far = ForestStealth.RevealRangeFor(hidden, true);
+            float reach = math.max(near, far) + 1f;
+            int others = 0xFFFF & ~(1 << (own & 15));
             var c0 = GridInfo.CellOf(pos - reach);
             var c1 = GridInfo.CellOf(pos + reach);
             for (int y = c0.y; y <= c1.y; y++)
                 for (int x = c0.x; x <= c1.x; x++)
                 {
-                    if (!Grid.TryGetFirstValue(GridInfo.Key(new int2(x, y)), out var e, out var it)) continue;
+                    int key = GridInfo.Key(new int2(x, y));
+                    int bits = key >= 0 && key < CellTeams.Length ? CellTeams[key] : -1;
+                    int enemies = bits & others & ~mask;   // 아직 못 찾은 적 팀
+                    if (enemies == 0) continue;
+                    // 여느 적이 볼 수 있는 거리보다 먼 칸이면 정찰대가 있는 팀만 본다
+                    if (far > near && CellGap(x, y, pos) > near && ((bits >> 16) & others & ~mask) == 0) continue;
+                    if (!Grid.TryGetFirstValue(key, out var e, out var it)) continue;
                     do
                     {
-                        if (e.Team == own || !CoreOf.HasComponent(e.Entity)) continue;   // 건물·이번 틱에 죽은 유닛 제외
-                        if (math.distance(PositionOf[e.Entity].Value, pos) <= ForestStealth.RevealRange) mask |= 1 << (e.Team & 31);
+                        if (e.Team == own || e.IsBuilding || !CoreOf.HasComponent(e.Entity)) continue;   // 건물·이번 틱에 죽은 유닛 제외
+                        float range = ForestStealth.RevealRangeFor(hidden, e.IsScout);
+                        if (math.distancesq(PositionOf[e.Entity].Value, pos) <= range * range) mask |= 1 << (e.Team & 31);
                     } while (Grid.TryGetNextValue(out e, ref it));
                 }
             return mask;
+        }
+
+        /// <summary>칸 (x, y) 에서 pos 까지 가장 가까운 거리 (칸 안이면 0).</summary>
+        float CellGap(int x, int y, float2 pos)
+        {
+            var lo = new float2(x, y) * GridInfo.CellSize - GridInfo.Half;
+            var d = math.max(math.max(lo - pos, pos - (lo + GridInfo.CellSize)), 0f);
+            return math.length(d) - 1f;   // 지금 위치가 격자 사본에서 조금 움직였을 몫
         }
     }
 }

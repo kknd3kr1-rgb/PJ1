@@ -9,7 +9,7 @@ namespace PJ1.Presentation
     public enum GameKey
     {
         Skill1, Skill2, Skill3, Skill4,
-        Retreat, Faster, Slower, IdleProducer,
+        Retreat, Hold, Faster, Slower, IdleProducer,
         Squad1, Squad2, Squad3, Squad4, Squad5, Squad6, Squad7, Squad8, Squad9,
         Scout1, Scout2, Scout3, Scout4, Scout5, Scout6, Scout7, Scout8, Scout9,
         Farm, LumberCamp, Quarry, Lodge, Barracks, Stable, Storehouse, CommandCenter, Fortress, PlainFort, DirtRoad, PavedRoad, Bridge,
@@ -30,7 +30,8 @@ namespace PJ1.Presentation
         static readonly (GameKey Key, string Name, string Default)[] Named =
         {
             (GameKey.Skill1, "스킬 1", "q"), (GameKey.Skill2, "스킬 2", "w"), (GameKey.Skill3, "스킬 3", "e"), (GameKey.Skill4, "스킬 4", "r"),
-            (GameKey.Retreat, "후퇴", "x"), (GameKey.Faster, "게임 빠르게", "equals"), (GameKey.Slower, "게임 느리게", "minus"),
+            (GameKey.Retreat, "후퇴", "x"), (GameKey.Hold, "자리 지키기", "h"), (GameKey.Faster,
+ "게임 빠르게", "equals"), (GameKey.Slower, "게임 느리게", "minus"),
             (GameKey.IdleProducer, "노는 생산 건물", "period"),
             (GameKey.Farm, "밭", "f"), (GameKey.LumberCamp, "벌목장", "j"), (GameKey.Quarry, "채석장", "k"), (GameKey.Lodge, "숙소", "l"),
             (GameKey.Barracks, "병영", "b"), (GameKey.Stable, "기마병영", "m"), (GameKey.Storehouse, "저장소", "v"), (GameKey.CommandCenter, "사령부", "c"),

@@ -48,12 +48,12 @@ namespace PJ1.Tests
             var spear = UnitCatalog.Spearman.Stats;
             var archer = UnitCatalog.Archer.Stats;
             var field = TerrainTable.Of(TerrainType.Field);
-            Assert.That(CombatRules.FormationChargeMultiplier(true, FormationKind.Wedge, true, sword, sword, field), Is.EqualTo(CombatRules.WedgeChargeDamage), "보병도 받음");
-            Assert.That(CombatRules.FormationChargeMultiplier(true, FormationKind.Wedge, false, sword, sword, field), Is.EqualTo(1f), "돌격 아님");
-            Assert.That(CombatRules.FormationChargeMultiplier(true, FormationKind.Wedge, true, sword, spear, field), Is.EqualTo(1f), "창병이 막음");
-            Assert.That(CombatRules.FormationChargeMultiplier(true, FormationKind.Wedge, true, archer, sword, field), Is.EqualTo(1f), "원거리");
-            Assert.That(CombatRules.FormationChargeMultiplier(true, FormationKind.Box, true, sword, sword, field), Is.EqualTo(1f));
-            Assert.That(CombatRules.FormationChargeMultiplier(false, FormationKind.Wedge, true, sword, sword, field), Is.EqualTo(1f), "부대 밖");
+            Assert.That(CombatRules.FormationChargeMultiplier(true, FormationKind.Wedge, true, sword, sword, field, field), Is.EqualTo(CombatRules.WedgeChargeDamage), "보병도 받음");
+            Assert.That(CombatRules.FormationChargeMultiplier(true, FormationKind.Wedge, false, sword, sword, field, field), Is.EqualTo(1f), "돌격 아님");
+            Assert.That(CombatRules.FormationChargeMultiplier(true, FormationKind.Wedge, true, sword, spear, field, field), Is.EqualTo(1f), "창병이 막음");
+            Assert.That(CombatRules.FormationChargeMultiplier(true, FormationKind.Wedge, true, archer, sword, field, field), Is.EqualTo(1f), "원거리");
+            Assert.That(CombatRules.FormationChargeMultiplier(true, FormationKind.Box, true, sword, sword, field, field), Is.EqualTo(1f));
+            Assert.That(CombatRules.FormationChargeMultiplier(false, FormationKind.Wedge, true, sword, sword, field, field), Is.EqualTo(1f), "부대 밖");
         }
 
         /// <summary>북쪽을 보는 kind 진형 부대의 병사 하나를 from 쪽 적 검병이 처음 친 피해.</summary>

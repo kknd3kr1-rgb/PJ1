@@ -246,9 +246,13 @@ namespace PJ1.Presentation
 
         // ── 글자: 요충지 이름(마우스 올림)·적 목격 ─────────────────
 
+        /// <summary>요충지 깃발에 마우스를 올려 이름을 띄우는 중 (땅의 칸 정보와 겹치지 않게 <see cref="GameHud"/> 가 읽는다).</summary>
+        public bool ShowsPointName { get; private set; }
+
         private void OnGUI()
         {
             if (Event.current.type != EventType.Repaint) return;
+            ShowsPointName = false;
             var field = _game != null ? _game.Battlefield : null;
             var cam = Camera.main;
             if (field == null || cam == null) return;
@@ -271,6 +275,7 @@ namespace PJ1.Presentation
             {
                 if (p.Index >= _discovered.Length || !_discovered[p.Index]) continue;
                 if (!ToGui(cam, p.Position, 4.5f, out var at) || Vector2.Distance(at, mouse) > HoverPixels * Mathf.Max(1f, s1)) continue;
+                ShowsPointName = true;
                 int holder = _lastHolders[p.Index];
                 string who = holder < 0 ? Lang.T("주둔 없음") : holder == _game.PlayerTeam ? Lang.T("우리 주둔") : Lang.F($"적 {holder + 1}팀 주둔");
                 Floating(new Rect(at.x - 150f * s1, at.y - 58f * s1, 300f * s1, 50f * s1), $"{p.Label} · {who}\n{p.BonusLabel}");

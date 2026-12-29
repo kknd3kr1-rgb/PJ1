@@ -104,6 +104,7 @@ namespace PJ1.Simulation
             _flowHeaders = new NativeArray<FlowFieldHeader>(0, Allocator.Persistent);
             _flowCosts = new NativeArray<float>(0, Allocator.Persistent);
             _damage = new NativeList<DamageEvent>(256, Allocator.Persistent);
+            _terrainDamage = new NativeArray<float>(TerrainEdge.MaxTeams * TerrainEdge.PerTeam, Allocator.Persistent);
             _targetGrid = new NativeParallelMultiHashMap<int, TargetGridEntry>(1024, Allocator.Persistent);
             _gridInfo = UnitGridInfo.For(terrain);
             _gridUnitCounts = new NativeArray<int>(UnitGridSystem.TotalSlot + 1, Allocator.Persistent);
@@ -151,6 +152,7 @@ namespace PJ1.Simulation
             _flowHeaders.Dispose();
             _flowCosts.Dispose();
             _damage.Dispose();
+            _terrainDamage.Dispose();
             _targetGrid.Dispose();
             _gridUnitCounts.Dispose();
             _chaseCache.Dispose();
@@ -897,6 +899,7 @@ namespace PJ1.Simulation
                 Terrain = _grid,
                 Flows = new FlowFieldSet { Headers = _flowHeaders, Costs = _flowCosts, CellCount = _cells },
                 Damage = _damage,
+                TerrainDamage = _terrainDamage,
                 Tick = TickNumber,
                 Grid = _targetGrid,
                 GridInfo = _gridInfo,

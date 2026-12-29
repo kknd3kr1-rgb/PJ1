@@ -161,12 +161,14 @@ namespace PJ1.Simulation
         void TakeSquadOrder(Squad squad, List<Entity> present, List<Entity> arrived, bool mounted)
         {
             var em = EntityManager;
-            int moving = 0;
+            int moving = 0, holding = 0;
             Entity guide = Entity.Null, target = Entity.Null;
             bool sameKind = false;
             foreach (var u in present)
             {
-                if (em.GetComponentData<UnitOrder>(u).Kind != OrderKind.None)
+                var po = em.GetComponentData<UnitOrder>(u);
+                if (po.Hold || po.HoldOnArrival) holding++;
+                if (po.Kind != OrderKind.None)
                 {
                     moving++;
                     bool same = em.GetComponentData<UnitCore>(u).Stats.Mounted == mounted;
@@ -193,6 +195,7 @@ namespace PJ1.Simulation
                     var order = em.GetComponentData<UnitOrder>(u);
                     order.Retreating = lead.Retreating;
                     order.CommandLockTick = lead.CommandLockTick;
+                    order.HoldOnArrival = lead.HoldOnArrival;   // 지키러 가는 부대면 닿은 뒤 함께 지킨다
                     if (lead.Patrolling)
                     {
                         order.Patrolling = true;
@@ -212,6 +215,8 @@ namespace PJ1.Simulation
                         combat.TargetIsManual = true;
                         combat.RepathTimer = 0f;
                     }
+                    else if (holding * 2 >= present.Count && holding > 0) order.Hold = true;   // 지키는 부대에 닿으면 함께 지킨다
+
                     em.SetComponentData(u, order);
                     em.SetComponentData(u, combat);
                 }

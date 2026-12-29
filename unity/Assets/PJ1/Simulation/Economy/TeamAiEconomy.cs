@@ -198,7 +198,16 @@ namespace PJ1.Simulation
             var unfinished = buildings.Where(b => !b.Info.Complete || b.Info.Upgrading).Select(b => b.Entity).ToList();
             int slots = _world.BuildSlotsOf(Team);
             int fortresses = buildings.Count(b => b.Info.Kind == BuildingKind.Fortress);
-            if (unfinished.Count < slots && BuildsForts && fortresses < MaxFortresses
+            if (HardLike)   // 어려움 이상: 값을 모아 길목의 산에 짓는다 (TeamAiFort.cs)
+            {
+                if (ManageHardFortress(buildings, economy, home, unfinished.Count < slots) is Entity hardFort)
+                {
+                    unfinished.Add(hardFort);
+                    BuildingsPlaced++;
+                    FortressesPlaced++;
+                }
+            }
+            else if (unfinished.Count < slots && BuildsForts && fortresses < MaxFortresses
                 && buildings.Any(b => b.Info.Kind == BuildingKind.Barracks && b.Info.Complete)
                 && economy.Food >= BuildingCatalog.Fortress.FoodCost + FortressFoodReserve && economy.CanAfford(BuildingCatalog.Fortress.Cost)
                 && FindFortressSite(home) is float2 site && _world.PlaceBuilding(Team, BuildingKind.Fortress, site, out var fort) == PlaceResult.Ok)
@@ -207,9 +216,11 @@ namespace PJ1.Simulation
                 BuildingsPlaced++;
                 FortressesPlaced++;
             }
+            var fortKept = FortKept(economy);   // 산성 몫 (모으지 않으면 0)
+            bool saving = fortKept.Wood > 0f;
             // 평야 성채: 산성 다음. 병영이 있고 완성된 밭을 둘러쌀 들판 자리가 있으면
             int plainForts = buildings.Count(b => b.Info.Kind == BuildingKind.PlainFort);
-            if (unfinished.Count < slots && BuildsForts && plainForts < MaxPlainForts
+            if (unfinished.Count < slots && !saving && BuildsForts && plainForts < MaxPlainForts
                 && buildings.Any(b => b.Info.Kind == BuildingKind.Barracks && b.Info.Complete)
                 && economy.Food >= BuildingCatalog.PlainFort.FoodCost + FortressFoodReserve && economy.CanAfford(BuildingCatalog.PlainFort.Cost)
                 && FindPlainFortSite(home, buildings) is float2 plainSite
@@ -237,8 +248,10 @@ namespace PJ1.Simulation
             bool lostLumber = buildings.Any(b => b.Info.Kind == BuildingKind.Barracks) && !buildings.Any(b => b.Info.Kind == BuildingKind.LumberCamp)
                 && FindResourceSite(BuildingKind.LumberCamp, home) != null;
             var frontSpot = unfinished.Count < slots && !lostLumber ? FrontStorehouseSpot(buildings) : null;
-            var next = frontSpot != null ? BuildingKind.Storehouse : NextBuilding(buildings, economy, home);
-            if (unfinished.Count < slots && next is BuildingKind kind
+            var next = frontSpot != null ? BuildingKind.Storehouse
+                : saving && buildings.Count(b => b.Info.Kind == BuildingKind.Quarry) < MaxQuarries && FindSpot(BuildingKind.Quarry, home) != null ? BuildingKind.Quarry   // 돌이 가장 느리게 모인다
+                : NextBuilding(buildings, economy, home);
+            if (unfinished.Count < slots && next is BuildingKind kind && (!saving || frontSpot != null || FortAllows(kind, economy, fortKept))
                 && economy.CanAfford(BuildingCatalog.Of(kind).Cost) && (frontSpot ?? FindSpot(kind, home)) is float2 spot
                 && _world.PlaceBuilding(Team, kind, spot, out var placed) == PlaceResult.Ok)
             {
@@ -252,25 +265,33 @@ namespace PJ1.Simulation
                 stoneKept = BuildingCatalog.Of(waiting).StoneCost;
             }
 
+            if (saving)
+            {
+                woodKept = math.max(woodKept, fortKept.Wood);
+                stoneKept = math.max(stoneKept, fortKept.Stone);
+            }
+
             _resourceSites.Clear();
 
             // ②-2 길: 짓는 길이 없고 병영이 있고 식량이 넉넉하면 하나
             bool roadInProgress = _world.RoadSites.Any(r => r.Team == Team && !r.Complete);
-            if (!roadInProgress && RoadsPlaced < MaxAiRoads
+            if (!roadInProgress && !saving && RoadsPlaced < MaxAiRoads
                 && buildings.Any(b => b.Info.Kind == BuildingKind.Barracks && b.Info.Complete)
                 && economy.Food >= RoadFoodReserve + EconomyRules.RoadCellPrice(TerrainType.DirtRoad).Food * AiRoadCells)
                 TryPlaceRoad(home, buildings);
 
             // ③-3 병영 연구 (13-6 B, TroopResearch.cs)
+            float woodBefore = woodKept, stoneBefore = stoneKept;
             TryResearch(buildings, economy, ref woodKept, ref stoneKept);
+            if (saving) { woodKept = woodBefore; stoneKept = stoneBefore; }   // 산성을 모으는 동안은 다음 연구 몫까지 겹쳐 남기지 않는다
 
             // ③-4 공성 병기 (13-11, TeamAiSiege.cs)
-            TrySiege(buildings, economy, woodKept, stoneKept);
+            if (fortKept.Food <= 0f) TrySiege(buildings, economy, woodKept, stoneKept);   // 산성 식량을 모으는 동안은 쉰다
 
             // ④ 정찰을 잃었으면 정찰병부터 (비싸지 않다). 기마병영·병영마다 대기열이 비면 하나씩 (식량을 조금 남긴다). 기병은 비싸서 뒤에 두면 병영이 식량을 다 쓰므로 먼저 산다
             TrainScouts(buildings);
-            if (TrainAt(BuildingKind.Stable, StableOrder, ref _stableIndex, buildings, economy, woodKept, stoneKept))
-                TrainAt(BuildingKind.Barracks, TrainOrder, ref _trainIndex, buildings, economy, woodKept, stoneKept);
+            if (TrainAt(BuildingKind.Stable, StableOrder, ref _stableIndex, buildings, economy, woodKept, stoneKept, fortKept.Food))
+                TrainAt(BuildingKind.Barracks, TrainOrder, ref _trainIndex, buildings, economy, woodKept, stoneKept, fortKept.Food);
         }
 
         /// <summary>정찰 병종이 <see cref="MinScouts"/> 기보다 적으면 (훈련 중인 것 포함) 쉬는 기마병영에 정찰병 하나를 맡긴다.</summary>
@@ -282,8 +303,9 @@ namespace PJ1.Simulation
         }
 
         /// <summary>한 종류 건물마다 대기열이 비면 병종을 차례대로 하나씩 훈련한다. 식량이 모자라 기다려야 하면 false (다른 건물도 쓰지 않고 모은다).</summary>
-        bool TrainAt(BuildingKind kind, UnitType[] order, ref int index, List<(Entity Entity, Building Info)> buildings, TeamEconomy economy, float woodKept, float stoneKept)
+        bool TrainAt(BuildingKind kind, UnitType[] order, ref int index, List<(Entity Entity, Building Info)> buildings, TeamEconomy economy, float woodKept, float stoneKept, float foodKept = 0f)
         {
+            foodKept = math.max(foodKept, ArmyFoodReserve);
             foreach (var b in buildings)
             {
                 if (b.Info.Kind != kind || !b.Info.Complete || _world.QueueLength(b.Entity) >= QueueDepth) continue;
@@ -295,7 +317,7 @@ namespace PJ1.Simulation
                 bool counterSlot = HardLike && index % 2 == 0;
                 var counter = counterSlot ? CounterPick(order) : null;   // 어려움: 두 번에 한 번은 아는 적에 맞춘 병종 (TeamAiCounter.cs)
                 if (counter != null) type = counter;
-                if (economy.Food < EconomyRules.BatchPrice(type).Food + ArmyFoodReserve) return false;
+                if (economy.Food < EconomyRules.BatchPrice(type).Food + foodKept) return false;
                 var batch = EconomyRules.BatchPrice(type);
                 if (!economy.CanAfford(batch)   // 나무가 모자라면(건물 몫은 빼고) 이번엔 건너뛰고 다음 병종
                     || (batch.Wood > 0f && economy.Wood - batch.Wood < woodKept) || (batch.Stone > 0f && economy.Stone - batch.Stone < stoneKept))
@@ -568,7 +590,10 @@ namespace PJ1.Simulation
         /// <summary>노릴 적 유닛이 없으면 기억하는 적 건물을 공격 목표 칸으로 넣는다.</summary>
         void AddKnownBuildingTargets(Dictionary<int, (float2 Sum, int Count)> enemyCells, System.Func<float2, int> cellOf)
         {
-            foreach (var p in _knownBuildings.Values.OrderBy(p => p.x).ThenBy(p => p.y))
+            // 공성 병기가 없으면 성은 뺀다 (TeamAiFort.cs). 아는 건물이 성뿐이면 그대로 노린다 (할 일이 없어 멈추지 않게)
+            var known = _knownBuildings.Values.Where(p => !InSkippedFort(p)).ToList();
+            if (known.Count == 0) known = _knownBuildings.Values.ToList();
+            foreach (var p in known.OrderBy(p => p.x).ThenBy(p => p.y))
             {
                 int cell = EnemyKey(cellOf(p), MemoryTeam);   // 기억하는 건물은 팀을 묻지 않는다 (부서졌을 수도 있다)
                 enemyCells.TryGetValue(cell, out var e);

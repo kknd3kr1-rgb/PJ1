@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Unity.Burst;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using Unity.Entities;
 using Unity.Jobs;
 using Unity.Mathematics;
@@ -229,7 +230,7 @@ namespace PJ1.Simulation
                     Damage.Add(new DamageEvent
                     {
                         Target = p.Target, Amount = p.Damage,
-                        Attacker = p.Owner, AttackerTeam = p.OwnerTeam, AttackerTeamIndex = p.OwnerTeamIndex, Rear = p.Rear,
+                        Attacker = p.Owner, AttackerTeam = p.OwnerTeam, AttackerTeamIndex = p.OwnerTeamIndex, Rear = p.Rear, Edge = p.Edge,
                     });
                     if (Incoming.HasComponent(p.Target))
                     {
@@ -268,6 +269,7 @@ namespace PJ1.Simulation
             state.Dependency = new ApplyJob
             {
                 Damage = context.Damage,
+                TerrainDamage = context.TerrainDamage,
                 Grid = context.Grid,
                 GridInfo = context.GridInfo,
                 Terrain = context.Terrain,
@@ -299,6 +301,7 @@ namespace PJ1.Simulation
         struct ApplyJob : IJob
         {
             public NativeList<DamageEvent> Damage;
+            [NativeDisableContainerSafetyRestriction] public NativeArray<float> TerrainDamage;   // 측정용, 비어 있을 수 있다
             [ReadOnly] public NativeParallelMultiHashMap<int, TargetGridEntry> Grid;
             public UnitGridInfo GridInfo;
             [ReadOnly] public TerrainGrid Terrain;
@@ -331,6 +334,8 @@ namespace PJ1.Simulation
                     if (!Healths.HasComponent(d.Target)) continue;
                     var h = Healths[d.Target];
                     bool wasAlive = h.Value > 0f;
+                    if (wasAlive && Cores.HasComponent(d.Target))   // 측정용: 유닛에게 실제로 들어간 피해만 (넘친 몫 뺌)
+                        TerrainEdge.Add(TerrainDamage, d.AttackerTeam, Teams[d.Target].Value, d.Edge, math.min(d.Amount, h.Value));
                     h.Value -= d.Amount;
                     Healths[d.Target] = h;
                     if (Combats.HasComponent(d.Target))
@@ -395,7 +400,8 @@ namespace PJ1.Simulation
                                 var ally = e.Entity;
                                 if (e.IsBuilding) continue;
                                 if (ally == victim || e.Team != victimTeam || !Alive(ally)) continue;
-                                if (Orders[ally].Kind == OrderKind.Move || Cores[ally].Stats.Siege != SiegeKind.None) continue;
+                                if (Orders[ally].Kind == OrderKind.Move || Orders[ally].Hold || Cores[ally].Stats.Siege != SiegeKind.None) continue;   // 자리 지키기는 동료를 도우러 나서지 않는다
+
                                 var allyCombat = Combats[ally];
                                 if (allyCombat.Target != Entity.Null) continue;
                                 if (allyCombat.Ignored.Contains(attacker)) continue;
@@ -463,6 +469,7 @@ namespace PJ1.Simulation
             void React(Entity unit, Entity attacker)
             {
                 if (Orders[unit].Kind == OrderKind.Move || Cores[unit].Stats.Siege != SiegeKind.None) return;   // 공성 병기는 맞아도 하던 일을 한다
+                if (Orders[unit].Hold && !InRange(unit, attacker)) return;   // 자리 지키기: 닿지 않는 공격자에게는 움직이지 않는다
                 var c = Combats[unit];
                 if (c.Ignored.Contains(attacker)) return;   // 닿을 수 없어 포기한 적에게 다시 끌려가지 않는다
 

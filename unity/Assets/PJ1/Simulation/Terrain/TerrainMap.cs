@@ -161,7 +161,7 @@ namespace PJ1.Simulation
             return mounted ? _cavalryCost : _infantryCost;
         }
 
-        /// <summary>높이 단계 (계곡 -1, 평지 0, 산 1~5).</summary>
+        /// <summary>높이 단계 (계곡 -1, 평지와 다리 위 0, 산 1~5).</summary>
         public int ElevationAt(int x, int y) => InfoAt(x, y).Elevation;
 
         /// <summary>통행 가능 여부. mounted 면 기병 기준 (높은 산은 못 올라간다).</summary>

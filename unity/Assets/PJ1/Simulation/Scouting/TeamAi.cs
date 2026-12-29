@@ -108,6 +108,7 @@ namespace PJ1.Simulation
             {
                 _huntTimer += HuntInterval;
                 if (_homes.Count > 0) WatchHomeSeen(_world.UnitsThisTick());   // 위치·은신만 본다
+                StrikeFromHill();   // 언덕에서 기다리던 근접 병력 (TeamAiGround.cs)
                 if (HuntsScouts) HuntScouts();
             }
             _timer -= dt;
@@ -214,7 +215,9 @@ namespace PJ1.Simulation
             Thinks++;
             ManageEconomy();   // 경제가 있는 팀만: 건설·훈련 (TeamAiEconomy.cs)
             UpdateKnownBuildings();
+            FindSkippedForts();   // 공성 병기가 없으면 적 성은 노리지 않는다 (TeamAiFort.cs)
             RetreatBrokenSquads();   // 13-16 (TeamAiRetreat.cs)
+            ReleaseBeatenHolds(_world.Units());   // 어려움: 맞기만 하는 지키기 풀기 (TeamAiHold.cs)
             int gather = ManageRally();   // 가. 집결 부대 (TeamAiRally.cs)
             int cols = Cols;
             int CellOf(float2 p)
@@ -226,6 +229,8 @@ namespace PJ1.Simulation
             Sightings?.Refresh();
             var enemyCells = new Dictionary<int, (float2 Sum, int Count)>();
             var enemyScoutCells = new Dictionary<int, (float2 Sum, int Count)>();
+            _enemyGround.Clear();
+            _groundHeld = false;
             var units = _world.Units();
             int army = 0, explorers = 0;
             foreach (var u in units)
@@ -243,12 +248,13 @@ namespace PJ1.Simulation
             {
                 if (unit.Team != Team)
                 {
-                    if (!Knows(unit)) continue;   // 안개 모드: 못 본 적은 모른다
+                    if (!Knows(unit) || InSkippedFort(unit.Position)) continue;   // 안개 모드: 못 본 적은 모른다. 닫힌 성 안의 적은 노리지 않는다
                     // 본대는 적 본대를 노린다 (빠른 정찰대 쫓기는 HuntScouts 몫). 적이 정찰대만 남으면 그때 노린다.
                     var cells = unit.Stats.IsScout ? enemyScoutCells : enemyCells;
                     int cell = EnemyKey(CellOf(unit.Position), unit.Team);   // 팀마다 따로 (TeamAiFfa.cs)
                     cells.TryGetValue(cell, out var e);
                     cells[cell] = (e.Sum + unit.Position, e.Count + 1);
+                    if (!unit.Stats.IsScout) NoteEnemyGround(cell, unit.Position);   // 어려움: 적이 선 땅 (TeamAiGround.cs)
                 }
                 else if (_forwardScouts.ContainsKey(unit.Entity))
                 {
@@ -288,7 +294,7 @@ namespace PJ1.Simulation
             if (Sightings is EnemySightings sightings)
                 foreach (var s in sightings.All)
                 {
-                    if (!sightings.IsStale(s)) continue;
+                    if (!sightings.IsStale(s) || InSkippedFort(s.Position)) continue;
                     int cell = EnemyKey(CellOf(s.Position), s.Team);
                     enemyCells.TryGetValue(cell, out var e);
                     enemyCells[cell] = (e.Sum + s.Position * s.Count, e.Count + s.Count);
@@ -311,6 +317,7 @@ namespace PJ1.Simulation
 
             // 본진 방어: 사령부 근처에 적이 오면 주둔보다 먼저 막는다 (TeamAiDefense.cs)
             DefendHome(idle, units);
+            StrikeFromHill();
             if (gather >= 0) idle.RemoveAll(u => _world.SquadsOf(Team).SquadOf(u.Entity) == gather);   // 모이는 중인 부대는 본진 방어에만 쓴다
 
             // 산성: 자기 산성 지키기·성문 열린 적 산성 점령 (요충지보다 먼저, TeamAiEconomy.cs)
@@ -351,10 +358,10 @@ namespace PJ1.Simulation
             if (enemyCells.Count == 0 || HoldsArmy(army))   // 경제가 있으면 본대가 모일 때까지 집에서 기다린다
             {
                 EndAdvance(false);
+                EndGroundWait();
                 if (hasArmy) ManageForwardScouts(units);
                 return;
             }
-            if (!defending) SendSiege();
 
             // 단계 전진 (13-17, TeamAiAdvance.cs): 보급망에서 먼 적에게는 보급망 끝까지만 나간다
             var sources = _world.SupplySourcesOf(Team);
@@ -362,6 +369,7 @@ namespace PJ1.Simulation
             bool held = false;
 
             var ordersByTarget = new Dictionary<int, List<Entity>>();
+            var sentSquads = new HashSet<int>();   // 이번 판단에 나가거나 자리를 지킨 부대: 공성 병기 호위로 센다 (TeamAiSiege.cs)
             var squadsByTarget = new Dictionary<int, int>();   // 어려움: 같은 적을 치는 부대 순서 (TeamAiFlank.cs)
             // 칸 번호 순으로 처리해 결과가 항상 같게
             foreach (int cell in idleCells.Keys.OrderBy(k => k))
@@ -382,30 +390,64 @@ namespace PJ1.Simulation
                         bestCell = kv.Key;
                     }
                 }
+                var targetAt = enemyCells[bestCell].Sum / enemyCells[bestCell].Count;
+                if (WaitingHillFor(targetAt) is float2 hill)   // 어려움: 본진 언덕에서 기다리는 동안에는 남는 부대도 적에게 가지 않고 언덕에 모인다 (TeamAiGround.cs)
+                {
+                    if (cell < 0) AttackInFormation(roster.Squads[-1 - cell], group, hill);
+                    else _world.IssueAttackMove(group.Select(u => u.Entity).ToList(), hill);
+                    SentToHill(group);
+                    OrdersIssued++;
+                    UnitsOrdered += group.Count;
+                    continue;
+                }
                 if (cell < 0)   // 부대는 부대마다 한 번 명령한다
                 {
-                    var enemyAt = enemyCells[bestCell].Sum / enemyCells[bestCell].Count;
-                    var supply = defending ? null : SupplyTarget(center, math.sqrt(best));
+                    var enemyAt = targetAt;
+                    var ground = defending ? AttackGround.Even : GroundTo(center, enemyAt, bestCell);   // 어려움: 적이 높은 곳·물 건너·물속인지 (TeamAiGround.cs)
+                    var supply = defending || ground == AttackGround.Wet ? null : SupplyTarget(center, math.sqrt(best));
                     // 나. 첫 공격 비교: 모자라면 단계 전진과 같은 자리(보급망 끝)에서 다음 부대를 기다린다 (TeamAiRally.cs)
-                    if (!defending && supply == null && HoldsFirstAttack(center, enemyAt, idle, enemyCells, bestCell))
+                    if (!defending && supply == null && HoldsFirstAttack(center, enemyAt, idle, enemyCells, bestCell, ground))
                     {
-                        if (FirstAttackHoldSpot(sources, enemyAt) is float2 spot && math.distancesq(center, spot) > FirstAttackGatherRadius * FirstAttackGatherRadius * 0.25f)
+                        if (FirstAttackHoldSpot(sources, enemyAt) is float2 hold && HoldSpot(hold, out bool high) is var spot   // 어려움: 높은 칸 (TeamAiHighGround.cs)
+                            && WaitsClear(ground, spot, enemyAt) && math.distancesq(center, spot) > FirstAttackGatherRadius * FirstAttackGatherRadius * 0.25f)
                         {
                             AttackInFormation(roster.Squads[-1 - cell], group, spot);
+                            sentSquads.Add(-1 - cell);
+                            if (high) HighHolds++;
                             OrdersIssued++;
                             UnitsOrdered += group.Count;
                         }
+                        else { HoldHere(group, center); sentSquads.Add(-1 - cell); }   // 첫 공격 자리에서 기다리는 부대도 호위. 어려움: 높은 자리에 닿은 원거리 부대는 지킨다 (TeamAiHold.cs)
                         continue;
                     }
                     if (Economy != null && !defending) HasAttacked = true;
+                    if (ground == AttackGround.Wet) WetStrikes++;
                     var goal = supply ?? enemyAt;
                     bool stepped = false;
-                    if (advancing)
+                    if (advancing && ground != AttackGround.Wet)
                     {
                         var step = AdvanceGoal(sources, goal, center);
                         stepped = math.any(step != goal);
                         held |= stepped;
                         goal = step;
+                    }
+                    // 어려움: 단계 전진 자리(높은 칸)에 닿은 부대는 지키기를 켜고, 지키는 부대에는 같은 자리로 다시 명령하지 않는다 (TeamAiHold.cs)
+                    if (stepped && math.distancesq(center, goal) <= AdvanceHoldRadius * AdvanceHoldRadius && HoldHere(group, center)) { sentSquads.Add(-1 - cell); continue; }
+                    // 어려움: 적이 높은 곳이나 물 건너에 있고 병력이 모자라면 보급망 끝에서 더 모은다. 이미 가까우면 등을 돌리지 않고 그 자리에서 (TeamAiGround.cs)
+                    if (!defending && supply == null && !stepped && HoldsBadGround(ground, center, enemyAt, idle, enemyCells, bestCell))
+                    {
+                        if (math.distancesq(center, enemyAt) > FirstAttackRadius * FirstAttackRadius
+                            && FirstAttackHoldSpot(sources, enemyAt) is float2 back && HoldSpot(back, out bool backHigh) is var backSpot
+                            && WaitsClear(ground, backSpot, enemyAt) && math.distancesq(center, backSpot) > FirstAttackGatherRadius * FirstAttackGatherRadius * 0.25f)
+                        {
+                            AttackInFormation(roster.Squads[-1 - cell], group, backSpot);
+                            sentSquads.Add(-1 - cell);
+                            if (backHigh) HighHolds++;
+                            OrdersIssued++;
+                            UnitsOrdered += group.Count;
+                        }
+                        else { HoldHere(group, center); sentSquads.Add(-1 - cell); }
+                        continue;
                     }
                     if (HardLike && !defending && supply == null && !stepped)
                     {
@@ -418,6 +460,7 @@ namespace PJ1.Simulation
                         }
                     }
                     AttackInFormation(roster.Squads[-1 - cell], group, goal);   // 구성에 맞는 진형으로 (TeamAiFormation.cs)
+                    sentSquads.Add(-1 - cell);
                     OrdersIssued++;
                     UnitsOrdered += group.Count;
                     continue;
@@ -444,6 +487,8 @@ namespace PJ1.Simulation
                 OrdersIssued++;
                 UnitsOrdered += ids.Count;
             }
+            if (idleCells.Count > 0) EndGroundWait();
+            if (!defending) SendSiege(units, roster, sentSquads);   // 본대 명령 뒤: 이번에 나간 부대도 호위로 센다 (TeamAiSiege.cs)
             if (idleCells.Count > 0) EndAdvance(held);   // 대기 부대가 없던 판단(모두 가는 중)은 기다림 시계를 그대로 둔다
             if (hasArmy) ManageForwardScouts(units);
         }

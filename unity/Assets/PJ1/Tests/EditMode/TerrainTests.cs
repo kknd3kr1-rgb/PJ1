@@ -146,8 +146,8 @@ namespace PJ1.Tests
         public void 이름과_설명이_있다()
         {
             Assert.That(TerrainTable.Name(TerrainTable.Mountain(4)), Is.EqualTo("산 4단계"));
-            StringAssert.Contains("기병 통행 불가", TerrainTable.Description(TerrainTable.Mountain(4)));
-            StringAssert.Contains("기병 50%", TerrainTable.Description(TerrainTable.Mountain(3)));
+            StringAssert.Contains("기병은 오르지 못함", string.Join("\n", TerrainTable.Effects(TerrainTable.Mountain(4))));
+            StringAssert.Contains("기병 50%", string.Join("\n", TerrainTable.Effects(TerrainTable.Mountain(3))));
         }
 
         // ── 길찾기 ──────────────────────────────────────────────

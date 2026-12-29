@@ -135,6 +135,10 @@ namespace PJ1.Presentation
             _banners.Add(b);
         }
 
+        /// <summary>적 병사를 깃발 자리에 셀지: 지금 보이는 칸에 있고 숲에 숨지 않았을 때만 (세면 깃발이 숨은 자리를 알려 준다). 병사 그림(<see cref="UnitRenderer"/>)과 같은 판정.</summary>
+        public static bool Seen(Battlefield field, Entity unit, byte viewer, VisionMap vision)
+            => (vision == null || vision.IsVisible(field.PositionOf(unit))) && !field.IsHiddenFrom(unit, viewer);
+
         /// <summary>살아 있는 (적이면 보이는) 부대원의 평균 자리. 우리 부대는 전원이 골라졌는지도.</summary>
         bool Center(IReadOnlyList<Entity> units, int viewer, out float2 center, out bool allSelected, VisionMap vision = null)
         {
@@ -149,8 +153,8 @@ namespace PJ1.Presentation
             {
                 var u = units[i];
                 if (!field.IsAlive(u)) continue;
+                if (viewer >= 0 && !Seen(field, u, (byte)viewer, vision)) continue;
                 var p = field.PositionOf(u);
-                if (viewer >= 0 && vision != null && !vision.IsVisible(p)) continue;
                 sum += p;
                 n++;
                 _points.Add(p);

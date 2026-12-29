@@ -95,7 +95,7 @@ namespace PJ1.Tests
 
         /// <summary>판단할 때마다 새로 채우거나 다시 만들어 저장하지 않는 AI 값. 새 값이 여기에도 저장에도 없으면 아래 시험이 잡는다.</summary>
         // _knownEnemyMix: 상성 생산이 경제 판단마다 새로 세는 아는 적 구성 (_siteThreats 와 같이 저장하지 않음)
-        static readonly string[] AiNotSaved = { "_world", "_vision", "_sightings", "_siteThreats", "_resourceSites", "_knownEnemyMix", "<CounterTrains>k__BackingField", "<CounterSlots>k__BackingField", "<CounterSkips>k__BackingField", "<FinishTargets>k__BackingField", "<GarrisonReleases>k__BackingField", "_regrouping", "<RegroupRetreats>k__BackingField", "<RegroupJoined>k__BackingField", "<RegroupAlone>k__BackingField", "_rallyHomes", "_defending", "_advanceRelease", "_advanceReleased" };
+        static readonly string[] AiNotSaved = { "_world", "_vision", "_sightings", "_siteThreats", "_resourceSites", "_knownEnemyMix", "<CounterTrains>k__BackingField", "<CounterSlots>k__BackingField", "<CounterSkips>k__BackingField", "<FinishTargets>k__BackingField", "<GarrisonReleases>k__BackingField", "_regrouping", "<RegroupRetreats>k__BackingField", "<RegroupJoined>k__BackingField", "<RegroupAlone>k__BackingField", "_rallyHomes", "_defending", "_advanceRelease", "_advanceReleased", "_skippedForts" };
 
         /// <summary>불러온 AI 가 기억을 모두 이어받는지: 값은 같은지, 목록은 수가 같은지 (2026-12-27, 본진 방어의 기억이 빠져 불러온 AI 가 판단을 앞당기던 것).</summary>
         [Test]
