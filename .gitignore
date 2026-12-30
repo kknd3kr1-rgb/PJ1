@@ -31,3 +31,4 @@ obj/
 
 # 파이썬이 자동으로 만드는 폴더 (tools/)
 __pycache__/
+.claude/settings.local.json
