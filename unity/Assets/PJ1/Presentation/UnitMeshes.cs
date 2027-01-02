@@ -329,8 +329,9 @@ namespace PJ1.Presentation
                     case SkinWeapon.Longbow: FarBow(1.5f); return true;
                     case SkinWeapon.Crossbow: FarCrossbow(0.5f); return true;
                     case SkinWeapon.Arbalest: FarCrossbow(0.58f); return true;
-                    case SkinWeapon.WarHammer: FarHammer(1.15f, 0.27f, 0.3f); return true;
+                    case SkinWeapon.WarHammer: FarHammer(1.15f, 0.34f, 0.34f); return true;
                     case SkinWeapon.Mace: FarHammer(0.85f, 0.17f, 0.32f); return true;
+                    case SkinWeapon.Maul: FarHammer(1.3f, 0.34f, 0.4f); return true;
                     default: return false;
                 }
             }
@@ -371,10 +372,10 @@ namespace PJ1.Presentation
             {
                 Begin("handslot.r");
                 Bar(new Vector3(0, -0.25f, 0), new Vector3(0, len, 0), 0.1f, Wood);
-                Bar(new Vector3(-half, len, 0), new Vector3(half, len, 0), t, DarkMetal * 0.8f);
+                Bar(new Vector3(-half, len, 0), new Vector3(half, len, 0), t, Metal);   // 밝은 쇠 (어두우면 멀리서 손에 묻힌다, 가독성 안 B)
                 float s = t * 0.5f;
-                for (int side = -1; side <= 1; side += 2)   // 때리는 면은 밝게
-                    Quad(new Vector3(half * side, len - s, -s), new Vector3(half * side, len + s, -s), new Vector3(half * side, len + s, s), new Vector3(half * side, len - s, s), Metal * 0.8f);
+                for (int side = -1; side <= 1; side += 2)   // 때리는 면은 더 밝게
+                    Quad(new Vector3(half * side, len - s, -s), new Vector3(half * side, len + s, -s), new Vector3(half * side, len + s, s), new Vector3(half * side, len - s, s), FarSteel);
             }
 
             /// <summary>먼 모델의 방패: 밝은 넓은 테 + 팀 색 가운데. 윤곽(둥근·연·네모)은 스킨대로. 방패 든 병종을 옷 색과 떼어 보이게 한다.</summary>
@@ -710,7 +711,7 @@ namespace PJ1.Presentation
                         break;
                     case SkinWeapon.WarHammer:
                         Bar(new Vector3(0, -0.25f, 0), new Vector3(0, 1.1f, 0), 0.08f, Wood);
-                        Bar(new Vector3(-0.18f, 1.0f, 0), new Vector3(0.12f, 1.0f, 0), 0.2f, DarkMetal);
+                        Bar(new Vector3(-0.18f, 1.0f, 0), new Vector3(0.12f, 1.0f, 0), 0.2f, Metal);   // 밝은 쇠 머리 (가독성 안 B)
                         Bar(new Vector3(0.12f, 1.0f, 0), new Vector3(0.3f, 0.95f, 0), 0.07f, DarkMetal);
                         break;
                     case SkinWeapon.Mace:
@@ -720,7 +721,9 @@ namespace PJ1.Presentation
                         break;
                     case SkinWeapon.Maul:
                         Bar(new Vector3(0, -0.4f, 0), new Vector3(0, 1.3f, 0), 0.09f, Wood);
-                        Bar(new Vector3(-0.3f, 1.25f, 0), new Vector3(0.3f, 1.25f, 0), 0.32f, DarkWood);
+                        Bar(new Vector3(-0.3f, 1.25f, 0), new Vector3(0.3f, 1.25f, 0), 0.32f, Wood);   // 나무 머리를 밝게 (가독성 안 B)
+                        for (int side = -1; side <= 1; side += 2)   // 양끝 쇠 테: 멀리서도 쇠 빛이 보이게
+                            Bar(new Vector3(0.22f * side, 1.25f, 0), new Vector3(0.31f * side, 1.25f, 0), 0.35f, Metal);
                         break;
                     case SkinWeapon.Pickaxe:
                         Bar(new Vector3(0, -0.2f, 0), new Vector3(0, 0.95f, 0), 0.08f, Wood);
@@ -944,6 +947,8 @@ namespace PJ1.Presentation
                 if (_mark is Mark.Dagger or Mark.Worker)
                 {
                     Band(n, 0.35f, _mark == Mark.Dagger ? 0.24f : 0.16f, 0.295f, 0.45f, _mark == Mark.Dagger ? DarkCloth : Linen);
+                    // 단검병: 어두운 옷자락 아래에 팀 색 밑단 띠 (멀리서도 팀이 보이게, 가독성 안 A)
+                    if (_mark == Mark.Dagger) Band(n, 0.365f, 0.2f, 0.352f, 0.265f, Color.white, true);
                     return;
                 }
                 if (t is SkinTop.Tunic or SkinTop.Leather or SkinTop.Cloak)
