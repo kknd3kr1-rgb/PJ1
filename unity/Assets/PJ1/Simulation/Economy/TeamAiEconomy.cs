@@ -24,8 +24,8 @@ namespace PJ1.Simulation
     {
         public const int AttackArmySize = 12;
         public const float ArmyFoodReserve = 40f;
-        public const int MaxFarms = 8;
-        public const int MaxBarracks = 4;   // 2→4 (사용자 결정 2026-12-20, 나무 모아두기와 함께 — docs/balance-log.md)
+        public const int MaxFarms = 20;      // 8→20 (AI 생산량 늘리기, 사용자 결정 2026-12-30)
+        public const int MaxBarracks = 10;   // 2→4 (2026-12-20) → 10 (AI 생산량 늘리기, 사용자 결정 2026-12-30, 모든 난이도)
         /// <summary>기마병영 (사용자 결정 2026-12-24 "AI도 기마병영 짓고 기병 뽑게"): 병영이 이만큼 있으면 하나 짓는다. 병영 상한과 따로 센다.</summary>
         public const int MaxStables = 1;
         public const int BarracksBeforeStable = 2;
@@ -41,8 +41,8 @@ namespace PJ1.Simulation
         public const int MaxPlainForts = 1;
         public const int MinPlainFortFarms = 2;
 
-        /// <summary>벌목장 상한 (나무 부족 줄이기 안 A, 기획 2026-12-28: 4 → 6).</summary>
-        public const int MaxLumberCamps = 6;
+        /// <summary>벌목장 상한 (나무 부족 줄이기 안 A, 기획 2026-12-28: 4 → 6, AI 생산량 늘리기 사용자 결정 2026-12-30: 6 → 12).</summary>
+        public const int MaxLumberCamps = 12;
 
         /// <summary>지을 벌목장 수의 한도: 병영 수 + 2, 상한 <see cref="MaxLumberCamps"/> (안 A, 기획 2026-12-28. 전에는 병영 수 + 1, 상한 4).</summary>
         public static int LumberCampTarget(int barracks) => math.min(2 + barracks, MaxLumberCamps);
@@ -82,7 +82,8 @@ namespace PJ1.Simulation
 
         /// <summary>벌목장이 이보다 적으면(부서져서) 초반이 끝난 뒤에도 밭·숙소보다 먼저 다시 짓는다.</summary>
         public const int MinLumberCamps = 3;
-        public const int MaxQuarries = 2;
+        /// <summary>AI 채석장 상한 (사용자 결정 2027-01-01 "돌 부족 풀기" ①: 2→6).</summary>
+        public const int MaxQuarries = 6;
 
         public const int MaxAiRoads = 2;
         public const float RoadFoodReserve = 150f;
@@ -109,6 +110,7 @@ namespace PJ1.Simulation
         static readonly UnitType[] TrainOrder =
         {
             UnitCatalog.Spearman, UnitCatalog.Swordsman, UnitCatalog.Archer, UnitCatalog.Hammerman, UnitCatalog.Spearman, UnitCatalog.Archer,
+            UnitCatalog.Dagger,   // 식량만 드는 병종을 둘로: 나무·돌이 모자랄 때 망치병만 쏠리지 않게 (세션 2 규칙 '나', 기획 2027-01-01)
         };
 
         /// <summary>기마병영에서 돌아가며 뽑는 차례 (정찰 병종은 뽑지 않는다).</summary>
@@ -288,51 +290,60 @@ namespace PJ1.Simulation
             // ③-4 공성 병기 (13-11, TeamAiSiege.cs)
             if (fortKept.Food <= 0f) TrySiege(buildings, economy, woodKept, stoneKept);   // 산성 식량을 모으는 동안은 쉰다
 
-            // ④ 정찰을 잃었으면 정찰병부터 (비싸지 않다). 기마병영·병영마다 대기열이 비면 하나씩 (식량을 조금 남긴다). 기병은 비싸서 뒤에 두면 병영이 식량을 다 쓰므로 먼저 산다
+            // ④ 정찰을 잃었으면 정찰병부터 (비싸지 않다). 기마병영·병영마다 대기열이 비면 하나씩 (식량을 조금 남긴다). 기병은 비싸서 뒤에 두면 병영이 식량을 다 쓰므로 먼저 산다.
+            // 기마병영이 식량을 모으느라 쉬어도 보병 병영은 따로 판단한다 (세션 4 지적, 기획 2027-01-01)
             TrainScouts(buildings);
-            if (TrainAt(BuildingKind.Stable, StableOrder, ref _stableIndex, buildings, economy, woodKept, stoneKept, fortKept.Food))
-                TrainAt(BuildingKind.Barracks, TrainOrder, ref _trainIndex, buildings, economy, woodKept, stoneKept, fortKept.Food);
+            TrainAt(BuildingKind.Stable, StableOrder, ref _stableIndex, buildings, economy, woodKept, stoneKept, fortKept.Food);
+            TrainAt(BuildingKind.Barracks, TrainOrder, ref _trainIndex, buildings, economy, woodKept, stoneKept, fortKept.Food);
         }
 
         /// <summary>정찰 병종이 <see cref="MinScouts"/> 기보다 적으면 (훈련 중인 것 포함) 쉬는 기마병영에 정찰병 하나를 맡긴다.</summary>
         void TrainScouts(List<(Entity Entity, Building Info)> buildings)
         {
-            var stable = buildings.Where(b => b.Info.Kind == BuildingKind.Stable && b.Info.Complete && _world.QueueLength(b.Entity) == 0).Select(b => b.Entity).FirstOrDefault();
+            var stable = buildings.Where(b => b.Info.Kind == BuildingKind.Stable && b.Info.Complete && _world.QueueLength(b.Entity) < SideQueueBelow).Select(b => b.Entity).FirstOrDefault();
             if (stable == Entity.Null || _world.UnitsOf(Team).Count(_world.IsScoutUnit) >= MinScouts) return;
             if (_world.Train(stable, UnitCatalog.Scout) == TrainResult.Ok) { UnitsTrained++; CountTrained(UnitCatalog.Scout); }
         }
 
-        /// <summary>한 종류 건물마다 대기열이 비면 병종을 차례대로 하나씩 훈련한다. 식량이 모자라 기다려야 하면 false (다른 건물도 쓰지 않고 모은다).</summary>
+        /// <summary>
+        /// 한 종류 건물마다 대기열에 자리가 있으면 병종을 차례대로 하나씩 훈련한다. 식량이 모자라 기다려야 하면 false (같은 종류 다른 건물도 쓰지 않고 모은다).
+        /// 나무·돌이 모자란 병종은 건너뛰고 같은 건물에서 다음 병종을 바로 본다 (기획 2027-01-01, unity/Logs/food-options.md).
+        /// </summary>
         bool TrainAt(BuildingKind kind, UnitType[] order, ref int index, List<(Entity Entity, Building Info)> buildings, TeamEconomy economy, float woodKept, float stoneKept, float foodKept = 0f)
         {
             foodKept = math.max(foodKept, ArmyFoodReserve);
             foreach (var b in buildings)
             {
                 if (b.Info.Kind != kind || !b.Info.Complete || _world.QueueLength(b.Entity) >= QueueDepth) continue;
-                // 어려움 이상: 짝수 칸 = 상성, 홀수 칸 = 차례. 차례는 index / 2 로 세어 상성이 늘 차례의 같은 자리(창병·궁병)를 덮지 않게 (세션 6 검토, 기획 2026-12-28)
-                var type = HardLike ? order[index / 2 % order.Length] : order[index % order.Length];
-                // 지금 차례 병종을 못 사는 까닭을 센다 (측정만, 동작은 그대로)
-                if (MissOf(type, economy.Food, economy.Wood, economy.Stone, woodKept, stoneKept) is TurnMiss why && type.Id >= 0 && type.Id < UnitCatalog.All.Count)
-                    _turnMisses[type.Id * 4 + (int)why]++;
-                bool counterSlot = HardLike && index % 2 == 0;
-                var counter = counterSlot ? CounterPick(order) : null;   // 어려움: 두 번에 한 번은 아는 적에 맞춘 병종 (TeamAiCounter.cs)
-                if (counter != null) type = counter;
-                if (economy.Food < EconomyRules.BatchPrice(type).Food + foodKept) return false;
-                var batch = EconomyRules.BatchPrice(type);
-                if (!economy.CanAfford(batch)   // 나무가 모자라면(건물 몫은 빼고) 이번엔 건너뛰고 다음 병종
-                    || (batch.Wood > 0f && economy.Wood - batch.Wood < woodKept) || (batch.Stone > 0f && economy.Stone - batch.Stone < stoneKept))
+                // 어려움 이상은 상성·차례 칸이 번갈아 index 가 두 칸에 한 병종씩 가므로 두 배까지 본다
+                for (int tries = 0, most = HardLike ? order.Length * 2 : order.Length; tries < most; tries++)
                 {
-                    if (counterSlot && type == counter) { CounterSlots++; CounterSkips++; }   // 돌·나무가 모자라 상성 칸을 잃음: 분모에도 센다 (기획 2026-12-28)
-                    index++;
-                    continue;
-                }
-                if (_world.Train(b.Entity, type) == TrainResult.Ok)
-                {
-                    index++;
-                    UnitsTrained++;
-                    CountTrained(type);
-                    if (counterSlot) CounterSlots++;
-                    if (type == counter) CounterTrains++;
+                    // 어려움 이상: 짝수 칸 = 상성, 홀수 칸 = 차례. 차례는 index / 2 로 세어 상성이 늘 차례의 같은 자리(창병·궁병)를 덮지 않게 (세션 6 검토, 기획 2026-12-28)
+                    var type = HardLike ? order[index / 2 % order.Length] : order[index % order.Length];
+                    // 지금 차례 병종을 못 사는 까닭을 센다 (측정만, 동작은 그대로). 건물마다 첫 차례만 센다: 건너뛴 다음 병종까지 세면 한 판단에 여러 번 세어진다
+                    if (tries == 0 && MissOf(type, economy.Food, economy.Wood, economy.Stone, woodKept, stoneKept) is TurnMiss why && type.Id >= 0 && type.Id < UnitCatalog.All.Count)
+                        _turnMisses[type.Id * 4 + (int)why]++;
+                    bool counterSlot = HardLike && index % 2 == 0;
+                    var counter = counterSlot ? CounterPick(order) : null;   // 어려움: 두 번에 한 번은 아는 적에 맞춘 병종 (TeamAiCounter.cs)
+                    if (counter != null) type = counter;
+                    if (economy.Food < EconomyRules.BatchPrice(type).Food + foodKept) return false;
+                    var batch = EconomyRules.BatchPrice(type);
+                    if (!economy.CanAfford(batch)   // 나무가 모자라면(건물 몫은 빼고) 이번엔 건너뛰고 다음 병종
+                        || (batch.Wood > 0f && economy.Wood - batch.Wood < woodKept) || (batch.Stone > 0f && economy.Stone - batch.Stone < stoneKept))
+                    {
+                        if (counterSlot && type == counter) { CounterSlots++; CounterSkips++; }   // 돌·나무가 모자라 상성 칸을 잃음: 분모에도 센다 (기획 2026-12-28)
+                        index++;
+                        continue;   // 같은 건물에서 다음 병종
+                    }
+                    if (_world.Train(b.Entity, type) == TrainResult.Ok)
+                    {
+                        index++;
+                        UnitsTrained++;
+                        CountTrained(type);
+                        if (counterSlot) CounterSlots++;
+                        if (type == counter) CounterTrains++;
+                    }
+                    break;   // 건물 하나에 한 판단에 한 묶음
                 }
             }
             return true;
@@ -397,6 +408,8 @@ namespace PJ1.Simulation
                 }
             if (lumber < MinLumberCamps && Site(BuildingKind.LumberCamp)) return BuildingKind.LumberCamp;   // 부서진 벌목장부터 채운다
             if (lodges < 2 && Site(BuildingKind.Lodge)) return BuildingKind.Lodge;
+            // 숙소 셋째(동시 건설 3칸)를 병영 4채 뒤에 짓는다 — 병영 10채 뒤엔 너무 늦어 건설 칸이 병영 늘리기를 막았다 (Logs/econ-multiplier.md, 2027-01-02)
+            if (barracks >= 4 && lodges < 3 && lodges < EconomyRules.MaxLodges && Site(BuildingKind.Lodge)) return BuildingKind.Lodge;
             if (economy.Food >= economy.Capacity * 0.9f && stores < MaxStorehouses && Site(BuildingKind.Storehouse)) return BuildingKind.Storehouse;
             if (barracks >= BarracksBeforeStable && Count(BuildingKind.Stable) < MaxStables && Site(BuildingKind.Stable)) return BuildingKind.Stable;
             if (farms < 2 + 3 * barracks && farms < MaxFarms && Site(BuildingKind.Farm)) return BuildingKind.Farm;
@@ -455,15 +468,19 @@ namespace PJ1.Simulation
             using var search = _world.BeginSiteSearch();
             float keep = BuildingCatalog.Of(kind).Radius + BuildingCatalog.Quarry.Radius + EconomyRules.ResourceReach;
             float2? beside = null;
-            for (float r = 14f; r <= 44f; r += 6f)
-                for (int i = 0; i < 16; i++)
+            // 병영 10·밭 20 이 들어가게 74m 까지, 고리 둘레 8m 마다 한 점 (가까운 고리는 16점)
+            for (float r = 14f; r <= 74f; r += 6f)
+            {
+                int n = math.max(16, (int)(r * math.PI * 2f / 8f));
+                for (int i = 0; i < n; i++)
                 {
-                    float a = i * math.PI * 2f / 16f + r * 0.1f;
+                    float a = i * math.PI * 2f / n + r * 0.1f;
                     var p = home + new float2(math.cos(a), math.sin(a)) * r;
                     if (!SiteOk(_world.CanPlace(Team, kind, p))) continue;   // 비용은 보지 않는다 (모자라면 부른 쪽이 기다린다)
                     if (!_world.ResourceNear(ResourceKind.Wood, p, keep) && !_world.ResourceNear(ResourceKind.Stone, p, keep)) return p;
                     beside ??= p;
                 }
+            }
             return beside;
         }
 

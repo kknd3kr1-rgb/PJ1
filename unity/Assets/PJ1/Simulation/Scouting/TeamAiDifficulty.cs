@@ -25,7 +25,6 @@ namespace PJ1.Simulation
     public sealed partial class TeamAi
     {
         public const int EasyAttackArmySize = 24;
-        public const int EasyMaxBarracks = 2;
 
         /// <summary>어려움: 첫 공격 뒤에는 우리 병력이 아는 적 병력(가장 큰 팀)의 이 배 이상일 때만 공격한다.</summary>
         public const float HardAttackRatio = 1.3f;
@@ -67,7 +66,7 @@ namespace PJ1.Simulation
         };
 
         int ArmyToAttack => _difficulty == AiDifficulty.Easy ? EasyAttackArmySize : AttackArmySize;
-        int BarracksLimit => _difficulty == AiDifficulty.Easy ? EasyMaxBarracks : MaxBarracks;
+        int BarracksLimit => MaxBarracks;   // 모든 난이도 같음 (AI 생산량 늘리기, 사용자 결정 2026-12-30 — 쉬움 상한 2 없앰)
         bool BuildsForts => _difficulty != AiDifficulty.Easy;
         bool HuntsScouts => _difficulty != AiDifficulty.Easy;
 

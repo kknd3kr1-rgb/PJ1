@@ -212,7 +212,7 @@ namespace PJ1.Tests
         public void 맞지_않는_건물_미완성_대기열_가득_식량_부족이면_못_만든다()
         {
             using var field = Open();
-            field.StartEconomy(0, food: 1000);
+            field.StartEconomy(0, food: EconomyRules.MaxQueue * EconomyRules.BatchPrice(UnitCatalog.Dagger).Food + 100f);   // 대기열을 다 채울 만큼
             var center = field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-40, 0));
             var barracks = field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(0, 0));
             var unfinished = field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(30, 0), complete: false);
@@ -651,13 +651,14 @@ namespace PJ1.Tests
         public void AI_는_병영이_둘이면_기마병영을_짓고_기병을_뽑는다([Values(1, 2)] int barracks)   // 사용자 결정 2026-12-24
         {
             using var field = Open();
-            field.StartEconomy(0, food: 2000, wood: 1000, stone: 1000);
+            // 병영 대기열(7칸)을 다 채우고도 기마병영이 완성된 뒤 기병 묶음을 살 만큼
+            field.StartEconomy(0, food: 8000, wood: 4000, stone: 4000);
             field.SpawnBuilding(BuildingKind.CommandCenter, 0, new float2(-60, -60));
             for (int i = 0; i < barracks; i++) field.SpawnBuilding(BuildingKind.Barracks, 0, new float2(-40, -60 + i * 16));
             for (int i = 0; i < 2; i++) field.SpawnBuilding(BuildingKind.Storehouse, 0, new float2(-60 + i * 12, -40));
             for (int i = 0; i < 2; i++) field.SpawnBuilding(BuildingKind.Farm, 0, new float2(-60 + i * 10, -80));
             for (int i = 0; i < 2; i++) field.SpawnBuilding(BuildingKind.Lodge, 0, new float2(-80, -60 + i * 12));   // 숲·산이 없는 들판: 숙소 2 다음 차례
-            var ai = new TeamAi(field, 0) { Difficulty = AiDifficulty.Easy };   // 쉬움도 짓는다 (병영 상한 2)
+            var ai = new TeamAi(field, 0) { Difficulty = AiDifficulty.Easy };   // 쉬움도 짓는다 (병영 상한은 모든 난이도 같음)
 
             ai.Think();
             Assert.That(field.CountBuildings(0, BuildingKind.Stable), Is.EqualTo(barracks >= TeamAi.BarracksBeforeStable ? 1 : 0));
@@ -691,7 +692,7 @@ namespace PJ1.Tests
 
             Assert.That(economy.Wood, Is.EqualTo(BuildingCatalog.Barracks.WoodCost - 1));   // 나무 드는 병종(창병·궁병)은 건너뜀
             Assert.That(ai.UnitsTrained, Is.GreaterThan(0));                                  // 나무 안 드는 병종은 훈련
-            Assert.That(TeamAi.MaxBarracks, Is.EqualTo(4));
+            Assert.That(TeamAi.MaxBarracks, Is.EqualTo(10));
         }
 
         [Test]

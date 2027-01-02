@@ -27,7 +27,7 @@ namespace PJ1.Simulation
             if (!economy.CanAfford(price) || economy.Food - price.Food < ArmyFoodReserve
                 || economy.Wood - price.Wood < woodKept || economy.Stone - price.Stone < stoneKept) return;
             foreach (var b in buildings)
-                if (b.Info.Kind == BuildingKind.Barracks && b.Info.Complete && _world.QueueLength(b.Entity) == 0)
+                if (b.Info.Kind == BuildingKind.Barracks && b.Info.Complete && _world.QueueLength(b.Entity) < SideQueueBelow)
                 {
                     _world.TrainSiege(b.Entity, kind);
                     return;

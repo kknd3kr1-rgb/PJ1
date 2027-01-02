@@ -17,9 +17,6 @@ namespace PJ1.Simulation
     /// </summary>
     public sealed partial class TeamAi
     {
-        /// <summary>어려움 이상이 채우는 생산 대기열 칸 수.</summary>
-        public const int HardQueueDepth = 2;
-
         /// <summary>상성으로 고른 병종을 훈련 맡긴 수 (측정 칸용).</summary>
         public int CounterTrains { get; private set; }
 
@@ -43,7 +40,11 @@ namespace PJ1.Simulation
         /// <summary>지난 경제 판단에서 센 아는 적 전투 병력 수 (보이는 적 + 기억, 확인용).</summary>
         public int KnownEnemyCount { get { int n = 0; foreach (var v in _knownEnemyMix.Values) n += v.Count; return n; } }
 
-        int QueueDepth => HardLike ? HardQueueDepth : 1;
+        /// <summary>AI 가 채우는 생산 대기열 칸 수: 모든 난이도가 플레이어와 같은 <see cref="EconomyRules.MaxQueue"/> (사용자 결정 2027-01-01 "AI랑 사용자도 대기열 7로").</summary>
+        static int QueueDepth => EconomyRules.MaxQueue;
+
+        /// <summary>AI 가 정찰병·연구·공성 병기를 넣는 건물 대기열 상한: 이보다 적게 차 있으면 시작 (기획 결정 2027-01-01).</summary>
+        public const int SideQueueBelow = 2;
 
         /// <summary>지금 보이는 적 하나를 기억한다 (경제 판단의 적 훑기에서).</summary>
         void NoteKnownEnemy(in UnitView u)

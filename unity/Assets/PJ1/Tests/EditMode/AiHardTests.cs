@@ -7,7 +7,7 @@ using Unity.Mathematics;
 
 namespace PJ1.Tests
 {
-    /// <summary>어려움 상성 생산·대기열 두 칸과 매우 어려움 식량 보너스 (사용자 결정 2026-12-27, docs/game-design.md 13-5).</summary>
+    /// <summary>어려움 상성 생산·대기열 칸과 매우 어려움 식량 보너스 (사용자 결정 2026-12-27, docs/game-design.md 13-5).</summary>
     public class AiHardTests
     {
         static readonly UnitType[] BarracksTypes = { UnitCatalog.Spearman, UnitCatalog.Swordsman, UnitCatalog.Archer, UnitCatalog.Hammerman };
@@ -41,16 +41,20 @@ namespace PJ1.Tests
         }
 
         [Test]
-        public void 어려움은_두_번에_한_번_아는_적에_맞춰_뽑고_대기열을_두_칸_채운다([Values(AiDifficulty.Normal, AiDifficulty.Hard, AiDifficulty.VeryHard)] AiDifficulty difficulty)
+        public void 어려움은_두_번에_한_번_아는_적에_맞춰_뽑고_대기열은_모든_난이도가_끝까지_채운다([Values(AiDifficulty.Normal, AiDifficulty.Hard, AiDifficulty.VeryHard)] AiDifficulty difficulty)
         {
             var (field, barracks) = Setup();
             using var _ = field;
             var ai = new TeamAi(field, 0) { Difficulty = difficulty };
             bool hard = difficulty != AiDifficulty.Normal;
-            for (int i = 0; i < 3; i++) ai.Think();
-            Assert.That(field.QueueLength(barracks), Is.EqualTo(hard ? 2 : 1), "어려움 이상은 두 칸");
-            Assert.That(ai.UnitsTrained, Is.EqualTo(hard ? 2 : 1));
+            for (int i = 0; i < 2; i++) ai.Think();
+            Assert.That(field.QueueLength(barracks), Is.EqualTo(2), "판단마다 건물당 한 칸씩");
             Assert.That(ai.CounterTrains, Is.EqualTo(hard ? 1 : 0), "두 번에 한 번만 상성 (망치병에는 궁병)");
+
+            field.StartEconomy(0, food: 60000f, wood: 20000f, stone: 5000f);   // 7칸을 다 살 만큼
+            for (int i = 0; i < EconomyRules.MaxQueue + 3; i++) ai.Think();
+            Assert.That(field.QueueLength(barracks), Is.EqualTo(EconomyRules.MaxQueue), "플레이어와 같은 대기열 끝까지 (사용자 결정 2027-01-01)");
+            Assert.That(ai.UnitsTrained, Is.EqualTo(EconomyRules.MaxQueue), "가득 차면 더 넣지 않는다");
         }
 
         /// <summary>

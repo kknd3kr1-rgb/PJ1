@@ -144,7 +144,7 @@ namespace PJ1.Simulation
 
         public static readonly BuildingType Farm = new BuildingType
         {
-            Kind = BuildingKind.Farm, Name = "밭", FoodCost = 60, WoodCost = 30, BuildSeconds = 25, MaxHp = 400, Radius = 4, FoodPerSecond = 2f, Sight = 10,   // 2026-12-18 사용자 결정: 1→2 (경제 흐름 측정, 승부가 15분에 나서 너무 이름)
+            Kind = BuildingKind.Farm, Name = "밭", FoodCost = 60, WoodCost = 30, BuildSeconds = 25, MaxHp = 400, Radius = 4, FoodPerSecond = 3f, Sight = 10,   // 2026-12-18 사용자 결정: 1→2 (경제 흐름 측정, 승부가 15분에 나서 너무 이름), 2027-01-01 사용자 결정: 2→3 (밭·벌목장 ×1.5)
         };
 
         public static readonly BuildingType Storehouse = new BuildingType
@@ -198,7 +198,7 @@ namespace PJ1.Simulation
         public static readonly BuildingType LumberCamp = new BuildingType
         {
             Kind = BuildingKind.LumberCamp, Name = "벌목장", FoodCost = 80, BuildSeconds = 25, MaxHp = 400, Radius = 3, Sight = 10, Solid = true,
-            WoodPerSecond = 0.5f, Needs = ResourceKind.Wood,
+            WoodPerSecond = 0.75f, Needs = ResourceKind.Wood,
         };
 
         public static readonly BuildingType Quarry = new BuildingType
@@ -236,7 +236,7 @@ namespace PJ1.Simulation
         public const float ResourceReach = 8f;
 
         /// <summary>건물마다 대기열에 넣을 수 있는 병력 수.</summary>
-        public const int MaxQueue = 5;
+        public const int MaxQueue = 7;
 
         /// <summary>보급 범위 밖 유닛 한 기가 초당 쓰는 식량.</summary>
         public const float SupplyFoodPerSecond = 0.02f;
@@ -314,6 +314,11 @@ namespace PJ1.Simulation
         public const float UpperValue = 0.9f;
         public const float UpperStoneShare = 0.2f;
 
+        /// <summary>창병·검병은 돌을 점수의 이 비율만 낸다 (돌 반, 사용자 결정 2027-01-01). 줄어든 돌만큼 식량을 더 낸다.</summary>
+        public const float BasicInfantryStoneShare = 0.1f;
+
+        static bool IsBasicInfantry(UnitType type) => type.Id == UnitCatalog.Spearman.Id || type.Id == UnitCatalog.Swordsman.Id;
+
         public static bool WoodenWeapon(UnitType type)
             => type.Stats.Weapon is WeaponKind.Spear or WeaponKind.Bow or WeaponKind.Longbow or WeaponKind.Crossbow;
 
@@ -324,7 +329,7 @@ namespace PJ1.Simulation
 
         /// <summary>
         /// 병종의 훈련 비용 (식량·나무·돌). 점수 = 가치 × 100 (하한 30) 을 5 단위로 반올림하고,
-        /// 나무 무기는 25% 를 나무로, 상위 병종은 20% 를 돌로, 나머지는 식량으로 낸다. 일꾼은 식량 25.
+        /// 나무 무기는 25% 를 나무로, 상위 병종은 20% (창병·검병은 10%) 를 돌로, 나머지는 식량으로 낸다. 일꾼은 식량 25.
         /// </summary>
         public static Cost UnitPrice(UnitType type)
         {
@@ -332,7 +337,7 @@ namespace PJ1.Simulation
             float points = math.max(MinUnitPoints, UnitValue(type) * PointsPerValue);
             float total = Round5(points);
             float wood = WoodenWeapon(type) ? Round5(points * WoodenWeaponShare) : 0f;
-            float stone = IsUpperTier(type) ? Round5(points * UpperStoneShare) : 0f;
+            float stone = IsUpperTier(type) ? Round5(points * (IsBasicInfantry(type) ? BasicInfantryStoneShare : UpperStoneShare)) : 0f;
             return new Cost(total - wood - stone, wood, stone);
         }
 

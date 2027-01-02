@@ -162,7 +162,7 @@ namespace PJ1.Simulation
             if (pending.Count == 0)
                 foreach (var g in Left())
                 {
-                    var place = buildings.Where(b => b.Info.Kind == TroopResearch.PlaceOf(g) && b.Info.Complete && _world.QueueLength(b.Entity) == 0)
+                    var place = buildings.Where(b => b.Info.Kind == TroopResearch.PlaceOf(g) && b.Info.Complete && _world.QueueLength(b.Entity) < SideQueueBelow)
                         .Select(b => b.Entity).FirstOrDefault();
                     if (place == Entity.Null) continue;
                     var cost = TroopResearch.CostOf(Level(g) + 1);

@@ -57,7 +57,8 @@ namespace PJ1.Tests
             Assert.That(field.Train(barracks, UnitCatalog.Dagger), Is.EqualTo(TrainResult.Ok));
             Assert.That(economy.Wood, Is.EqualTo(5f));
             Assert.That(EconomyRules.UnitPrice(UnitCatalog.Archer).ToString(), Is.EqualTo("식량 55 · 나무 20"));
-            Assert.That(EconomyRules.UnitPrice(UnitCatalog.Swordsman).ToString(), Is.EqualTo("식량 80 · 돌 20"));
+            Assert.That(EconomyRules.UnitPrice(UnitCatalog.Swordsman).ToString(), Is.EqualTo("식량 90 · 돌 10"));   // 돌 반 (사용자 결정 2027-01-01)
+            Assert.That(EconomyRules.UnitPrice(UnitCatalog.Spearman).ToString(), Is.EqualTo("식량 55 · 나무 25 · 돌 10"));
         }
 
         [Test]
